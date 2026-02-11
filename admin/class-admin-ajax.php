@@ -1,0 +1,997 @@
+<?php
+/**
+ * Admin AJAX Trait
+ *
+ * AJAX handlers and helper methods for Vigilante_Admin class
+ *
+ * @package Vigilante
+ */
+
+// Prevent direct access
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
+
+/**
+ * Trait for AJAX handlers
+ * To be used in Vigilante_Admin class
+ */
+trait Vigilante_Admin_Ajax {
+
+    /**
+     * AJAX: Apply preset
+     */
+    public function ajax_apply_preset() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $preset = isset( $_POST['preset'] ) ? sanitize_key( $_POST['preset'] ) : '';
+
+        if ( empty( $preset ) ) {
+            wp_send_json_error( __( 'Invalid preset.', 'vigilante' ) );
+        }
+
+        $result = $this->settings->apply_preset( $preset );
+
+        if ( $result ) {
+            // Log the change
+            if ( $this->activity_log ) {
+                $this->activity_log->log(
+                    'settings',
+                    'preset_applied',
+                    sprintf(
+                        /* translators: %s: Preset name */
+                        __( 'Security preset applied: %s', 'vigilante' ),
+                        $preset
+                    ),
+                    array( 'preset' => $preset ),
+                    'info'
+                );
+            }
+
+            wp_send_json_success( __( 'Preset applied successfully.', 'vigilante' ) );
+        } else {
+            wp_send_json_error( __( 'Failed to apply preset.', 'vigilante' ) );
+        }
+    }
+
+    /**
+     * AJAX: Clear lockouts
+     */
+    public function ajax_clear_lockouts() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $ip = isset( $_POST['ip'] ) ? sanitize_text_field( wp_unslash( $_POST['ip'] ) ) : '';
+
+        if ( ! empty( $ip ) ) {
+            // Clear specific IP
+            $result = $this->database->clear_lockout( $ip );
+        } else {
+            // Clear all
+            $result = $this->database->clear_all_lockouts();
+        }
+
+        if ( $result ) {
+            wp_send_json_success( __( 'Lockouts cleared.', 'vigilante' ) );
+        } else {
+            wp_send_json_error( __( 'Failed to clear lockouts.', 'vigilante' ) );
+        }
+    }
+
+    /**
+     * AJAX: Clear logs
+     */
+    public function ajax_clear_logs() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $result = $this->activity_log->clear_all_logs();
+
+        if ( $result ) {
+            wp_send_json_success( __( 'Logs cleared.', 'vigilante' ) );
+        } else {
+            wp_send_json_error( __( 'Failed to clear logs.', 'vigilante' ) );
+        }
+    }
+
+    /**
+     * AJAX: Run file integrity scan
+     */
+    public function ajax_run_scan() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        try {
+            if ( ! class_exists( 'Vigilante_File_Integrity' ) ) {
+                require_once VIGILANTE_PLUGIN_DIR . 'includes/class-file-integrity.php';
+            }
+
+            if ( ! $this->settings ) {
+                wp_send_json_error( 'Settings not initialized' );
+            }
+
+            $activity_log = isset( $this->activity_log ) ? $this->activity_log : null;
+            $database = isset( $this->database ) ? $this->database : null;
+
+            $file_integrity = new Vigilante_File_Integrity( $this->settings, $database, $activity_log );
+            $results = $file_integrity->run_scan();
+
+            // Save results for display
+            update_option( 'vigilante_last_integrity_scan', time() );
+            update_option( 'vigilante_last_integrity_results', $results );
+
+            wp_send_json_success( array(
+                'message' => __( 'Scan completed.', 'vigilante' ),
+                'results' => $results,
+            ) );
+        } catch ( Exception $e ) {
+            wp_send_json_error( 'Exception: ' . $e->getMessage() );
+        } catch ( Error $e ) {
+            wp_send_json_error( 'PHP Error: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine() );
+        }
+    }
+
+    /**
+     * AJAX: Export settings
+     */
+    public function ajax_export_settings() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $settings = $this->settings->export_settings();
+
+        wp_send_json_success( array(
+            'filename' => 'vigilante-settings-' . gmdate( 'Y-m-d' ) . '.json',
+            'content'  => $settings,
+        ) );
+    }
+
+    /**
+     * AJAX: Import settings
+     */
+    public function ajax_import_settings() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+        $json = isset( $_POST['settings'] ) ? wp_unslash( $_POST['settings'] ) : '';
+
+        if ( empty( $json ) ) {
+            wp_send_json_error( __( 'No settings provided.', 'vigilante' ) );
+        }
+
+        $result = $this->settings->import_settings( $json );
+
+        if ( $result ) {
+            wp_send_json_success( __( 'Settings imported successfully.', 'vigilante' ) );
+        } else {
+            wp_send_json_error( __( 'Failed to import settings.', 'vigilante' ) );
+        }
+    }
+
+    /**
+     * AJAX: Get activity logs
+     */
+    public function ajax_get_logs() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $per_page = isset( $_POST['per_page'] ) ? absint( $_POST['per_page'] ) : 50;
+        // Limit max to prevent memory issues
+        $per_page = min( $per_page, 10000 );
+
+        $args = array(
+            'per_page' => $per_page,
+            'page'     => isset( $_POST['page'] ) ? absint( $_POST['page'] ) : 1,
+        );
+
+        if ( ! empty( $_POST['type'] ) ) {
+            $args['event_type'] = sanitize_key( $_POST['type'] );
+        }
+
+        if ( ! empty( $_POST['severity'] ) ) {
+            $args['severity'] = sanitize_key( $_POST['severity'] );
+        }
+
+        if ( ! $this->activity_log ) {
+            wp_send_json_error( 'Activity log not initialized' );
+        }
+
+        $logs = $this->activity_log->get_logs( $args );
+        $total = $this->activity_log->get_logs_count( $args );
+
+        wp_send_json_success( array(
+            'logs'  => $logs,
+            'total' => $total,
+        ) );
+    }
+
+    /**
+     * AJAX: Test security headers
+     */
+    public function ajax_test_headers() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $security_headers = new Vigilante_Security_Headers( $this->settings );
+        $results = $security_headers->test_headers();
+
+        wp_send_json_success( $results );
+    }
+
+    /**
+     * Sanitize section data
+     *
+     * @param string $section Section name.
+     * @param array  $data    Data to sanitize.
+     * @return array Sanitized data.
+     */
+    private function sanitize_section_data( $section, $data ) {
+        $sanitized = array();
+
+        switch ( $section ) {
+            case 'firewall':
+                $sanitized = $this->sanitize_firewall_data( $data );
+                break;
+
+            case 'login_security':
+                $sanitized = $this->sanitize_login_security_data( $data );
+                break;
+
+            case 'security_headers':
+                $sanitized = $this->sanitize_security_headers_data( $data );
+                break;
+
+            case 'activity_log':
+                $sanitized = $this->sanitize_activity_log_data( $data );
+                break;
+
+            case 'user_security':
+            case 'user_security_advanced':
+                $sanitized = $this->sanitize_user_security_data( $data );
+                break;
+
+            default:
+                // Generic sanitization
+                $sanitized = $this->sanitize_generic_data( $data );
+                break;
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * Sanitize user security data
+     *
+     * @param array $data Data to sanitize.
+     * @return array
+     */
+    private function sanitize_user_security_data( $data ) {
+        $user = isset( $data['user_security'] ) ? $data['user_security'] : $data;
+
+        $sanitized = array(
+            'block_insecure_usernames' => ! empty( $user['block_insecure_usernames'] ),
+            'force_strong_passwords'   => ! empty( $user['force_strong_passwords'] ),
+            'min_password_length'      => isset( $user['min_password_length'] ) ? absint( $user['min_password_length'] ) : 12,
+            'block_author_scanning'    => ! empty( $user['block_author_scanning'] ),
+        );
+
+        // Admin monitoring
+        if ( isset( $user['admin_monitoring'] ) ) {
+            $sanitized['admin_monitoring'] = array(
+                'alert_new_admin'            => ! empty( $user['admin_monitoring']['alert_new_admin'] ),
+                'alert_admin_email_change'   => ! empty( $user['admin_monitoring']['alert_admin_email_change'] ),
+                'alert_permission_elevation' => ! empty( $user['admin_monitoring']['alert_permission_elevation'] ),
+            );
+        }
+
+        // Registration approval
+        if ( isset( $user['registration_approval'] ) ) {
+            $sanitized['registration_approval'] = array(
+                'enabled'          => ! empty( $user['registration_approval']['enabled'] ),
+                'notify_admin'     => ! empty( $user['registration_approval']['notify_admin'] ),
+                'auto_reject_days' => isset( $user['registration_approval']['auto_reject_days'] ) 
+                    ? absint( $user['registration_approval']['auto_reject_days'] ) 
+                    : 0,
+                'affected_roles'   => isset( $user['registration_approval']['affected_roles'] ) 
+                    ? array_map( 'sanitize_key', (array) $user['registration_approval']['affected_roles'] ) 
+                    : array( 'subscriber' ),
+            );
+        }
+
+        // Session management
+        if ( isset( $user['session_management'] ) ) {
+            $sanitized['session_management'] = array(
+                'enabled'         => ! empty( $user['session_management']['enabled'] ),
+                'show_in_profile' => ! empty( $user['session_management']['show_in_profile'] ),
+            );
+        }
+
+        // Session limits
+        if ( isset( $user['session_limits'] ) ) {
+            $sanitized['session_limits'] = array(
+                'enabled'        => ! empty( $user['session_limits']['enabled'] ),
+                'max_sessions'   => isset( $user['session_limits']['max_sessions'] ) 
+                    ? absint( $user['session_limits']['max_sessions'] ) 
+                    : 3,
+                'behavior'       => isset( $user['session_limits']['behavior'] ) 
+                    ? sanitize_key( $user['session_limits']['behavior'] ) 
+                    : 'block_new',
+                'exclude_admins' => ! empty( $user['session_limits']['exclude_admins'] ),
+            );
+        }
+
+        // Password expiration
+        if ( isset( $user['password_expiration'] ) ) {
+            $sanitized['password_expiration'] = array(
+                'enabled'          => ! empty( $user['password_expiration']['enabled'] ),
+                'expire_days'      => isset( $user['password_expiration']['expire_days'] ) 
+                    ? absint( $user['password_expiration']['expire_days'] ) 
+                    : 90,
+                'warning_days'     => isset( $user['password_expiration']['warning_days'] ) 
+                    ? absint( $user['password_expiration']['warning_days'] ) 
+                    : 14,
+                'affected_roles'   => isset( $user['password_expiration']['affected_roles'] ) 
+                    ? array_map( 'sanitize_key', (array) $user['password_expiration']['affected_roles'] ) 
+                    : array( 'administrator', 'editor' ),
+                'password_history' => isset( $user['password_expiration']['password_history'] ) 
+                    ? absint( $user['password_expiration']['password_history'] ) 
+                    : 3,
+                'send_reminder'    => ! empty( $user['password_expiration']['send_reminder'] ),
+            );
+        }
+
+        // Email verification
+        if ( isset( $user['email_verification'] ) ) {
+            $sanitized['email_verification'] = array(
+                'enabled'            => ! empty( $user['email_verification']['enabled'] ),
+                'token_expiry_hours' => isset( $user['email_verification']['token_expiry_hours'] ) 
+                    ? absint( $user['email_verification']['token_expiry_hours'] ) 
+                    : 24,
+                'allow_resend'       => ! empty( $user['email_verification']['allow_resend'] ),
+                'auto_delete_days'   => isset( $user['email_verification']['auto_delete_days'] ) 
+                    ? absint( $user['email_verification']['auto_delete_days'] ) 
+                    : 7,
+            );
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * Sanitize firewall data
+     *
+     * @param array $data Data to sanitize.
+     * @return array
+     */
+    private function sanitize_firewall_data( $data ) {
+        $firewall = isset( $data['firewall'] ) ? $data['firewall'] : $data;
+
+        return array(
+            'block_bad_query_strings'   => ! empty( $firewall['block_bad_query_strings'] ),
+            'block_sql_injection'       => ! empty( $firewall['block_sql_injection'] ),
+            'block_xss_attacks'         => ! empty( $firewall['block_xss_attacks'] ),
+            'block_file_inclusion'      => ! empty( $firewall['block_file_inclusion'] ),
+            'block_directory_traversal' => ! empty( $firewall['block_directory_traversal'] ),
+            'block_php_in_uploads'      => ! empty( $firewall['block_php_in_uploads'] ),
+            'block_sensitive_files'     => ! empty( $firewall['block_sensitive_files'] ),
+            'block_bad_bots'            => ! empty( $firewall['block_bad_bots'] ),
+            'block_empty_user_agent'    => ! empty( $firewall['block_empty_user_agent'] ),
+            'allowed_http_methods'      => isset( $firewall['allowed_http_methods'] ) 
+                ? array_map( 'sanitize_text_field', (array) $firewall['allowed_http_methods'] ) 
+                : array( 'GET', 'POST', 'HEAD' ),
+            'rate_limiting'             => array(
+                'enabled'             => ! empty( $firewall['rate_limiting']['enabled'] ),
+                'requests_per_minute' => isset( $firewall['rate_limiting']['requests_per_minute'] ) 
+                    ? absint( $firewall['rate_limiting']['requests_per_minute'] ) 
+                    : 120,
+                'block_duration'      => isset( $firewall['rate_limiting']['block_duration'] ) 
+                    ? absint( $firewall['rate_limiting']['block_duration'] ) 
+                    : 300,
+            ),
+            'ip_whitelist'              => $this->sanitize_ip_list( $firewall['ip_whitelist'] ?? '' ),
+            'ip_blacklist'              => $this->sanitize_ip_list( $firewall['ip_blacklist'] ?? '' ),
+        );
+    }
+
+    /**
+     * Sanitize login security data
+     *
+     * @param array $data Data to sanitize.
+     * @return array
+     */
+    private function sanitize_login_security_data( $data ) {
+        $login = isset( $data['login_security'] ) ? $data['login_security'] : $data;
+
+        $sanitized = array(
+            'max_attempts'                   => isset( $login['max_attempts'] ) ? absint( $login['max_attempts'] ) : 5,
+            'lockout_duration'               => isset( $login['lockout_duration'] ) ? absint( $login['lockout_duration'] ) : 1800,
+            'lockout_increment'              => ! empty( $login['lockout_increment'] ),
+            'max_lockout_duration'           => isset( $login['max_lockout_duration'] ) ? absint( $login['max_lockout_duration'] ) : 86400,
+            'hide_login_errors'              => ! empty( $login['hide_login_errors'] ),
+            'disable_xmlrpc'                 => ! empty( $login['disable_xmlrpc'] ),
+            'disable_xmlrpc_pingback'        => ! empty( $login['disable_xmlrpc_pingback'] ),
+            'disable_application_passwords'  => ! empty( $login['disable_application_passwords'] ),
+            'notify_on_lockout'              => ! empty( $login['notify_on_lockout'] ),
+            'notify_on_admin_login'          => ! empty( $login['notify_on_admin_login'] ),
+            'notify_email'                   => isset( $login['notify_email'] ) ? sanitize_email( $login['notify_email'] ) : '',
+            'ip_whitelist'                   => $this->sanitize_ip_list( $login['ip_whitelist'] ?? '' ),
+        );
+
+        // Two-Factor Authentication
+        if ( isset( $login['two_factor'] ) ) {
+            $sanitized['two_factor'] = $this->sanitize_two_factor_data( $login['two_factor'] );
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * Sanitize security headers data
+     *
+     * @param array $data Data to sanitize.
+     * @return array
+     */
+    private function sanitize_security_headers_data( $data ) {
+        $headers = isset( $data['security_headers'] ) ? $data['security_headers'] : $data;
+
+        return array(
+            'enabled'               => true,
+            'x_frame_options'       => isset( $headers['x_frame_options'] ) ? sanitize_text_field( $headers['x_frame_options'] ) : 'SAMEORIGIN',
+            'x_content_type_options'=> ! empty( $headers['x_content_type_options'] ),
+            'x_xss_protection'      => ! empty( $headers['x_xss_protection'] ),
+            'referrer_policy'       => isset( $headers['referrer_policy'] ) ? sanitize_text_field( $headers['referrer_policy'] ) : 'strict-origin-when-cross-origin',
+            'hsts'                  => array(
+                'enabled'            => ! empty( $headers['hsts']['enabled'] ),
+                'max_age'            => isset( $headers['hsts']['max_age'] ) ? absint( $headers['hsts']['max_age'] ) : 31536000,
+                'include_subdomains' => ! empty( $headers['hsts']['include_subdomains'] ),
+                'preload'            => ! empty( $headers['hsts']['preload'] ),
+            ),
+            'csp'                   => array(
+                'enabled'     => ! empty( $headers['csp']['enabled'] ),
+                'report_only' => ! empty( $headers['csp']['report_only'] ),
+                'directives'  => isset( $headers['csp']['directives'] ) 
+                    ? $this->sanitize_csp_directives( $headers['csp']['directives'] ) 
+                    : array(),
+            ),
+            'permissions_policy'    => array(
+                'enabled' => ! empty( $headers['permissions_policy']['enabled'] ),
+            ),
+        );
+    }
+
+    /**
+     * Sanitize activity log data
+     *
+     * @param array $data Data to sanitize.
+     * @return array
+     */
+    private function sanitize_activity_log_data( $data ) {
+        $log = isset( $data['activity_log'] ) ? $data['activity_log'] : $data;
+
+        return array(
+            'enabled'            => true,
+            'retention_days'     => isset( $log['retention_days'] ) ? absint( $log['retention_days'] ) : 30,
+            'max_entries'        => isset( $log['max_entries'] ) ? absint( $log['max_entries'] ) : 10000,
+            'log_logins'         => ! empty( $log['log_logins'] ),
+            'log_failed_logins'  => ! empty( $log['log_failed_logins'] ),
+            'log_user_changes'   => ! empty( $log['log_user_changes'] ),
+            'log_post_changes'   => ! empty( $log['log_post_changes'] ),
+            'log_plugin_changes' => ! empty( $log['log_plugin_changes'] ),
+            'log_theme_changes'  => ! empty( $log['log_theme_changes'] ),
+            'log_file_changes'   => ! empty( $log['log_file_changes'] ),
+            'log_comments'       => ! empty( $log['log_comments'] ),
+        );
+    }
+
+    /**
+     * Sanitize generic data
+     *
+     * @param array $data Data to sanitize.
+     * @return array
+     */
+    private function sanitize_generic_data( $data ) {
+        $sanitized = array();
+
+        foreach ( $data as $key => $value ) {
+            if ( is_array( $value ) ) {
+                $sanitized[ $key ] = $this->sanitize_generic_data( $value );
+            } elseif ( is_bool( $value ) || in_array( $value, array( '0', '1', 0, 1 ), true ) ) {
+                $sanitized[ $key ] = (bool) $value;
+            } elseif ( is_numeric( $value ) ) {
+                $sanitized[ $key ] = absint( $value );
+            } else {
+                $sanitized[ $key ] = sanitize_text_field( $value );
+            }
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * Sanitize IP list
+     *
+     * @param string|array $ips IPs as string (newline separated) or array.
+     * @return array
+     */
+    private function sanitize_ip_list( $ips ) {
+        if ( is_string( $ips ) ) {
+            $ips = array_filter( array_map( 'trim', explode( "\n", $ips ) ) );
+        }
+
+        $sanitized = array();
+
+        foreach ( (array) $ips as $ip ) {
+            $ip = trim( $ip );
+            // Validate IP or CIDR
+            if ( filter_var( $ip, FILTER_VALIDATE_IP ) || preg_match( '/^[\d\.]+\/\d{1,2}$/', $ip ) ) {
+                $sanitized[] = $ip;
+            }
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * Sanitize CSP directives
+     *
+     * @param array $directives CSP directives.
+     * @return array
+     */
+    private function sanitize_csp_directives( $directives ) {
+        $sanitized = array();
+        $allowed_directives = array(
+            'default-src', 'script-src', 'style-src', 'img-src', 'font-src',
+            'connect-src', 'media-src', 'frame-src', 'frame-ancestors',
+            'base-uri', 'form-action', 'object-src', 'upgrade-insecure-requests',
+        );
+
+        foreach ( $allowed_directives as $directive ) {
+            if ( isset( $directives[ $directive ] ) ) {
+                if ( 'upgrade-insecure-requests' === $directive ) {
+                    $sanitized[ $directive ] = ! empty( $directives[ $directive ] );
+                } else {
+                    $sanitized[ $directive ] = sanitize_text_field( $directives[ $directive ] );
+                }
+            }
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * AJAX: Search users for 2FA exclusion
+     */
+    public function ajax_search_users_2fa() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $query   = isset( $_POST['query'] ) ? sanitize_text_field( wp_unslash( $_POST['query'] ) ) : '';
+        $exclude = isset( $_POST['exclude'] ) ? array_map( 'absint', (array) $_POST['exclude'] ) : array();
+
+        if ( strlen( $query ) < 2 ) {
+            wp_send_json_error( __( 'Query too short.', 'vigilante' ) );
+        }
+
+        // Search users by login, email, or display name
+        $users = get_users( array(
+            'search'         => '*' . $query . '*',
+            'search_columns' => array( 'user_login', 'user_email', 'display_name' ),
+            'exclude'        => $exclude,
+            'number'         => 10,
+            'orderby'        => 'display_name',
+            'order'          => 'ASC',
+        ) );
+
+        $results = array();
+
+        foreach ( $users as $user ) {
+            $results[] = array(
+                'ID'           => $user->ID,
+                'user_login'   => $user->user_login,
+                'user_email'   => $user->user_email,
+                'display_name' => $user->display_name,
+                'avatar'       => get_avatar_url( $user->ID, array( 'size' => 32 ) ),
+            );
+        }
+
+        wp_send_json_success( $results );
+    }
+
+    /**
+     * AJAX: Send 2FA activation notification
+     */
+    public function ajax_send_2fa_notification() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $mode = isset( $_POST['mode'] ) ? sanitize_key( $_POST['mode'] ) : 'all';
+        $only_new = 'new' === $mode;
+
+        // Create 2FA instance
+        if ( ! class_exists( 'Vigilante_Two_Factor_Email' ) ) {
+            require_once VIGILANTE_PLUGIN_DIR . 'includes/class-two-factor-email.php';
+        }
+
+        $two_factor = new Vigilante_Two_Factor_Email( $this->settings, $this->database, $this->activity_log );
+        $result = $two_factor->send_activation_notifications( $only_new );
+
+        wp_send_json_success( $result );
+    }
+
+    /**
+     * Sanitize 2FA data within login security
+     *
+     * @param array $two_factor 2FA data to sanitize.
+     * @return array
+     */
+    private function sanitize_two_factor_data( $two_factor ) {
+        return array(
+            'enabled'              => ! empty( $two_factor['enabled'] ),
+            'enforced_roles'       => isset( $two_factor['enforced_roles'] ) 
+                ? array_map( 'sanitize_key', (array) $two_factor['enforced_roles'] ) 
+                : array( 'administrator', 'editor' ),
+            'excluded_users'       => isset( $two_factor['excluded_users'] ) 
+                ? array_map( 'absint', (array) $two_factor['excluded_users'] ) 
+                : array(),
+            'remember_device_days' => isset( $two_factor['remember_device_days'] ) 
+                ? absint( $two_factor['remember_device_days'] ) 
+                : 30,
+            'code_expiry_minutes'  => isset( $two_factor['code_expiry_minutes'] ) 
+                ? absint( $two_factor['code_expiry_minutes'] ) 
+                : 10,
+            'max_attempts'         => isset( $two_factor['max_attempts'] ) 
+                ? absint( $two_factor['max_attempts'] ) 
+                : 3,
+            'email_from_name'      => isset( $two_factor['email_from_name'] ) 
+                ? sanitize_text_field( $two_factor['email_from_name'] ) 
+                : '',
+            'notify_on_enable'     => ! empty( $two_factor['notify_on_enable'] ),
+        );
+    }
+
+    /**
+     * AJAX: Search users for password reset
+     */
+    public function ajax_search_users_password_reset() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $query = isset( $_POST['query'] ) ? sanitize_text_field( wp_unslash( $_POST['query'] ) ) : '';
+
+        if ( strlen( $query ) < 2 ) {
+            wp_send_json_error( __( 'Query too short.', 'vigilante' ) );
+        }
+
+        // Search users by login, email, or display name
+        $users = get_users( array(
+            'search'         => '*' . $query . '*',
+            'search_columns' => array( 'user_login', 'user_email', 'display_name' ),
+            'number'         => 10,
+            'orderby'        => 'display_name',
+            'order'          => 'ASC',
+        ) );
+
+        $results = array();
+
+        foreach ( $users as $user ) {
+            $results[] = array(
+                'ID'           => $user->ID,
+                'user_login'   => $user->user_login,
+                'user_email'   => $user->user_email,
+                'display_name' => $user->display_name,
+                'avatar'       => get_avatar_url( $user->ID, array( 'size' => 32 ) ),
+                'roles'        => implode( ', ', $user->roles ),
+            );
+        }
+
+        wp_send_json_success( $results );
+    }
+
+    /**
+     * AJAX: Force password reset for specific users
+     * Uses native WordPress password reset flow
+     */
+    public function ajax_force_password_reset() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $user_ids = isset( $_POST['user_ids'] ) ? array_map( 'absint', (array) $_POST['user_ids'] ) : array();
+        $current_user_id = get_current_user_id();
+
+        if ( empty( $user_ids ) ) {
+            wp_send_json_error( __( 'No users selected.', 'vigilante' ) );
+        }
+
+        // Check if current user is resetting themselves
+        $resetting_self = in_array( $current_user_id, $user_ids, true );
+
+        // Create user security instance to use native reset
+        $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
+
+        // Perform bulk reset
+        $results = $user_security->force_password_reset_bulk( $user_ids, $current_user_id );
+
+        $message = sprintf(
+            /* translators: %d: Number of users */
+            __( 'Password reset forced for %d user(s). Reset emails sent.', 'vigilante' ),
+            $results['success']
+        );
+
+        if ( $results['failed'] > 0 ) {
+            $message .= ' ' . sprintf(
+                /* translators: %d: Number of failures */
+                __( '%d failed.', 'vigilante' ),
+                $results['failed']
+            );
+        }
+
+        wp_send_json_success( array(
+            'message'        => $message,
+            'results'        => $results,
+            'resetting_self' => $resetting_self,
+        ) );
+    }
+
+    /**
+     * AJAX: Force password reset for all users
+     * Uses native WordPress password reset flow
+     */
+    public function ajax_force_password_reset_all() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $include_self    = ! empty( $_POST['include_self'] );
+        $current_user_id = get_current_user_id();
+
+        // Create user security instance to use native reset
+        $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
+
+        // Perform reset for all users
+        $results = $user_security->force_password_reset_all( $current_user_id, ! $include_self );
+
+        // Log the bulk action
+        if ( $this->activity_log ) {
+            $reset_by_user = get_userdata( $current_user_id );
+            $this->activity_log->log(
+                'user',
+                'force_password_reset_all',
+                sprintf(
+                    /* translators: 1: Number of users, 2: Admin username */
+                    __( 'Password reset forced for %1$d users by %2$s', 'vigilante' ),
+                    $results['success'],
+                    $reset_by_user ? $reset_by_user->user_login : __( 'System', 'vigilante' )
+                ),
+                array(
+                    'count'        => $results['success'],
+                    'reset_by'     => $current_user_id,
+                    'include_self' => $include_self,
+                ),
+                'warning'
+            );
+        }
+
+        $message = sprintf(
+            /* translators: %d: Number of users */
+            __( 'Password reset forced for %d user(s). Reset emails sent.', 'vigilante' ),
+            $results['success']
+        );
+
+        if ( $results['failed'] > 0 ) {
+            $message .= ' ' . sprintf(
+                /* translators: %d: Number of failures */
+                __( '%d failed.', 'vigilante' ),
+                $results['failed']
+            );
+        }
+
+        wp_send_json_success( array(
+            'message'        => $message,
+            'results'        => $results,
+            'resetting_self' => $include_self,
+        ) );
+    }
+
+    /**
+     * AJAX: Approve pending user
+     */
+    public function ajax_approve_user() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $user_id = isset( $_POST['user_id'] ) ? absint( $_POST['user_id'] ) : 0;
+
+        if ( ! $user_id ) {
+            wp_send_json_error( __( 'Invalid user ID.', 'vigilante' ) );
+        }
+
+        $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
+        $result = $user_security->approve_user( $user_id, get_current_user_id() );
+
+        if ( $result ) {
+            $user = get_userdata( $user_id );
+            wp_send_json_success( array(
+                'message' => sprintf(
+                    /* translators: %s: Username */
+                    __( 'User "%s" has been approved.', 'vigilante' ),
+                    $user ? $user->user_login : $user_id
+                ),
+            ) );
+        } else {
+            wp_send_json_error( __( 'Failed to approve user.', 'vigilante' ) );
+        }
+    }
+
+    /**
+     * AJAX: Reject pending user
+     */
+    public function ajax_reject_user() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $user_id = isset( $_POST['user_id'] ) ? absint( $_POST['user_id'] ) : 0;
+        $reason = isset( $_POST['reason'] ) ? sanitize_text_field( wp_unslash( $_POST['reason'] ) ) : '';
+
+        if ( ! $user_id ) {
+            wp_send_json_error( __( 'Invalid user ID.', 'vigilante' ) );
+        }
+
+        $user = get_userdata( $user_id );
+        $username = $user ? $user->user_login : $user_id;
+
+        $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
+        $result = $user_security->reject_user( $user_id, get_current_user_id(), $reason );
+
+        if ( $result ) {
+            wp_send_json_success( array(
+                'message' => sprintf(
+                    /* translators: %s: Username */
+                    __( 'User "%s" has been rejected and deleted.', 'vigilante' ),
+                    $username
+                ),
+            ) );
+        } else {
+            wp_send_json_error( __( 'Failed to reject user.', 'vigilante' ) );
+        }
+    }
+
+    /**
+     * AJAX: Get user sessions
+     */
+    public function ajax_get_user_sessions() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $user_id = isset( $_POST['user_id'] ) ? absint( $_POST['user_id'] ) : 0;
+
+        if ( ! $user_id ) {
+            wp_send_json_error( __( 'Invalid user ID.', 'vigilante' ) );
+        }
+
+        $user = get_userdata( $user_id );
+        if ( ! $user ) {
+            wp_send_json_error( __( 'User not found.', 'vigilante' ) );
+        }
+
+        $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
+        $sessions = $user_security->get_user_sessions( $user_id );
+
+        wp_send_json_success( array(
+            'user'     => array(
+                'ID'           => $user->ID,
+                'user_login'   => $user->user_login,
+                'display_name' => $user->display_name,
+            ),
+            'sessions' => $sessions,
+        ) );
+    }
+
+    /**
+     * AJAX: Revoke specific session
+     */
+    public function ajax_revoke_session() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $user_id = isset( $_POST['user_id'] ) ? absint( $_POST['user_id'] ) : 0;
+        $token_hash = isset( $_POST['token'] ) ? sanitize_text_field( wp_unslash( $_POST['token'] ) ) : '';
+
+        if ( ! $user_id || ! $token_hash ) {
+            wp_send_json_error( __( 'Invalid parameters.', 'vigilante' ) );
+        }
+
+        $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
+        $result = $user_security->revoke_session( $user_id, $token_hash );
+
+        if ( $result ) {
+            wp_send_json_success( array(
+                'message' => __( 'Session revoked successfully.', 'vigilante' ),
+            ) );
+        } else {
+            wp_send_json_error( __( 'Failed to revoke session.', 'vigilante' ) );
+        }
+    }
+
+    /**
+     * AJAX: Revoke all sessions for a user
+     */
+    public function ajax_revoke_all_sessions() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $user_id = isset( $_POST['user_id'] ) ? absint( $_POST['user_id'] ) : 0;
+        $include_current = ! empty( $_POST['include_current'] );
+
+        if ( ! $user_id ) {
+            wp_send_json_error( __( 'Invalid user ID.', 'vigilante' ) );
+        }
+
+        $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
+        $count = $user_security->revoke_all_sessions( $user_id, $include_current );
+
+        wp_send_json_success( array(
+            'message' => sprintf(
+                /* translators: %d: Number of sessions */
+                __( '%d session(s) revoked.', 'vigilante' ),
+                $count
+            ),
+            'count' => $count,
+        ) );
+    }
+
+}

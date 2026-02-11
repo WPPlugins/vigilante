@@ -1,0 +1,402 @@
+<?php
+/**
+ * Plugin Name: Vigilante
+ * Plugin URI: https://servicios.ayudawp.com
+ * Description: Complete security solution for WordPress. Firewall, 2FA, security headers, login protection, file integrity monitoring, activity logging and more.
+ * Version: 1.0.0
+ * Author: Fernando Tellado
+ * Author URI: https://ayudawp.com
+ * Text Domain: vigilante
+ * Requires at least: 6.2
+ * Tested up to: 6.9
+ * Requires PHP: 7.4
+ * License: GPL v2 or later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
+ *
+ * @package Vigilante
+ */
+
+// Prevent direct access
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
+
+/**
+ * Plugin constants
+ */
+define( 'VIGILANTE_VERSION', '1.0.0' );
+define( 'VIGILANTE_PLUGIN_FILE', __FILE__ );
+define( 'VIGILANTE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
+define( 'VIGILANTE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
+define( 'VIGILANTE_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
+define( 'VIGILANTE_INCLUDES_DIR', VIGILANTE_PLUGIN_DIR . 'includes/' );
+define( 'VIGILANTE_ADMIN_DIR', VIGILANTE_PLUGIN_DIR . 'admin/' );
+define( 'VIGILANTE_ASSETS_URL', VIGILANTE_PLUGIN_URL . 'assets/' );
+
+// Backup directory outside plugin folder (persists through updates)
+define( 'VIGILANTE_BACKUP_DIR', WP_CONTENT_DIR . '/vigilante-backups/' );
+
+// Minimum requirements
+define( 'VIGILANTE_MIN_PHP_VERSION', '7.4' );
+define( 'VIGILANTE_MIN_WP_VERSION', '5.0' );
+
+/**
+ * Check minimum requirements before loading
+ *
+ * @return bool True if requirements are met
+ */
+function vigilante_check_requirements() {
+    $meets_requirements = true;
+
+    // Check PHP version
+    if ( version_compare( PHP_VERSION, VIGILANTE_MIN_PHP_VERSION, '<' ) ) {
+        $meets_requirements = false;
+    }
+
+    // Check WordPress version
+    global $wp_version;
+    if ( version_compare( $wp_version, VIGILANTE_MIN_WP_VERSION, '<' ) ) {
+        $meets_requirements = false;
+    }
+
+    if ( ! $meets_requirements ) {
+        add_action( 'admin_notices', 'vigilante_requirements_notice' );
+    }
+
+    return $meets_requirements;
+}
+
+/**
+ * Display requirements notice - called at admin_notices (after init)
+ */
+function vigilante_requirements_notice() {
+    global $wp_version;
+    $errors = array();
+
+    if ( version_compare( PHP_VERSION, VIGILANTE_MIN_PHP_VERSION, '<' ) ) {
+        $errors[] = sprintf(
+            /* translators: 1: Current PHP version, 2: Required PHP version */
+            __( 'Vigilante requires PHP %2$s or higher. You are running PHP %1$s.', 'vigilante' ),
+            PHP_VERSION,
+            VIGILANTE_MIN_PHP_VERSION
+        );
+    }
+
+    if ( version_compare( $wp_version, VIGILANTE_MIN_WP_VERSION, '<' ) ) {
+        $errors[] = sprintf(
+            /* translators: 1: Current WordPress version, 2: Required WordPress version */
+            __( 'Vigilante requires WordPress %2$s or higher. You are running WordPress %1$s.', 'vigilante' ),
+            $wp_version,
+            VIGILANTE_MIN_WP_VERSION
+        );
+    }
+
+    foreach ( $errors as $error ) {
+        printf(
+            '<div class="notice notice-error"><p>%s</p></div>',
+            esc_html( $error )
+        );
+    }
+}
+
+/**
+ * Load plugin files
+ */
+function vigilante_load_plugin() {
+    // Check requirements first
+    if ( ! vigilante_check_requirements() ) {
+        return;
+    }
+
+    // Load core classes (no translations used in these)
+    require_once VIGILANTE_INCLUDES_DIR . 'class-database.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-settings.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-backup-manager.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-activator.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-deactivator.php';
+
+    // Load security module files (just loading, not initializing)
+    require_once VIGILANTE_INCLUDES_DIR . 'class-firewall.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-security-headers.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-htaccess-protection.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-wpconfig-security.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-https-enforcer.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-rest-api-security.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-user-security.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-login-security.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-two-factor-email.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-comment-security.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-head-cleaner.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-feed-manager.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-activity-log.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-file-integrity.php';
+
+    // Load admin classes
+    if ( is_admin() ) {
+        require_once VIGILANTE_ADMIN_DIR . 'class-admin.php';
+    }
+
+    // Initialize core components only - modules will be initialized at init
+    add_action( 'init', 'vigilante_init_plugin', 1 );
+}
+
+/**
+ * Initialize plugin at init hook (translations are ready)
+ */
+function vigilante_init_plugin() {
+    Vigilante_Main::get_instance();
+}
+
+/**
+ * Main plugin class - Singleton pattern
+ */
+final class Vigilante_Main {
+
+    /**
+     * Single instance of the class
+     *
+     * @var Vigilante_Main|null
+     */
+    private static $instance = null;
+
+    /**
+     * Settings instance
+     *
+     * @var Vigilante_Settings
+     */
+    public $settings;
+
+    /**
+     * Database instance
+     *
+     * @var Vigilante_Database
+     */
+    public $database;
+
+    /**
+     * Activity log instance
+     *
+     * @var Vigilante_Activity_Log
+     */
+    public $activity_log;
+
+    /**
+     * Get single instance of the class
+     *
+     * @return Vigilante_Main
+     */
+    public static function get_instance() {
+        if ( null === self::$instance ) {
+            self::$instance = new self();
+        }
+        return self::$instance;
+    }
+
+    /**
+     * Constructor - private to enforce singleton
+     */
+    private function __construct() {
+        $this->init_core();
+        $this->init_modules();
+        $this->init_hooks();
+    }
+
+    /**
+     * Prevent cloning
+     */
+    private function __clone() {}
+
+    /**
+     * Prevent unserializing
+     *
+     * @throws Exception Always throws exception.
+     */
+    public function __wakeup() {
+        throw new Exception( 'Cannot unserialize singleton' );
+    }
+
+    /**
+     * Initialize core components
+     */
+    private function init_core() {
+        $this->database     = new Vigilante_Database();
+        $this->settings     = new Vigilante_Settings();
+        $this->activity_log = new Vigilante_Activity_Log( $this->settings, $this->database );
+    }
+
+    /**
+     * Initialize security modules based on settings
+     */
+    private function init_modules() {
+        $options = $this->settings->get_all_options();
+
+        // Firewall - runs early to block threats
+        if ( ! empty( $options['modules']['firewall'] ) ) {
+            new Vigilante_Firewall( $this->settings, $this->activity_log );
+        }
+
+        // Security Headers - rules are applied via .htaccess, no runtime hooks needed
+        // HTTPS Enforcer still needs runtime hooks
+        if ( ! empty( $options['modules']['security_headers'] ) ) {
+            new Vigilante_Https_Enforcer( $this->settings );
+        }
+
+        // REST API Security
+        if ( ! empty( $options['modules']['rest_api_security'] ) ) {
+            new Vigilante_Rest_Api_Security( $this->settings );
+        }
+
+        // User Security
+        if ( ! empty( $options['modules']['user_security'] ) ) {
+            new Vigilante_User_Security( $this->settings, $this->activity_log );
+        }
+
+        // Login Security
+        if ( ! empty( $options['modules']['login_security'] ) ) {
+            $login_security = new Vigilante_Login_Security( $this->settings, $this->database, $this->activity_log );
+            
+            // Two-Factor Authentication (only if login security module is active)
+            new Vigilante_Two_Factor_Email( $this->settings, $this->database, $this->activity_log, $login_security );
+        }
+
+        // WordPress Hardening (includes comments, head cleaner, feeds)
+        if ( ! empty( $options['modules']['wp_hardening'] ) ) {
+            new Vigilante_Comment_Security( $this->settings );
+            new Vigilante_Head_Cleaner( $this->settings );
+            new Vigilante_Feed_Manager( $this->settings );
+        }
+
+        // File Integrity Scanner
+        if ( ! empty( $options['modules']['file_integrity'] ) ) {
+            new Vigilante_File_Integrity( $this->settings, $this->database, $this->activity_log );
+        }
+
+        // Activity Log is always initialized (core component)
+        // But only logs if enabled in settings
+
+        // Admin interface
+        if ( is_admin() ) {
+            new Vigilante_Admin( $this->settings, $this->database, $this->activity_log );
+        }
+    }
+
+    /**
+     * Initialize WordPress hooks
+     */
+    private function init_hooks() {
+        // Plugin action links
+        add_filter( 'plugin_action_links_' . VIGILANTE_PLUGIN_BASENAME, array( $this, 'add_action_links' ) );
+
+        // Scheduled tasks
+        add_action( 'vigilante_daily_maintenance', array( $this, 'daily_maintenance' ) );
+        add_action( 'vigilante_hourly_checks', array( $this, 'hourly_checks' ) );
+
+        // AJAX handlers
+        add_action( 'wp_ajax_vigilante_dismiss_notice', array( $this, 'ajax_dismiss_notice' ) );
+    }
+
+    /**
+     * Add plugin action links
+     *
+     * @param array $links Existing links.
+     * @return array Modified links.
+     */
+    public function add_action_links( $links ) {
+        $plugin_links = array(
+            '<a href="' . esc_url( admin_url( 'admin.php?page=vigilante' ) ) . '">' . esc_html__( 'Security Settings', 'vigilante' ) . '</a>',
+        );
+        return array_merge( $plugin_links, $links );
+    }
+
+    /**
+     * Daily maintenance tasks
+     */
+    public function daily_maintenance() {
+        // Clean old activity logs
+        $this->activity_log->cleanup_old_logs();
+
+        // Clean old login attempts
+        $this->database->cleanup_old_login_attempts();
+
+        // Clean expired 2FA codes and trusted devices
+        $this->database->cleanup_expired_2fa_codes();
+        $this->database->cleanup_expired_trusted_devices();
+
+        // Log maintenance
+        $this->activity_log->log( 'system', 'maintenance', __( 'Daily maintenance completed', 'vigilante' ) );
+    }
+
+    /**
+     * Hourly checks
+     */
+    public function hourly_checks() {
+        $options = $this->settings->get_all_options();
+
+        // File integrity check if enabled and scheduled
+        if ( ! empty( $options['file_integrity']['auto_scan'] ) ) {
+            $scanner = new Vigilante_File_Integrity( $this->settings, $this->database, $this->activity_log );
+            $scanner->run_scheduled_scan();
+        }
+    }
+
+    /**
+     * AJAX handler for dismissing notices
+     */
+    public function ajax_dismiss_notice() {
+        check_ajax_referer( 'vigilante_dismiss_notice', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_die( -1 );
+        }
+
+        $notice_id = isset( $_POST['notice_id'] ) ? sanitize_key( $_POST['notice_id'] ) : '';
+
+        if ( $notice_id ) {
+            $dismissed = get_option( 'vigilante_dismissed_notices', array() );
+            $dismissed[ $notice_id ] = time();
+            update_option( 'vigilante_dismissed_notices', $dismissed );
+        }
+
+        wp_send_json_success();
+    }
+}
+
+/**
+ * Plugin activation hook
+ */
+function vigilante_activate() {
+    require_once VIGILANTE_INCLUDES_DIR . 'class-database.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-settings.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-backup-manager.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-activator.php';
+
+    Vigilante_Activator::activate();
+}
+register_activation_hook( __FILE__, 'vigilante_activate' );
+
+/**
+ * Plugin deactivation hook
+ */
+function vigilante_deactivate() {
+    require_once VIGILANTE_INCLUDES_DIR . 'class-database.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-settings.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-backup-manager.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-deactivator.php';
+
+    Vigilante_Deactivator::deactivate();
+}
+register_deactivation_hook( __FILE__, 'vigilante_deactivate' );
+
+/**
+ * Initialize plugin after WordPress loads
+ */
+add_action( 'plugins_loaded', 'vigilante_load_plugin' );
+
+/**
+ * Helper function to get plugin instance
+ *
+ * @return Vigilante_Main
+ */
+function vigilante() {
+    return Vigilante_Main::get_instance();
+}

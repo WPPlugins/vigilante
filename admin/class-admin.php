@@ -1,0 +1,3652 @@
+<?php
+/**
+ * Admin Class
+ *
+ * Handles admin interface and settings page
+ *
+ * @package Vigilante
+ */
+
+// Prevent direct access
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
+
+// Load AJAX trait
+require_once VIGILANTE_ADMIN_DIR . 'class-admin-ajax.php';
+
+// Load promotional banner class
+require_once VIGILANTE_INCLUDES_DIR . 'class-ayudawp-promo-banner.php';
+
+/**
+ * Class Vigilante_Admin
+ *
+ * Manages the admin settings interface
+ */
+class Vigilante_Admin {
+
+    use Vigilante_Admin_Ajax;
+
+    /**
+     * Settings instance
+     *
+     * @var Vigilante_Settings
+     */
+    private $settings;
+
+    /**
+     * Database instance
+     *
+     * @var Vigilante_Database
+     */
+    private $database;
+
+    /**
+     * Activity log instance
+     *
+     * @var Vigilante_Activity_Log
+     */
+    private $activity_log;
+
+    /**
+     * Current tab
+     *
+     * @var string
+     */
+    private $current_tab = 'dashboard';
+
+    /**
+     * Available tabs
+     *
+     * @var array
+     */
+    private $tabs = array();
+
+    /**
+     * Constructor
+     *
+     * @param Vigilante_Settings     $settings     Settings instance.
+     * @param Vigilante_Database     $database     Database instance.
+     * @param Vigilante_Activity_Log $activity_log Activity log instance.
+     */
+    public function __construct( $settings, $database, $activity_log ) {
+        $this->settings     = $settings;
+        $this->database     = $database;
+        $this->activity_log = $activity_log;
+
+        $this->setup_tabs();
+        $this->init_hooks();
+    }
+
+    /**
+     * Setup available tabs
+     */
+    private function setup_tabs() {
+        $this->tabs = array(
+            'dashboard'      => __( 'Dashboard', 'vigilante' ),
+            'firewall'       => __( 'Firewall', 'vigilante' ),
+            'headers'        => __( 'Security Headers', 'vigilante' ),
+            'login'          => __( 'Login Security', 'vigilante' ),
+            'rest-api'       => __( 'REST API', 'vigilante' ),
+            'users'          => __( 'User Security', 'vigilante' ),
+            'wp-hardening'   => __( 'WP Hardening', 'vigilante' ),
+            'file-integrity' => __( 'File Integrity', 'vigilante' ),
+            'activity-log'   => __( 'Activity Log', 'vigilante' ),
+            'tools'          => __( 'Tools', 'vigilante' ),
+        );
+    }
+
+    /**
+     * Initialize hooks
+     */
+    private function init_hooks() {
+        add_action( 'admin_menu', array( $this, 'add_menu' ) );
+        add_action( 'admin_init', array( $this, 'register_settings' ) );
+        add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+        add_action( 'admin_notices', array( $this, 'show_admin_notices' ) );
+
+        // AJAX handlers
+        add_action( 'wp_ajax_vigilante_save_settings', array( $this, 'ajax_save_settings' ) );
+        add_action( 'wp_ajax_vigilante_apply_preset', array( $this, 'ajax_apply_preset' ) );
+        add_action( 'wp_ajax_vigilante_reset_section', array( $this, 'ajax_reset_section' ) );
+        add_action( 'wp_ajax_vigilante_clear_lockouts', array( $this, 'ajax_clear_lockouts' ) );
+        add_action( 'wp_ajax_vigilante_clear_logs', array( $this, 'ajax_clear_logs' ) );
+        add_action( 'wp_ajax_vigilante_run_scan', array( $this, 'ajax_run_scan' ) );
+        add_action( 'wp_ajax_vigilante_clear_scan', array( $this, 'ajax_clear_scan' ) );
+        add_action( 'wp_ajax_vigilante_export_settings', array( $this, 'ajax_export_settings' ) );
+        add_action( 'wp_ajax_vigilante_import_settings', array( $this, 'ajax_import_settings' ) );
+        add_action( 'wp_ajax_vigilante_get_logs', array( $this, 'ajax_get_logs' ) );
+        add_action( 'wp_ajax_vigilante_test_headers', array( $this, 'ajax_test_headers' ) );
+        add_action( 'wp_ajax_vigilante_create_backup', array( $this, 'ajax_create_backup' ) );
+        
+        // 2FA AJAX handlers
+        add_action( 'wp_ajax_vigilante_search_users_2fa', array( $this, 'ajax_search_users_2fa' ) );
+        add_action( 'wp_ajax_vigilante_send_2fa_notification', array( $this, 'ajax_send_2fa_notification' ) );
+
+        // Password Reset AJAX handlers
+        add_action( 'wp_ajax_vigilante_search_users_password_reset', array( $this, 'ajax_search_users_password_reset' ) );
+        add_action( 'wp_ajax_vigilante_force_password_reset', array( $this, 'ajax_force_password_reset' ) );
+        add_action( 'wp_ajax_vigilante_force_password_reset_all', array( $this, 'ajax_force_password_reset_all' ) );
+
+        // User approval AJAX handlers
+        add_action( 'wp_ajax_vigilante_approve_user', array( $this, 'ajax_approve_user' ) );
+        add_action( 'wp_ajax_vigilante_reject_user', array( $this, 'ajax_reject_user' ) );
+
+        // Session management AJAX handlers
+        add_action( 'wp_ajax_vigilante_get_user_sessions', array( $this, 'ajax_get_user_sessions' ) );
+        add_action( 'wp_ajax_vigilante_revoke_session', array( $this, 'ajax_revoke_session' ) );
+        add_action( 'wp_ajax_vigilante_revoke_all_sessions', array( $this, 'ajax_revoke_all_sessions' ) );
+    }
+
+    /**
+     * Add admin menu page in last position
+     */
+    public function add_menu() {
+        $menu_title = __( 'Vigilante', 'vigilante' );
+        
+        // Count pending approvals (separate concern, always red if present)
+        $pending_count = $this->get_pending_approvals_count();
+        
+        // Get security issues with severity
+        $security_status = $this->get_security_status_for_badge();
+        
+        // Total count for badge
+        $total_badge = $pending_count + $security_status['count'];
+        
+        if ( $total_badge > 0 ) {
+            // Determine badge color:
+            // - Red (awaiting-mod): pending approvals OR critical modules disabled
+            // - Orange (update-plugins): only non-critical modules disabled
+            if ( $pending_count > 0 || $security_status['has_critical'] ) {
+                $badge_class = 'awaiting-mod';
+            } else {
+                $badge_class = 'update-plugins vigilante-badge-warning';
+            }
+            
+            $menu_title .= sprintf(
+                ' <span class="%s count-%d"><span class="pending-count">%d</span></span>',
+                esc_attr( $badge_class ),
+                $total_badge,
+                $total_badge
+            );
+        }
+
+        add_menu_page(
+            __( 'Vigilante', 'vigilante' ),
+            $menu_title,
+            'manage_options',
+            'vigilante',
+            array( $this, 'render_settings_page' ),
+            'dashicons-shield',
+            999
+        );
+    }
+
+    /**
+     * Get count of users pending approval
+     *
+     * @return int Count of pending users.
+     */
+    private function get_pending_approvals_count() {
+        // Prevent early execution before WordPress is ready
+        if ( ! did_action( 'plugins_loaded' ) ) {
+            return 0;
+        }
+        
+        $registration_approval = $this->settings->get_section( 'user_security' );
+        $approval_settings = $registration_approval['registration_approval'] ?? array();
+        
+        if ( empty( $approval_settings['enabled'] ) ) {
+            return 0;
+        }
+
+        // phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- Limited results in admin context.
+        $pending_users = get_users( array(
+            'meta_key'   => 'vigilante_pending_approval',
+            'meta_value' => '1',
+            'fields'     => 'ID',
+        ) );
+        // phpcs:enable WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+
+        return count( $pending_users );
+    }
+
+    /**
+     * Calculate comprehensive security score (0-100)
+     *
+     * @param array $options Plugin options.
+     * @return int Security score.
+     */
+    private function calculate_security_score( $options ) {
+        $score = 0;
+        $max_score = 0;
+
+        // Module scores (60 points total)
+        $module_weights = array(
+            'firewall'          => 10,
+            'security_headers'  => 8,
+            'login_security'    => 10,
+            'rest_api_security' => 6,
+            'user_security'     => 8,
+            'wp_hardening'      => 8,
+            'file_integrity'    => 5,
+            'activity_log'      => 5,
+        );
+
+        foreach ( $module_weights as $module => $weight ) {
+            $max_score += $weight;
+            if ( ! empty( $options['modules'][ $module ] ) ) {
+                $score += $weight;
+            }
+        }
+
+        // Firewall details (10 points)
+        if ( ! empty( $options['modules']['firewall'] ) ) {
+            $firewall = $options['firewall'] ?? array();
+            $max_score += 10;
+            
+            $firewall_checks = array(
+                'block_sql_injection',
+                'block_xss_attacks',
+                'block_bad_query_strings',
+                'block_file_inclusion',
+                'block_directory_traversal',
+            );
+            
+            $firewall_enabled = 0;
+            foreach ( $firewall_checks as $check ) {
+                if ( ! empty( $firewall[ $check ] ) ) {
+                    $firewall_enabled++;
+                }
+            }
+            $score += min( 10, $firewall_enabled * 2 );
+        }
+
+        // Login security details (10 points)
+        if ( ! empty( $options['modules']['login_security'] ) ) {
+            $login = $options['login_security'] ?? array();
+            $max_score += 10;
+            
+            // Max attempts configured
+            if ( isset( $login['max_attempts'] ) && $login['max_attempts'] <= 5 ) {
+                $score += 3;
+            }
+            // XML-RPC disabled
+            if ( ! empty( $login['disable_xmlrpc'] ) ) {
+                $score += 3;
+            }
+            // 2FA enabled
+            if ( ! empty( $login['two_factor']['enabled'] ) ) {
+                $score += 4;
+            }
+        }
+
+        // Security headers details (10 points)
+        if ( ! empty( $options['modules']['security_headers'] ) ) {
+            $headers = $options['security_headers'] ?? array();
+            $max_score += 10;
+            
+            if ( ! empty( $headers['x_frame_options'] ) ) {
+                $score += 2;
+            }
+            if ( ! empty( $headers['x_content_type_options'] ) ) {
+                $score += 2;
+            }
+            if ( ! empty( $headers['hsts']['enabled'] ) ) {
+                $score += 3;
+            }
+            if ( ! empty( $headers['csp']['enabled'] ) ) {
+                $score += 3;
+            }
+        }
+
+        // User security details (10 points)
+        if ( ! empty( $options['modules']['user_security'] ) ) {
+            $user = $options['user_security'] ?? array();
+            $max_score += 10;
+            
+            if ( ! empty( $user['block_insecure_usernames'] ) ) {
+                $score += 3;
+            }
+            if ( ! empty( $user['force_strong_passwords'] ) ) {
+                $score += 3;
+            }
+            if ( ! empty( $user['password_expiration']['enabled'] ) ) {
+                $score += 2;
+            }
+            if ( ! empty( $user['email_verification']['enabled'] ) ) {
+                $score += 2;
+            }
+        }
+
+        return $max_score > 0 ? round( ( $score / $max_score ) * 100 ) : 0;
+    }
+
+    /**
+     * Get security recommendations based on current settings
+     *
+     * @param array $options Plugin options.
+     * @return array Array of recommendations.
+     */
+    private function get_security_recommendations( $options ) {
+        $recommendations = array();
+
+        // Critical: Firewall disabled
+        if ( empty( $options['modules']['firewall'] ) ) {
+            $recommendations[] = array(
+                'icon'     => 'warning',
+                'priority' => 'critical',
+                'message'  => __( 'Enable Firewall to protect against common attacks.', 'vigilante' ),
+            );
+        }
+
+        // Critical: Login security disabled
+        if ( empty( $options['modules']['login_security'] ) ) {
+            $recommendations[] = array(
+                'icon'     => 'warning',
+                'priority' => 'critical',
+                'message'  => __( 'Enable Login Security to prevent brute force attacks.', 'vigilante' ),
+            );
+        }
+
+        // High: Security headers disabled
+        if ( empty( $options['modules']['security_headers'] ) ) {
+            $recommendations[] = array(
+                'icon'     => 'admin-generic',
+                'priority' => 'high',
+                'message'  => __( 'Enable Security Headers to protect against clickjacking and XSS.', 'vigilante' ),
+            );
+        }
+
+        // High: User security disabled
+        if ( empty( $options['modules']['user_security'] ) ) {
+            $recommendations[] = array(
+                'icon'     => 'admin-users',
+                'priority' => 'high',
+                'message'  => __( 'Enable User Security to enforce password policies and username protection.', 'vigilante' ),
+            );
+        }
+
+        // High: 2FA not enabled (only if login security is active)
+        $login = $options['login_security'] ?? array();
+        if ( ! empty( $options['modules']['login_security'] ) && empty( $login['two_factor']['enabled'] ) ) {
+            $recommendations[] = array(
+                'icon'     => 'shield',
+                'priority' => 'high',
+                'message'  => __( 'Enable Two-Factor Authentication for enhanced login security.', 'vigilante' ),
+            );
+        }
+
+        // Medium: REST API security disabled
+        if ( empty( $options['modules']['rest_api_security'] ) ) {
+            $recommendations[] = array(
+                'icon'     => 'rest-api',
+                'priority' => 'medium',
+                'message'  => __( 'Enable REST API Security to control API access and prevent enumeration.', 'vigilante' ),
+            );
+        }
+
+        // Medium: WP Hardening disabled
+        if ( empty( $options['modules']['wp_hardening'] ) ) {
+            $recommendations[] = array(
+                'icon'     => 'lock',
+                'priority' => 'medium',
+                'message'  => __( 'Enable WP Hardening to remove version info and protect core files.', 'vigilante' ),
+            );
+        }
+
+        // Medium: File integrity disabled
+        if ( empty( $options['modules']['file_integrity'] ) ) {
+            $recommendations[] = array(
+                'icon'     => 'media-text',
+                'priority' => 'medium',
+                'message'  => __( 'Enable File Integrity to detect unauthorized file changes.', 'vigilante' ),
+            );
+        }
+
+        // Medium: Activity log disabled
+        if ( empty( $options['modules']['activity_log'] ) ) {
+            $recommendations[] = array(
+                'icon'     => 'list-view',
+                'priority' => 'medium',
+                'message'  => __( 'Enable Activity Log to track security events.', 'vigilante' ),
+            );
+        }
+
+        // Low: XML-RPC enabled (only if login security is active)
+        if ( ! empty( $options['modules']['login_security'] ) && empty( $login['disable_xmlrpc'] ) ) {
+            $recommendations[] = array(
+                'icon'     => 'info',
+                'priority' => 'low',
+                'message'  => __( 'Disable XML-RPC if not needed (reduces attack surface).', 'vigilante' ),
+            );
+        }
+
+        // Low: Strong passwords not enforced (only if user security is active)
+        $user = $options['user_security'] ?? array();
+        if ( ! empty( $options['modules']['user_security'] ) && empty( $user['force_strong_passwords'] ) ) {
+            $recommendations[] = array(
+                'icon'     => 'admin-users',
+                'priority' => 'low',
+                'message'  => __( 'Enforce strong passwords for all users.', 'vigilante' ),
+            );
+        }
+
+        // Sort by priority
+        $priority_order = array( 'critical' => 0, 'high' => 1, 'medium' => 2, 'low' => 3 );
+        usort( $recommendations, function( $a, $b ) use ( $priority_order ) {
+            return ( $priority_order[ $a['priority'] ] ?? 99 ) - ( $priority_order[ $b['priority'] ] ?? 99 );
+        } );
+
+        return $recommendations;
+    }
+
+    /**
+     * Get security status for menu badge
+     * 
+     * Returns count of disabled modules and whether there are critical issues.
+     * Critical = Firewall or Login Security disabled.
+     *
+     * @return array Array with 'count' and 'has_critical'.
+     */
+    public function get_security_status_for_badge() {
+        $options = $this->settings->get_all_options();
+        $modules = $options['modules'] ?? array();
+        
+        // Count disabled modules
+        $disabled_count = 0;
+        $has_critical = false;
+        
+        // Critical modules - if disabled, badge is red
+        $critical_modules = array( 'firewall', 'login_security' );
+        
+        foreach ( $modules as $module => $enabled ) {
+            // Handle both boolean and string values ('1', '0', true, false)
+            $is_enabled = filter_var( $enabled, FILTER_VALIDATE_BOOLEAN );
+            
+            if ( ! $is_enabled ) {
+                $disabled_count++;
+                
+                // Check if this is a critical module
+                if ( in_array( $module, $critical_modules, true ) ) {
+                    $has_critical = true;
+                }
+            }
+        }
+        
+        return array(
+            'count'        => $disabled_count,
+            'has_critical' => $has_critical,
+        );
+    }
+
+    /**
+     * Get count of security issues for menu badge (deprecated, use get_security_status_for_badge)
+     *
+     * @return int Count of critical/high issues.
+     */
+    public function get_security_issues_count() {
+        $status = $this->get_security_status_for_badge();
+        return $status['count'];
+    }
+
+    /**
+     * Register settings
+     */
+    public function register_settings() {
+        register_setting(
+            'vigilante_options',
+            Vigilante_Settings::OPTION_NAME,
+            array( $this->settings, 'validate_options' )
+        );
+    }
+
+    /**
+     * Enqueue admin assets
+     *
+     * @param string $hook Current admin page.
+     */
+    public function enqueue_assets( $hook ) {
+        // toplevel_page_vigilante for top-level menu page
+        if ( 'toplevel_page_vigilante' !== $hook ) {
+            return;
+        }
+
+        // Load thickbox for plugin install modals.
+        add_thickbox();
+
+        wp_enqueue_style(
+            'vigilante-admin',
+            VIGILANTE_ASSETS_URL . 'css/admin.css',
+            array(),
+            VIGILANTE_VERSION
+        );
+
+        wp_enqueue_script(
+            'vigilante-admin',
+            VIGILANTE_ASSETS_URL . 'js/admin.js',
+            array( 'jquery' ),
+            VIGILANTE_VERSION,
+            true
+        );
+
+        wp_localize_script( 'vigilante-admin', 'vigilanteAdmin', array(
+            'ajaxUrl'       => admin_url( 'admin-ajax.php' ),
+            'nonce'         => wp_create_nonce( 'vigilante_admin_nonce' ),
+            'currentUserId' => get_current_user_id(),
+            'logoutUrl'     => wp_logout_url( wp_login_url() ),
+            'strings'       => array(
+                'saving'            => __( 'Saving...', 'vigilante' ),
+                'saved'             => __( 'Settings saved', 'vigilante' ),
+                'error'             => __( 'Error saving settings', 'vigilante' ),
+                'confirm'           => __( 'Are you sure?', 'vigilante' ),
+                'scanning'          => __( 'Scanning...', 'vigilante' ),
+                'scanComplete'      => __( 'Scan complete', 'vigilante' ),
+                'loading'           => __( 'Loading...', 'vigilante' ),
+                'searching'         => __( 'Searching...', 'vigilante' ),
+                'noUsersFound'      => __( 'No users found', 'vigilante' ),
+                'searchError'       => __( 'Error searching users', 'vigilante' ),
+                'sending'           => __( 'Sending...', 'vigilante' ),
+                'sendNotification'  => __( 'Send notification now', 'vigilante' ),
+                'notificationsSent' => __( 'notifications sent', 'vigilante' ),
+                'skipped'           => __( 'skipped', 'vigilante' ),
+                'failed'            => __( 'failed', 'vigilante' ),
+                'customConfig'      => __( 'Custom Configuration', 'vigilante' ),
+            ),
+        ) );
+
+        // 2FA Admin assets
+        wp_enqueue_style(
+            'vigilante-2fa-admin',
+            VIGILANTE_ASSETS_URL . 'css/two-factor-admin.css',
+            array( 'vigilante-admin' ),
+            VIGILANTE_VERSION
+        );
+
+        wp_enqueue_script(
+            'vigilante-2fa-admin',
+            VIGILANTE_ASSETS_URL . 'js/two-factor-admin.js',
+            array( 'jquery', 'vigilante-admin' ),
+            VIGILANTE_VERSION,
+            true
+        );
+    }
+
+    /**
+     * Show admin notices
+     */
+    public function show_admin_notices() {
+        // Activation notice
+        if ( get_transient( 'vigilante_activated' ) ) {
+            ?>
+            <div class="notice notice-success is-dismissible">
+                <p>
+                    <strong><?php esc_html_e( 'Vigilante activated successfully!', 'vigilante' ); ?></strong>
+                    <?php esc_html_e( 'Security protection is now active.', 'vigilante' ); ?>
+                    <a href="<?php echo esc_url( admin_url( 'admin.php?page=vigilante' ) ); ?>">
+                        <?php esc_html_e( 'Configure settings', 'vigilante' ); ?>
+                    </a>
+                </p>
+            </div>
+            <?php
+            delete_transient( 'vigilante_activated' );
+        }
+    }
+
+    /**
+     * Render settings page
+     */
+    public function render_settings_page() {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $this->current_tab = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : 'dashboard';
+
+        if ( ! array_key_exists( $this->current_tab, $this->tabs ) ) {
+            $this->current_tab = 'dashboard';
+        }
+        ?>
+        <div class="wrap vigilante-admin-wrap">
+            <h1 class="vigilante-page-title">
+                <span class="dashicons dashicons-shield"></span>
+                <?php esc_html_e( 'Vigilante', 'vigilante' ); ?>
+                <span class="vigilante-version">v<?php echo esc_html( VIGILANTE_VERSION ); ?></span>
+            </h1>
+
+            <?php $this->render_tabs(); ?>
+
+            <div class="vigilante-content">
+                <div class="vigilante-main">
+                    <?php $this->render_tab_content(); ?>
+                </div>
+                <div class="vigilante-sidebar">
+                    <?php $this->render_sidebar(); ?>
+                </div>
+            </div>
+        </div>
+        <?php
+    }
+
+    /**
+     * Render tabs navigation
+     */
+    private function render_tabs() {
+        $options = $this->settings->get_all_options();
+        
+        // Map tabs to modules
+        $tab_to_module = array(
+            'firewall'       => 'firewall',
+            'headers'        => 'security_headers',
+            'login'          => 'login_security',
+            'rest-api'       => 'rest_api_security',
+            'users'          => 'user_security',
+            'wp-hardening'   => 'wp_hardening',
+            'file-integrity' => 'file_integrity',
+            'activity-log'   => 'activity_log',
+        );
+        ?>
+        <nav class="nav-tab-wrapper vigilante-nav-tabs">
+            <?php foreach ( $this->tabs as $tab_id => $tab_name ) : 
+                $is_disabled = false;
+                $module = isset( $tab_to_module[ $tab_id ] ) ? $tab_to_module[ $tab_id ] : null;
+                if ( $module && empty( $options['modules'][ $module ] ) ) {
+                    $is_disabled = true;
+                }
+                ?>
+                <a href="<?php echo esc_url( admin_url( 'admin.php?page=vigilante&tab=' . $tab_id ) ); ?>"
+                   class="nav-tab <?php echo $this->current_tab === $tab_id ? 'nav-tab-active' : ''; ?> <?php echo $is_disabled ? 'vigilante-tab-disabled' : ''; ?>"
+                   <?php if ( $is_disabled ) : ?>title="<?php esc_attr_e( 'Module Disabled', 'vigilante' ); ?>"<?php endif; ?>>
+                    <?php echo esc_html( $tab_name ); ?>
+                    <?php if ( $is_disabled ) : ?><span class="vigilante-tab-off">OFF</span><?php endif; ?>
+                </a>
+            <?php endforeach; ?>
+        </nav>
+        <?php
+    }
+
+    /**
+     * Render current tab content
+     */
+    private function render_tab_content() {
+        $method = 'render_tab_' . str_replace( '-', '_', $this->current_tab );
+
+        if ( method_exists( $this, $method ) ) {
+            $this->$method();
+        } else {
+            $this->render_tab_coming_soon();
+        }
+    }
+
+    /**
+     * Render coming soon placeholder
+     */
+    private function render_tab_coming_soon() {
+        ?>
+        <div class="vigilante-settings-section">
+            <h2><?php esc_html_e( 'Coming Soon', 'vigilante' ); ?></h2>
+            <p><?php esc_html_e( 'This section is under development.', 'vigilante' ); ?></p>
+        </div>
+        <?php
+    }
+
+    /**
+     * Check if module is disabled and render warning
+     *
+     * @param string $module_key Module key.
+     * @return bool True if disabled.
+     */
+    private function render_module_disabled_notice( $module_key ) {
+        if ( $this->settings->is_module_enabled( $module_key ) ) {
+            return false;
+        }
+        
+        $module_labels = $this->settings->get_module_labels();
+        $module_name = isset( $module_labels[ $module_key ] ) ? $module_labels[ $module_key ] : $module_key;
+        ?>
+        <div class="notice notice-warning vigilante-module-disabled-notice">
+            <p>
+                <strong><?php esc_html_e( 'Module Disabled', 'vigilante' ); ?></strong> - 
+                <?php 
+                printf(
+                    /* translators: %s: Module name */
+                    esc_html__( 'The %s module is currently disabled. Enable it from the Dashboard to use these settings.', 'vigilante' ),
+                    esc_html( $module_name )
+                );
+                ?>
+            </p>
+            <p>
+                <a href="<?php echo esc_url( admin_url( 'admin.php?page=vigilante&tab=dashboard' ) ); ?>" class="button">
+                    <?php esc_html_e( 'Go to Dashboard', 'vigilante' ); ?>
+                </a>
+            </p>
+        </div>
+        <?php
+        return true;
+    }
+
+    /**
+     * Render dashboard tab
+     */
+    private function render_tab_dashboard() {
+        $options = $this->settings->get_all_options();
+        $module_labels = $this->settings->get_module_labels();
+        $module_descriptions = $this->settings->get_module_descriptions();
+        $presets = $this->settings->get_presets();
+        $active_preset = get_option( 'vigilante_active_preset', '' );
+        
+        // Calculate security score with more factors
+        $security_score = $this->calculate_security_score( $options );
+        ?>
+        <div class="vigilante-dashboard">
+            <div class="vigilante-status-card">
+                <h2><?php esc_html_e( 'Security Status', 'vigilante' ); ?></h2>
+                <div class="vigilante-security-score">
+                    <?php
+                    // Grade thresholds: A (90+), B (70-89), C (50-69), D (30-49), E (0-29)
+                    if ( $security_score >= 90 ) {
+                        $grade = 'A';
+                    } elseif ( $security_score >= 70 ) {
+                        $grade = 'B';
+                    } elseif ( $security_score >= 50 ) {
+                        $grade = 'C';
+                    } elseif ( $security_score >= 30 ) {
+                        $grade = 'D';
+                    } else {
+                        $grade = 'E';
+                    }
+                    ?>
+                    <div class="vigilante-score-circle vigilante-grade-<?php echo esc_attr( strtolower( $grade ) ); ?>">
+                        <span class="vigilante-grade"><?php echo esc_html( $grade ); ?></span>
+                        <span class="vigilante-score-text"><?php echo esc_html( $security_score ); ?>%</span>
+                    </div>
+                    <div class="vigilante-config-status">
+                        <?php if ( $active_preset && isset( $presets[ $active_preset ] ) ) : ?>
+                            <span class="vigilante-preset-badge vigilante-preset-<?php echo esc_attr( $active_preset ); ?>">
+                                <?php echo esc_html( $presets[ $active_preset ]['name'] ); ?>
+                            </span>
+                        <?php else : ?>
+                            <span class="vigilante-preset-badge vigilante-preset-custom">
+                                <?php esc_html_e( 'Custom Configuration', 'vigilante' ); ?>
+                            </span>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                
+                <?php 
+                $recommendations = $this->get_security_recommendations( $options );
+                if ( ! empty( $recommendations ) ) : 
+                ?>
+                <div class="vigilante-recommendations">
+                    <h4><?php esc_html_e( 'Recommendations', 'vigilante' ); ?></h4>
+                    <ul class="vigilante-recommendations-grid">
+                        <?php foreach ( $recommendations as $rec ) : ?>
+                        <li>
+                            <span class="dashicons dashicons-<?php echo esc_attr( $rec['icon'] ); ?> vigilante-priority-<?php echo esc_attr( $rec['priority'] ); ?>"></span>
+                            <?php echo esc_html( $rec['message'] ); ?>
+                        </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+                <?php endif; ?>
+            </div>
+
+            <div class="vigilante-modules-grid">
+                <h2><?php esc_html_e( 'Security Modules', 'vigilante' ); ?></h2>
+                <p class="description"><?php esc_html_e( 'Enable or disable security modules. Each module controls a tab with detailed settings.', 'vigilante' ); ?></p>
+                <div class="vigilante-modules-list">
+                    <?php foreach ( $options['modules'] as $module => $enabled ) :
+                        $label = isset( $module_labels[ $module ] ) ? $module_labels[ $module ] : ucwords( str_replace( '_', ' ', $module ) );
+                        $description = isset( $module_descriptions[ $module ] ) ? $module_descriptions[ $module ] : '';
+                        ?>
+                        <div class="vigilante-module-item <?php echo $enabled ? 'enabled' : 'disabled'; ?>">
+                            <div class="vigilante-module-header">
+                                <span class="vigilante-module-status"></span>
+                                <span class="vigilante-module-name"><?php echo esc_html( $label ); ?></span>
+                                <label class="vigilante-toggle">
+                                    <input type="checkbox" 
+                                           name="modules[<?php echo esc_attr( $module ); ?>]" 
+                                           value="1" 
+                                           <?php checked( $enabled ); ?>
+                                           data-module="<?php echo esc_attr( $module ); ?>">
+                                    <span class="vigilante-toggle-slider"></span>
+                                </label>
+                            </div>
+                            <?php if ( $description ) : ?>
+                            <p class="vigilante-module-desc"><?php echo esc_html( $description ); ?></p>
+                            <?php endif; ?>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <div class="vigilante-presets-card">
+                <h2><?php esc_html_e( 'Quick Configuration Presets', 'vigilante' ); ?></h2>
+                <p><?php esc_html_e( 'Apply a preset to quickly set up recommended settings for standard or maximum security level.', 'vigilante' ); ?></p>
+                <div class="vigilante-presets-grid">
+                    <?php foreach ( $presets as $preset_id => $preset ) : 
+                        $is_active = ( $active_preset === $preset_id );
+                    ?>
+                    <div class="vigilante-preset-card <?php echo $is_active ? 'vigilante-preset-active' : ''; ?>">
+                        <?php if ( $is_active ) : ?>
+                        <span class="vigilante-active-indicator"><?php esc_html_e( 'Active', 'vigilante' ); ?></span>
+                        <?php endif; ?>
+                        <h3><?php echo esc_html( $preset['name'] ); ?></h3>
+                        <p><?php echo esc_html( $preset['description'] ); ?></p>
+                        <button type="button" class="button vigilante-preset-btn <?php echo $is_active ? 'button-primary' : ''; ?>" data-preset="<?php echo esc_attr( $preset_id ); ?>">
+                            <?php esc_html_e( 'Apply Preset', 'vigilante' ); ?>
+                        </button>
+                    </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        </div>
+        <?php
+    }
+
+    /**
+     * Render tools tab
+     */
+    private function render_tab_tools() {
+        ?>
+        <div class="vigilante-tools-grid">
+            <div class="vigilante-tool-card">
+                <h3><?php esc_html_e( 'Export Settings', 'vigilante' ); ?></h3>
+                <p><?php esc_html_e( 'Download your current security settings as a JSON file.', 'vigilante' ); ?></p>
+                <button type="button" class="button vigilante-export-settings">
+                    <?php esc_html_e( 'Export Settings', 'vigilante' ); ?>
+                </button>
+            </div>
+
+            <div class="vigilante-tool-card">
+                <h3><?php esc_html_e( 'Import Settings', 'vigilante' ); ?></h3>
+                <p><?php esc_html_e( 'Import settings from a previously exported JSON file.', 'vigilante' ); ?></p>
+                <input type="file" id="vigilante-import-file" accept=".json" style="display: none;">
+                <button type="button" class="button vigilante-import-settings">
+                    <?php esc_html_e( 'Import Settings', 'vigilante' ); ?>
+                </button>
+            </div>
+
+            <div class="vigilante-tool-card">
+                <h3><?php esc_html_e( 'Reset to Defaults', 'vigilante' ); ?></h3>
+                <p><?php esc_html_e( 'Reset all the Vigilante security settings to default values.', 'vigilante' ); ?></p>
+                <button type="button" class="button vigilante-reset-settings" style="color: #a00;">
+                    <?php esc_html_e( 'Reset All Settings', 'vigilante' ); ?>
+                </button>
+            </div>
+
+            <div class="vigilante-tool-card">
+                <h3><?php esc_html_e( 'Create Backup', 'vigilante' ); ?></h3>
+                <p><?php esc_html_e( 'Create a backup of .htaccess and wp-config.php files before making security changes. Backups are stored in wp-content/vigilante-backups/ and will be deleted if the plugin is uninstalled.', 'vigilante' ); ?></p>
+                <button type="button" class="button vigilante-create-backup">
+                    <?php esc_html_e( 'Create Backup Now', 'vigilante' ); ?>
+                </button>
+            </div>
+        </div>
+        <?php
+    }
+
+    /**
+     * Render firewall tab
+     */
+    private function render_tab_firewall() {
+        $is_disabled = $this->render_module_disabled_notice( 'firewall' );
+        $options = $this->settings->get_section( 'firewall' );
+        ?>
+        <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="firewall" <?php echo $is_disabled ? 'inert' : ''; ?>>
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Firewall Protection', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'PHP-based request filtering. Analyzes each request before WordPress loads.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Block Bad Query Strings', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[block_bad_query_strings]" value="1" <?php checked( ! empty( $options['block_bad_query_strings'] ) ); ?>>
+                                <?php esc_html_e( 'Block malicious query string patterns', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'SQL Injection Protection', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[block_sql_injection]" value="1" <?php checked( ! empty( $options['block_sql_injection'] ) ); ?>>
+                                <?php esc_html_e( 'Block SQL injection attempts', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'XSS Protection', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[block_xss_attacks]" value="1" <?php checked( ! empty( $options['block_xss_attacks'] ) ); ?>>
+                                <?php esc_html_e( 'Block cross-site scripting attacks', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'File Inclusion Protection', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[block_file_inclusion]" value="1" <?php checked( ! empty( $options['block_file_inclusion'] ) ); ?>>
+                                <?php esc_html_e( 'Block local/remote file inclusion attempts', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Directory Traversal Protection', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[block_directory_traversal]" value="1" <?php checked( ! empty( $options['block_directory_traversal'] ) ); ?>>
+                                <?php esc_html_e( 'Block path traversal attempts', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Block Bad Bots', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[block_bad_bots]" value="1" <?php checked( ! empty( $options['block_bad_bots'] ) ); ?>>
+                                <?php esc_html_e( 'Block known malicious bots and scanners', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+
+                <h3><?php esc_html_e( 'Rate Limiting', 'vigilante' ); ?></h3>
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Enable Rate Limiting', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[rate_limiting][enabled]" value="1" <?php checked( ! empty( $options['rate_limiting']['enabled'] ) ); ?>>
+                                <?php esc_html_e( 'Limit requests per IP address', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Requests per Minute', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="firewall[rate_limiting][requests_per_minute]" value="<?php echo esc_attr( $options['rate_limiting']['requests_per_minute'] ?? 120 ); ?>" min="10" max="500" class="small-text">
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Block Duration (seconds)', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="firewall[rate_limiting][block_duration]" value="<?php echo esc_attr( $options['rate_limiting']['block_duration'] ?? 300 ); ?>" min="60" max="3600" class="small-text">
+                        </td>
+                    </tr>
+                </table>
+
+                <h3><?php esc_html_e( 'IP Lists', 'vigilante' ); ?></h3>
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'IP Whitelist', 'vigilante' ); ?></th>
+                        <td>
+                            <textarea name="firewall[ip_whitelist]" rows="4" class="large-text code"><?php echo esc_textarea( implode( "\n", $options['ip_whitelist'] ?? array() ) ); ?></textarea>
+                            <p class="description"><?php esc_html_e( 'One IP per line. These IPs will bypass firewall checks.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'IP Blacklist', 'vigilante' ); ?></th>
+                        <td>
+                            <textarea name="firewall[ip_blacklist]" rows="4" class="large-text code"><?php echo esc_textarea( implode( "\n", $options['ip_blacklist'] ?? array() ) ); ?></textarea>
+                            <p class="description"><?php esc_html_e( 'One IP per line. These IPs will be blocked immediately.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Server Protection', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge htaccess"><?php esc_html_e( 'HTACCESS', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Server-level rules for Apache/LiteSpeed. These rules are processed before PHP.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Directory Browsing', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[disable_directory_browsing]" value="1" <?php checked( ! empty( $options['disable_directory_browsing'] ) ); ?>>
+                                <?php esc_html_e( 'Disable directory listing (Options -Indexes)', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Server Signature', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[hide_server_signature]" value="1" <?php checked( ! empty( $options['hide_server_signature'] ) ); ?>>
+                                <?php esc_html_e( 'Hide server signature (ServerSignature Off)', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Remove Fingerprinting Headers', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[remove_fingerprinting_headers]" value="1" <?php checked( ! empty( $options['remove_fingerprinting_headers'] ) ); ?>>
+                                <?php esc_html_e( 'Remove X-Powered-By and Server headers', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Protect wp-config.php', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[protect_wp_config]" value="1" <?php checked( ! empty( $options['protect_wp_config'] ) ); ?>>
+                                <?php esc_html_e( 'Block direct HTTP access to wp-config.php', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Protect wp-includes', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[protect_wp_includes]" value="1" <?php checked( ! empty( $options['protect_wp_includes'] ) ); ?>>
+                                <?php esc_html_e( 'Block direct access to PHP files in wp-includes', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'PHP in Uploads', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[protect_uploads_php]" value="1" <?php checked( ! empty( $options['protect_uploads_php'] ) ); ?>>
+                                <?php esc_html_e( 'Block PHP execution in wp-content/uploads', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Sensitive Files', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[protect_sensitive_files]" value="1" <?php checked( ! empty( $options['protect_sensitive_files'] ) ); ?>>
+                                <?php esc_html_e( 'Block access to .sql, .bak, .log, .ini, readme.html, license.txt', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Limit HTTP Methods', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[limit_http_methods]" value="1" <?php checked( ! empty( $options['limit_http_methods'] ) ); ?>>
+                                <?php esc_html_e( 'Allow only GET, POST, HEAD (blocks PUT, DELETE, TRACE, etc.)', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <p class="submit vigilante-submit-buttons">
+                <button type="submit" class="button button-primary vigilante-save-btn" data-original-text="<?php esc_attr_e( 'Save Settings', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Save Settings', 'vigilante' ); ?>
+                </button>
+                <button type="button" class="button vigilante-reset-section-btn" data-original-text="<?php esc_attr_e( 'Reset to Defaults', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Reset to Defaults', 'vigilante' ); ?>
+                </button>
+            </p>
+        </form>
+        <?php
+    }
+
+    /**
+     * Render login security tab
+     */
+    private function render_tab_login() {
+        $is_disabled = $this->render_module_disabled_notice( 'login_security' );
+        $options = $this->settings->get_section( 'login_security' );
+        $lockouts = $this->database->get_active_lockouts();
+        ?>
+        <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="login_security" <?php echo $is_disabled ? 'inert' : ''; ?>>
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Login Protection', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                    <span class="vigilante-method-badge database"><?php esc_html_e( 'Database', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Brute force protection and WordPress login hardening.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Max Login Attempts', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="login_security[max_attempts]" value="<?php echo esc_attr( $options['max_attempts'] ?? 5 ); ?>" min="1" max="20" class="small-text">
+                            <p class="description"><?php esc_html_e( 'Number of failed attempts before lockout.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Lockout Duration', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="login_security[lockout_duration]" value="<?php echo esc_attr( ( $options['lockout_duration'] ?? 1800 ) / 60 ); ?>" min="1" max="1440" class="small-text">
+                            <?php esc_html_e( 'minutes', 'vigilante' ); ?>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Progressive Lockout', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="login_security[lockout_increment]" value="1" <?php checked( ! empty( $options['lockout_increment'] ) ); ?>>
+                                <?php esc_html_e( 'Double lockout duration for repeat offenders', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Hide Login Errors', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="login_security[hide_login_errors]" value="1" <?php checked( ! empty( $options['hide_login_errors'] ) ); ?>>
+                                <?php esc_html_e( 'Show generic error message instead of specific errors', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Disable XML-RPC', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="login_security[disable_xmlrpc]" value="1" <?php checked( ! empty( $options['disable_xmlrpc'] ) ); ?>>
+                                <?php esc_html_e( 'Completely disable XML-RPC functionality', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Disable Application Passwords', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="login_security[disable_application_passwords]" value="1" <?php checked( ! empty( $options['disable_application_passwords'] ) ); ?>>
+                                <?php esc_html_e( 'Disable WordPress application passwords feature', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+
+                <h3><?php esc_html_e( 'Custom Login URL', 'vigilante' ); ?></h3>
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Login URL Slug', 'vigilante' ); ?></th>
+                        <td>
+                            <code><?php echo esc_url( home_url( '/' ) ); ?></code>
+                            <input type="text" name="login_security[custom_login_url]" value="<?php echo esc_attr( $options['custom_login_url'] ?? '' ); ?>" class="regular-text" placeholder="my-secret-login">
+                            <p class="description">
+                                <?php esc_html_e( '&#9432; Leave empty to use default wp-login.php. Use only lowercase letters, numbers and hyphens.', 'vigilante' ); ?>
+                            </p>
+                            <?php if ( ! empty( $options['custom_login_url'] ) ) : ?>
+                            <p class="description">
+                                <strong><?php esc_html_e( 'Your login URL:', 'vigilante' ); ?></strong> 
+                                <code><?php echo esc_url( home_url( sanitize_title( $options['custom_login_url'] ) . '/' ) ); ?></code>
+                            </p>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Hide wp-login.php', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="login_security[redirect_wp_login]" value="1" <?php checked( ! empty( $options['redirect_wp_login'] ) ); ?>>
+                                <?php esc_html_e( 'Show 404 error when accessing wp-login.php directly', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+
+                <?php $this->render_2fa_settings( $options ); ?>
+
+                <h3><?php esc_html_e( 'Notifications', 'vigilante' ); ?></h3>
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Notify on Lockout', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="login_security[notify_on_lockout]" value="1" <?php checked( ! empty( $options['notify_on_lockout'] ) ); ?>>
+                                <?php esc_html_e( 'Send email when an IP is locked out', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Notify on Admin Login', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="login_security[notify_on_admin_login]" value="1" <?php checked( ! empty( $options['notify_on_admin_login'] ) ); ?>>
+                                <?php esc_html_e( 'Send email when an administrator logs in', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <p class="submit vigilante-submit-buttons">
+                <button type="submit" class="button button-primary vigilante-save-btn" data-original-text="<?php esc_attr_e( 'Save Settings', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Save Settings', 'vigilante' ); ?>
+                </button>
+                <button type="button" class="button vigilante-reset-section-btn" data-original-text="<?php esc_attr_e( 'Reset to Defaults', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Reset to Defaults', 'vigilante' ); ?>
+                </button>
+            </p>
+        </form>
+
+        <?php $this->render_lockout_info_section( $options, $lockouts ); ?>
+        <?php
+    }
+
+    /**
+     * Render lockout information and blocked IPs section
+     *
+     * @param array $options  Login security options.
+     * @param array $lockouts Currently locked out IPs.
+     */
+    private function render_lockout_info_section( $options, $lockouts ) {
+        $max_attempts      = absint( $options['max_attempts'] ?? 5 );
+        $lockout_duration  = absint( $options['lockout_duration'] ?? 1800 );
+        $lockout_increment = ! empty( $options['lockout_increment'] );
+        $max_lockout       = absint( $options['max_lockout_duration'] ?? 86400 );
+        $two_factor        = $options['two_factor'] ?? array();
+        $two_factor_enabled = ! empty( $two_factor['enabled'] );
+        ?>
+        <div class="vigilante-settings-section vigilante-lockout-section">
+            <h2><?php esc_html_e( 'Login Protection Status', 'vigilante' ); ?></h2>
+            
+            <table class="form-table">
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Current settings', 'vigilante' ); ?></th>
+                    <td>
+                        <?php 
+                        printf(
+                            /* translators: 1: Maximum login attempts, 2: Lockout duration in minutes */
+                            esc_html__( 'After %1$d failed login attempts, the IP address is blocked for %2$d minutes.', 'vigilante' ),
+                            absint( $max_attempts ),
+                            absint( ceil( $lockout_duration / 60 ) )
+                        );
+                        
+                        if ( $lockout_increment ) {
+                            echo '<br>';
+                            printf(
+                                /* translators: %d: Maximum lockout duration in hours */
+                                esc_html__( 'Progressive lockout enabled (max: %d hours).', 'vigilante' ),
+                                absint( ceil( $max_lockout / 3600 ) )
+                            );
+                        }
+                        
+                        if ( $two_factor_enabled ) {
+                            echo '<br>';
+                            esc_html_e( 'Failed 2FA codes also count toward the lockout limit.', 'vigilante' );
+                        }
+                        ?>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Blocked IPs', 'vigilante' ); ?></th>
+                    <td>
+                        <?php if ( ! empty( $lockouts ) ) : ?>
+                        <table class="wp-list-table widefat fixed striped">
+                            <thead>
+                                <tr>
+                                    <th><?php esc_html_e( 'IP Address', 'vigilante' ); ?></th>
+                                    <th><?php esc_html_e( 'Attempts', 'vigilante' ); ?></th>
+                                    <th><?php esc_html_e( 'Blocked Until', 'vigilante' ); ?></th>
+                                    <th><?php esc_html_e( 'Actions', 'vigilante' ); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ( $lockouts as $lockout ) : 
+                                    $lockout_time = strtotime( $lockout->locked_until );
+                                    $remaining_seconds = $lockout_time - time();
+                                    $remaining_text = $this->format_remaining_time( $remaining_seconds );
+                                ?>
+                                <tr>
+                                    <td><code><?php echo esc_html( $lockout->ip_address ); ?></code></td>
+                                    <td><?php echo esc_html( $lockout->attempts ); ?></td>
+                                    <td>
+                                        <?php echo esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $lockout_time ) ); ?>
+                                        <br>
+                                        <small class="description">
+                                            <?php 
+                                            printf(
+                                                /* translators: %s: Remaining time */
+                                                esc_html__( '%s remaining', 'vigilante' ),
+                                                esc_html( $remaining_text )
+                                            ); 
+                                            ?>
+                                        </small>
+                                    </td>
+                                    <td>
+                                        <button type="button" class="button button-small vigilante-clear-lockout" data-ip="<?php echo esc_attr( $lockout->ip_address ); ?>">
+                                            <?php esc_html_e( 'Unblock', 'vigilante' ); ?>
+                                        </button>
+                                    </td>
+                                </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                        <p class="description" style="margin-top: 10px;">
+                            <button type="button" class="button vigilante-clear-all-lockouts">
+                                <?php esc_html_e( 'Unblock All IPs', 'vigilante' ); ?>
+                            </button>
+                            <span style="margin-left: 10px;">
+                                <?php 
+                                printf(
+                                    /* translators: %d: Number of blocked IPs */
+                                    esc_html( _n( '%d IP currently blocked', '%d IPs currently blocked', count( $lockouts ), 'vigilante' ) ),
+                                    count( $lockouts )
+                                ); 
+                                ?>
+                            </span>
+                        </p>
+                        <?php else : ?>
+                        <span class="dashicons dashicons-yes-alt" style="color: #00a32a; font-size: 20px; width: 20px; height: 20px; vertical-align: middle;"></span>
+                        <span style="vertical-align: middle; margin-left: 5px;"><?php esc_html_e( 'No IPs are currently blocked. All clear!', 'vigilante' ); ?></span>
+                        <?php endif; ?>
+                    </td>
+                </tr>
+            </table>
+        </div>
+        <?php
+    }
+
+    /**
+     * Format remaining lockout time in human readable format
+     *
+     * @param int $seconds Remaining seconds.
+     * @return string Formatted time string.
+     */
+    private function format_remaining_time( $seconds ) {
+        if ( $seconds <= 0 ) {
+            return __( 'expired', 'vigilante' );
+        }
+
+        if ( $seconds < 60 ) {
+            return sprintf(
+                /* translators: %d: Number of seconds */
+                _n( '%d second', '%d seconds', $seconds, 'vigilante' ),
+                $seconds
+            );
+        }
+
+        if ( $seconds < 3600 ) {
+            $minutes = ceil( $seconds / 60 );
+            return sprintf(
+                /* translators: %d: Number of minutes */
+                _n( '%d minute', '%d minutes', $minutes, 'vigilante' ),
+                $minutes
+            );
+        }
+
+        $hours = floor( $seconds / 3600 );
+        $remaining_minutes = ceil( ( $seconds % 3600 ) / 60 );
+        
+        if ( $remaining_minutes > 0 ) {
+            return sprintf(
+                /* translators: 1: Number of hours, 2: Number of minutes */
+                __( '%1$d hours %2$d minutes', 'vigilante' ),
+                $hours,
+                $remaining_minutes
+            );
+        }
+
+        return sprintf(
+            /* translators: %d: Number of hours */
+            _n( '%d hour', '%d hours', $hours, 'vigilante' ),
+            $hours
+        );
+    }
+
+    /**
+     * Render 2FA settings section
+     *
+     * @param array $options Login security options.
+     */
+    private function render_2fa_settings( $options ) {
+        $two_factor = $options['two_factor'] ?? array();
+        $all_roles  = wp_roles()->roles;
+        $enforced   = $two_factor['enforced_roles'] ?? array( 'administrator', 'editor' );
+        $excluded   = $two_factor['excluded_users'] ?? array();
+        ?>
+        <h3>
+            <?php esc_html_e( 'Two-Factor Authentication (2FA)', 'vigilante' ); ?>
+            <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+            <span class="vigilante-method-badge database"><?php esc_html_e( 'Database', 'vigilante' ); ?></span>
+        </h3>
+        <p class="description"><?php esc_html_e( 'Email-based two-factor authentication. Users receive a 6-digit code via email after password verification.', 'vigilante' ); ?></p>
+        
+        <table class="form-table">
+            <tr>
+                <th scope="row"><?php esc_html_e( 'Enable 2FA', 'vigilante' ); ?></th>
+                <td>
+                    <label>
+                        <input type="checkbox" name="login_security[two_factor][enabled]" id="vigilante_2fa_enabled" value="1" <?php checked( ! empty( $two_factor['enabled'] ) ); ?>>
+                        <?php esc_html_e( 'Enable two-factor authentication via email', 'vigilante' ); ?>
+                    </label>
+                </td>
+            </tr>
+        </table>
+
+        <div class="vigilante-2fa-settings-wrapper <?php echo empty( $two_factor['enabled'] ) ? 'vigilante-2fa-settings-disabled' : ''; ?>">
+            <table class="form-table">
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Enforce for roles', 'vigilante' ); ?></th>
+                    <td>
+                        <div class="vigilante-2fa-roles">
+                            <?php foreach ( $all_roles as $role_slug => $role_data ) : 
+                                $user_count = count( get_users( array( 'role' => $role_slug, 'fields' => 'ID' ) ) );
+                            ?>
+                            <label>
+                                <input type="checkbox" 
+                                       name="login_security[two_factor][enforced_roles][]" 
+                                       value="<?php echo esc_attr( $role_slug ); ?>"
+                                       <?php checked( in_array( $role_slug, $enforced, true ) ); ?>>
+                                <span class="role-name"><?php echo esc_html( translate_user_role( $role_data['name'] ) ); ?></span>
+                                <span class="role-count">(<?php echo esc_html( $user_count ); ?>)</span>
+                            </label>
+                            <?php endforeach; ?>
+                        </div>
+                        <p class="description"><?php esc_html_e( 'Users with these roles will be required to verify via email.', 'vigilante' ); ?></p>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Exclude specific users', 'vigilante' ); ?></th>
+                    <td>
+                        <div class="vigilante-2fa-user-search-container">
+                            <div class="vigilante-2fa-user-search">
+                                <span class="search-icon"></span>
+                                <input type="text" 
+                                       id="vigilante_2fa_user_search" 
+                                       placeholder="<?php esc_attr_e( 'Search users by name or email...', 'vigilante' ); ?>"
+                                       autocomplete="off">
+                                <div class="vigilante-2fa-search-results"></div>
+                            </div>
+                            <div class="vigilante-2fa-excluded-users">
+                                <?php 
+                                foreach ( $excluded as $user_id ) :
+                                    $user = get_user_by( 'ID', $user_id );
+                                    if ( ! $user ) continue;
+                                ?>
+                                <div class="vigilante-2fa-excluded-user" data-user-id="<?php echo esc_attr( $user_id ); ?>">
+                                    <span class="user-display"><?php echo esc_html( $user->display_name . ' (' . $user->user_email . ')' ); ?></span>
+                                    <button type="button" class="remove-user" aria-label="<?php esc_attr_e( 'Remove', 'vigilante' ); ?>">&times;</button>
+                                    <input type="hidden" name="login_security[two_factor][excluded_users][]" value="<?php echo esc_attr( $user_id ); ?>">
+                                </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                        <p class="description"><?php esc_html_e( 'These users will not be required to use 2FA regardless of their role.', 'vigilante' ); ?></p>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Email sender name', 'vigilante' ); ?></th>
+                    <td>
+                        <input type="text" 
+                               name="login_security[two_factor][email_from_name]" 
+                               value="<?php echo esc_attr( $two_factor['email_from_name'] ?? '' ); ?>" 
+                               class="regular-text vigilante-2fa-email-from"
+                               placeholder="<?php echo esc_attr( get_bloginfo( 'name' ) ); ?>">
+                        <p class="description"><?php esc_html_e( 'Name shown in verification emails. Leave empty to use site name.', 'vigilante' ); ?></p>
+                    </td>
+                </tr>
+            </table>
+
+            <h4><?php esc_html_e( 'User notification', 'vigilante' ); ?></h4>
+            <table class="form-table">
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Notify on enable', 'vigilante' ); ?></th>
+                    <td>
+                        <label>
+                            <input type="checkbox" name="login_security[two_factor][notify_on_enable]" value="1" <?php checked( $two_factor['notify_on_enable'] ?? true ); ?>>
+                            <?php esc_html_e( 'Send notification email to affected users when 2FA is enabled', 'vigilante' ); ?>
+                        </label>
+                        
+                        <div class="vigilante-2fa-notification-options">
+                            <label>
+                                <input type="radio" name="vigilante_2fa_notify_mode" value="all" checked>
+                                <?php esc_html_e( 'Send to all affected users', 'vigilante' ); ?>
+                            </label>
+                            <label>
+                                <input type="radio" name="vigilante_2fa_notify_mode" value="new">
+                                <?php esc_html_e( 'Send only to users not previously notified', 'vigilante' ); ?>
+                            </label>
+                        </div>
+
+                        <div class="vigilante-2fa-send-notification">
+                            <button type="button" id="vigilante_2fa_send_notification" class="button">
+                                <?php esc_html_e( 'Send notification now', 'vigilante' ); ?>
+                            </button>
+                            <span class="vigilante-2fa-notification-status"></span>
+                        </div>
+                    </td>
+                </tr>
+            </table>
+        </div>
+        <?php
+    }
+
+    /**
+     * Render security headers tab
+     */
+    private function render_tab_headers() {
+        $is_disabled = $this->render_module_disabled_notice( 'security_headers' );
+        $options = $this->settings->get_section( 'security_headers' );
+        ?>
+        <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="security_headers" <?php echo $is_disabled ? 'inert' : ''; ?>>
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Security Headers', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge htaccess"><?php esc_html_e( 'HTACCESS', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'HTTP headers sent with every response via .htaccess (mod_headers).', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'X-Frame-Options', 'vigilante' ); ?></th>
+                        <td>
+                            <select name="security_headers[x_frame_options]">
+                                <option value="" <?php selected( empty( $options['x_frame_options'] ) ); ?>><?php esc_html_e( 'Disabled', 'vigilante' ); ?></option>
+                                <option value="SAMEORIGIN" <?php selected( $options['x_frame_options'] ?? '', 'SAMEORIGIN' ); ?>>SAMEORIGIN</option>
+                                <option value="DENY" <?php selected( $options['x_frame_options'] ?? '', 'DENY' ); ?>>DENY</option>
+                            </select>
+                            <p class="description"><?php esc_html_e( '&#9432; Prevents clickjacking attacks. Also sets CSP frame-ancestors automatically.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'X-Content-Type-Options', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="security_headers[x_content_type_options]" value="1" <?php checked( ! empty( $options['x_content_type_options'] ) ); ?>>
+                                <?php esc_html_e( 'Add nosniff header to prevent MIME type sniffing', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Referrer-Policy', 'vigilante' ); ?></th>
+                        <td>
+                            <select name="security_headers[referrer_policy]">
+                                <option value="" <?php selected( empty( $options['referrer_policy'] ) ); ?>><?php esc_html_e( 'Disabled', 'vigilante' ); ?></option>
+                                <option value="no-referrer" <?php selected( $options['referrer_policy'] ?? '', 'no-referrer' ); ?>>no-referrer</option>
+                                <option value="strict-origin-when-cross-origin" <?php selected( $options['referrer_policy'] ?? '', 'strict-origin-when-cross-origin' ); ?>>strict-origin-when-cross-origin</option>
+                                <option value="same-origin" <?php selected( $options['referrer_policy'] ?? '', 'same-origin' ); ?>>same-origin</option>
+                            </select>
+                        </td>
+                    </tr>
+                </table>
+
+                <h3><?php esc_html_e( 'HSTS (HTTP Strict Transport Security)', 'vigilante' ); ?></h3>
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Enable HSTS', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="security_headers[hsts][enabled]" value="1" <?php checked( ! empty( $options['hsts']['enabled'] ) ); ?>>
+                                <?php esc_html_e( 'Force HTTPS connections', 'vigilante' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( '&#9888; Warning: Only enable if your site fully supports HTTPS.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Max Age', 'vigilante' ); ?></th>
+                        <td>
+                            <select name="security_headers[hsts][max_age]">
+                                <option value="86400" <?php selected( $options['hsts']['max_age'] ?? 31536000, 86400 ); ?>><?php esc_html_e( '1 day (testing)', 'vigilante' ); ?></option>
+                                <option value="2592000" <?php selected( $options['hsts']['max_age'] ?? 31536000, 2592000 ); ?>><?php esc_html_e( '30 days', 'vigilante' ); ?></option>
+                                <option value="31536000" <?php selected( $options['hsts']['max_age'] ?? 31536000, 31536000 ); ?>><?php esc_html_e( '1 year (recommended)', 'vigilante' ); ?></option>
+                                <option value="63072000" <?php selected( $options['hsts']['max_age'] ?? 31536000, 63072000 ); ?>><?php esc_html_e( '2 years', 'vigilante' ); ?></option>
+                            </select>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Include Subdomains', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="security_headers[hsts][include_subdomains]" value="1" <?php checked( ! empty( $options['hsts']['include_subdomains'] ) ); ?>>
+                                <?php esc_html_e( 'Apply HSTS to all subdomains', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+
+                <h3><?php esc_html_e( 'Content Security Policy', 'vigilante' ); ?></h3>
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Enable CSP', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="security_headers[csp][enabled]" value="1" <?php checked( ! empty( $options['csp']['enabled'] ) ); ?>>
+                                <?php esc_html_e( 'Enable Content Security Policy', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Report Only Mode', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="security_headers[csp][report_only]" value="1" <?php checked( ! empty( $options['csp']['report_only'] ) ); ?>>
+                                <?php esc_html_e( 'Report violations without blocking (for testing)', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <p class="submit vigilante-submit-buttons">
+                <button type="submit" class="button button-primary vigilante-save-btn" data-original-text="<?php esc_attr_e( 'Save Settings', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Save Settings', 'vigilante' ); ?>
+                </button>
+                <button type="button" class="button vigilante-reset-section-btn" data-original-text="<?php esc_attr_e( 'Reset to Defaults', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Reset to Defaults', 'vigilante' ); ?>
+                </button>
+                <button type="button" class="button vigilante-test-headers">
+                    <?php esc_html_e( 'Test Headers', 'vigilante' ); ?>
+                </button>
+            </p>
+        </form>
+
+        <div id="vigilante-headers-result"></div>
+        <?php
+    }
+
+    /**
+     * Render REST API tab
+     */
+    private function render_tab_rest_api() {
+        $is_disabled = $this->render_module_disabled_notice( 'rest_api_security' );
+        $options = $this->settings->get_section( 'rest_api_security' );
+        ?>
+        <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="rest_api_security" <?php echo $is_disabled ? 'inert' : ''; ?>>
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'REST API Security', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Control access to WordPress REST API endpoints.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Access Mode', 'vigilante' ); ?></th>
+                        <td>
+                            <select name="rest_api_security[mode]">
+                                <option value="open" <?php selected( $options['mode'] ?? 'selective', 'open' ); ?>><?php esc_html_e( 'Open - Allow all requests', 'vigilante' ); ?></option>
+                                <option value="selective" <?php selected( $options['mode'] ?? 'selective', 'selective' ); ?>><?php esc_html_e( 'Selective - Protect sensitive endpoints', 'vigilante' ); ?></option>
+                                <option value="authenticated" <?php selected( $options['mode'] ?? 'selective', 'authenticated' ); ?>><?php esc_html_e( 'Authenticated - Require login for all', 'vigilante' ); ?></option>
+                            </select>
+                            <p class="description"><?php esc_html_e( 'Selective mode is recommended.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Block User Enumeration', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="rest_api_security[block_user_enumeration]" value="1" <?php checked( ! empty( $options['block_user_enumeration'] ) ); ?>>
+                                <?php esc_html_e( 'Protect /wp/v2/users endpoint for unauthenticated users', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Disable JSONP', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="rest_api_security[disable_jsonp]" value="1" <?php checked( ! empty( $options['disable_jsonp'] ) ); ?>>
+                                <?php esc_html_e( 'Disable JSONP support in REST API', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <p class="submit vigilante-submit-buttons">
+                <button type="submit" class="button button-primary vigilante-save-btn" data-original-text="<?php esc_attr_e( 'Save Settings', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Save Settings', 'vigilante' ); ?>
+                </button>
+                <button type="button" class="button vigilante-reset-section-btn" data-original-text="<?php esc_attr_e( 'Reset to Defaults', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Reset to Defaults', 'vigilante' ); ?>
+                </button>
+            </p>
+        </form>
+        <?php
+    }
+
+    /**
+     * Render User Security tab
+     */
+    private function render_tab_users() {
+        $is_disabled = $this->render_module_disabled_notice( 'user_security' );
+        $options = $this->settings->get_section( 'user_security' );
+        $monitoring = $options['admin_monitoring'] ?? array();
+        $registration = $options['registration_approval'] ?? array();
+        $session_limits = $options['session_limits'] ?? array();
+        $password_exp = $options['password_expiration'] ?? array();
+        $email_verify = $options['email_verification'] ?? array();
+        ?>
+
+        <!-- ============================================================
+             SETTINGS SECTION - Single form for all configuration
+             ============================================================ -->
+        <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="user_security" <?php echo $is_disabled ? 'inert' : ''; ?>>
+            
+            <!-- Username & Password Protection -->
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Username & password protection', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Enforce secure username and password policies.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Block Insecure Usernames', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[block_insecure_usernames]" value="1" <?php checked( ! empty( $options['block_insecure_usernames'] ) ); ?>>
+                                <?php esc_html_e( 'Prevent creation of users with common usernames (admin, administrator, etc.)', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Enforce Strong Passwords', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[force_strong_passwords]" value="1" <?php checked( ! empty( $options['force_strong_passwords'] ) ); ?>>
+                                <?php esc_html_e( 'Require passwords with uppercase, lowercase, numbers, and special characters', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Minimum Password Length', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="user_security[min_password_length]" value="<?php echo esc_attr( $options['min_password_length'] ?? 12 ); ?>" min="6" max="32" class="small-text">
+                            <?php esc_html_e( 'characters', 'vigilante' ); ?>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Block Author Scanning', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[block_author_scanning]" value="1" <?php checked( ! empty( $options['block_author_scanning'] ) ); ?>>
+                                <?php esc_html_e( 'Prevent username discovery via ?author=N URLs', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- Admin Monitoring -->
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Admin monitoring', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Receive email alerts when administrator accounts are modified. All events are always logged to Activity Log.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'New Administrator Alert', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[admin_monitoring][alert_new_admin]" value="1" <?php checked( ! empty( $monitoring['alert_new_admin'] ) ); ?>>
+                                <?php esc_html_e( 'Send email alert when a new administrator account is created', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Admin Email Change Alert', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[admin_monitoring][alert_admin_email_change]" value="1" <?php checked( ! empty( $monitoring['alert_admin_email_change'] ) ); ?>>
+                                <?php esc_html_e( 'Send email alert when an administrator email address is changed', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Permission Elevation Alert', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[admin_monitoring][alert_permission_elevation]" value="1" <?php checked( ! empty( $monitoring['alert_permission_elevation'] ) ); ?>>
+                                <?php esc_html_e( 'Send email alert when a user is elevated to administrator role', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+
+                <p class="description">
+                    <?php
+                    $login_options = $this->settings->get_section( 'login_security' );
+                    $alert_email = ! empty( $login_options['notify_email'] ) ? $login_options['notify_email'] : get_option( 'admin_email' );
+                    printf(
+                        /* translators: %s: Email address */
+                        esc_html__( 'Alerts will be sent to: %s (configured in Login Security > Notification Email)', 'vigilante' ),
+                        '<code>' . esc_html( $alert_email ) . '</code>'
+                    );
+                    ?>
+                </p>
+            </div>
+
+            <!-- Registration Approval -->
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Registration approval', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Require manual approval for new user registrations.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Enable Registration Approval', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[registration_approval][enabled]" value="1" <?php checked( ! empty( $registration['enabled'] ) ); ?>>
+                                <?php esc_html_e( 'New users must be approved by an administrator before they can log in', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Notify Admin', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[registration_approval][notify_admin]" value="1" <?php checked( ! empty( $registration['notify_admin'] ) ); ?>>
+                                <?php esc_html_e( 'Send email notification when a new user registers', 'vigilante' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( 'Disable on high-traffic sites to avoid email overload.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Auto-reject After', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="user_security[registration_approval][auto_reject_days]" value="<?php echo esc_attr( $registration['auto_reject_days'] ?? 0 ); ?>" min="0" max="365" class="small-text">
+                            <?php esc_html_e( 'days (0 = never)', 'vigilante' ); ?>
+                            <p class="description"><?php esc_html_e( 'Automatically reject pending registrations after this many days.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- Session Limits -->
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Session limits', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Limit the number of simultaneous sessions per user.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Enable Session Limits', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[session_limits][enabled]" value="1" <?php checked( ! empty( $session_limits['enabled'] ) ); ?>>
+                                <?php esc_html_e( 'Limit the number of active sessions per user', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Maximum Sessions', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="user_security[session_limits][max_sessions]" value="<?php echo esc_attr( $session_limits['max_sessions'] ?? 3 ); ?>" min="1" max="10" class="small-text">
+                            <?php esc_html_e( 'sessions per user', 'vigilante' ); ?>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'When Limit Exceeded', 'vigilante' ); ?></th>
+                        <td>
+                            <select name="user_security[session_limits][behavior]">
+                                <option value="block_new" <?php selected( ( $session_limits['behavior'] ?? 'block_new' ), 'block_new' ); ?>><?php esc_html_e( 'Block new login', 'vigilante' ); ?></option>
+                                <option value="close_oldest" <?php selected( ( $session_limits['behavior'] ?? 'block_new' ), 'close_oldest' ); ?>><?php esc_html_e( 'Close oldest session', 'vigilante' ); ?></option>
+                            </select>
+                            <p class="description"><?php esc_html_e( '"Close oldest" is recommended for security - ensures attackers cannot lock out legitimate users.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Exclude Administrators', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[session_limits][exclude_admins]" value="1" <?php checked( ! empty( $session_limits['exclude_admins'] ) ); ?>>
+                                <?php esc_html_e( 'Do not apply session limits to administrators', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- Password Expiration -->
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Password expiration', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Force users to change their password periodically.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Enable Password Expiration', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[password_expiration][enabled]" value="1" <?php checked( ! empty( $password_exp['enabled'] ) ); ?>>
+                                <?php esc_html_e( 'Force password change after a set number of days', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Expire After', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="user_security[password_expiration][expire_days]" value="<?php echo esc_attr( $password_exp['expire_days'] ?? 90 ); ?>" min="7" max="365" class="small-text">
+                            <?php esc_html_e( 'days', 'vigilante' ); ?>
+                            <p class="description"><?php esc_html_e( 'PCI-DSS recommends 90 days.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Warning Period', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="user_security[password_expiration][warning_days]" value="<?php echo esc_attr( $password_exp['warning_days'] ?? 14 ); ?>" min="1" max="30" class="small-text">
+                            <?php esc_html_e( 'days before expiration', 'vigilante' ); ?>
+                            <p class="description"><?php esc_html_e( 'Show warning notice this many days before password expires.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Password History', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="user_security[password_expiration][password_history]" value="<?php echo esc_attr( $password_exp['password_history'] ?? 3 ); ?>" min="0" max="24" class="small-text">
+                            <?php esc_html_e( 'passwords to remember', 'vigilante' ); ?>
+                            <p class="description"><?php esc_html_e( 'Prevent reusing recent passwords. Set to 0 to disable.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Email Reminder', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[password_expiration][send_reminder]" value="1" <?php checked( ! empty( $password_exp['send_reminder'] ) ); ?>>
+                                <?php esc_html_e( 'Send email reminder when password is about to expire', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Affected Roles', 'vigilante' ); ?></th>
+                        <td>
+                            <?php
+                            $affected_roles = $password_exp['affected_roles'] ?? array( 'administrator', 'editor' );
+                            $all_roles = wp_roles()->get_names();
+                            foreach ( $all_roles as $role_slug => $role_name ) :
+                            ?>
+                            <label style="display: block; margin-bottom: 5px;">
+                                <input type="checkbox" name="user_security[password_expiration][affected_roles][]" value="<?php echo esc_attr( $role_slug ); ?>" <?php checked( in_array( $role_slug, $affected_roles, true ) ); ?>>
+                                <?php echo esc_html( translate_user_role( $role_name ) ); ?>
+                            </label>
+                            <?php endforeach; ?>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- Email Verification -->
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Email verification', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Require new users to verify their email address before logging in.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Enable Email Verification', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[email_verification][enabled]" value="1" <?php checked( ! empty( $email_verify['enabled'] ) ); ?>>
+                                <?php esc_html_e( 'New users must verify their email before logging in', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Link Expiration', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="user_security[email_verification][token_expiry_hours]" value="<?php echo esc_attr( $email_verify['token_expiry_hours'] ?? 24 ); ?>" min="1" max="168" class="small-text">
+                            <?php esc_html_e( 'hours', 'vigilante' ); ?>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Allow Resend', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[email_verification][allow_resend]" value="1" <?php checked( ! empty( $email_verify['allow_resend'] ) ); ?>>
+                                <?php esc_html_e( 'Allow users to request a new verification email', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Auto-delete Unverified', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="user_security[email_verification][auto_delete_days]" value="<?php echo esc_attr( $email_verify['auto_delete_days'] ?? 7 ); ?>" min="0" max="365" class="small-text">
+                            <?php esc_html_e( 'days (0 = never)', 'vigilante' ); ?>
+                            <p class="description"><?php esc_html_e( 'Automatically delete users who never verify their email.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <p class="submit vigilante-submit-buttons">
+                <button type="submit" class="button button-primary vigilante-save-btn" data-original-text="<?php esc_attr_e( 'Save Settings', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Save Settings', 'vigilante' ); ?>
+                </button>
+                <button type="button" class="button vigilante-reset-section-btn" data-original-text="<?php esc_attr_e( 'Reset to Defaults', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Reset to Defaults', 'vigilante' ); ?>
+                </button>
+            </p>
+        </form>
+
+        <!-- ============================================================
+             TOOLS SECTION - Actions and utilities (no save button)
+             ============================================================ -->
+        <div class="vigilante-tools-section">
+            <h2 class="vigilante-tools-header">
+                <?php esc_html_e( 'User security tools', 'vigilante' ); ?>
+            </h2>
+
+            <!-- Force Password Reset -->
+            <div class="vigilante-tool-box">
+                <h3><?php esc_html_e( 'Force password reset', 'vigilante' ); ?></h3>
+                <p class="description"><?php esc_html_e( 'Force users to reset their password. Useful after a security incident. Users will receive an email with a reset link.', 'vigilante' ); ?></p>
+
+                <!-- Reset Specific Users -->
+                <div class="vigilante-password-reset-box">
+                    <h4><?php esc_html_e( 'Reset specific users', 'vigilante' ); ?></h4>
+                    
+                    <div class="vigilante-user-search-wrapper">
+                        <input type="text" id="vigilante-password-reset-search" class="regular-text" placeholder="<?php esc_attr_e( 'Search by username, email, or display name...', 'vigilante' ); ?>">
+                        <div id="vigilante-password-reset-results" class="vigilante-user-search-results" style="display: none;"></div>
+                    </div>
+
+                    <div id="vigilante-password-reset-selected" class="vigilante-selected-users" style="display: none;">
+                        <strong><?php esc_html_e( 'Selected Users:', 'vigilante' ); ?></strong>
+                        <ul class="vigilante-selected-users-list"></ul>
+                    </div>
+
+                    <p class="description" style="margin-top: 15px;">
+                        <span class="dashicons dashicons-email-alt" style="color: #2271b1;"></span>
+                        <?php esc_html_e( 'Selected users will receive an email with a password reset link.', 'vigilante' ); ?>
+                    </p>
+
+                    <p class="submit">
+                        <button type="button" id="vigilante-reset-selected-users" class="button button-primary" disabled>
+                            <?php esc_html_e( 'Force Reset for Selected Users', 'vigilante' ); ?>
+                        </button>
+                    </p>
+                </div>
+
+                <!-- Reset All Users -->
+                <div class="vigilante-password-reset-box" style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #ddd;">
+                    <h4><?php esc_html_e( 'Reset all users', 'vigilante' ); ?></h4>
+
+                    <?php
+                    $total_users = count_users();
+                    $total_count = $total_users['total_users'];
+                    ?>
+                    <p>
+                        <?php
+                        printf(
+                            /* translators: %d: Number of users */
+                            esc_html__( 'This will affect %d user(s).', 'vigilante' ),
+                            absint( $total_count )
+                        );
+                        ?>
+                    </p>
+
+                    <p class="description" style="color: #d63638;">
+                        <span class="dashicons dashicons-warning"></span>
+                        <?php esc_html_e( 'Warning: All users will receive a password reset email. On sites with many users, this could overwhelm your mail server.', 'vigilante' ); ?>
+                    </p>
+
+                    <div class="vigilante-password-reset-options" style="margin-top: 10px;">
+                        <label>
+                            <input type="checkbox" id="vigilante-reset-all-include-self" value="1">
+                            <?php esc_html_e( 'Include myself (your current session will end)', 'vigilante' ); ?>
+                        </label>
+                    </div>
+
+                    <p class="submit">
+                        <button type="button" id="vigilante-reset-all-users" class="button" style="color: #d63638; border-color: #d63638;">
+                            <?php esc_html_e( 'Force Reset for ALL Users', 'vigilante' ); ?>
+                        </button>
+                    </p>
+                </div>
+            </div>
+
+            <!-- Pending Registrations -->
+            <?php
+            $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
+            $pending_users = $user_security->get_pending_users();
+            ?>
+            <div class="vigilante-tool-box vigilante-pending-users-section">
+                <h3>
+                    <?php esc_html_e( 'Pending registrations', 'vigilante' ); ?>
+                    <?php if ( count( $pending_users ) > 0 ) : ?>
+                        <span class="vigilante-badge vigilante-badge-warning"><?php echo esc_html( count( $pending_users ) ); ?></span>
+                    <?php endif; ?>
+                </h3>
+
+                <?php if ( empty( $registration['enabled'] ) ) : ?>
+                    <p class="description">
+                        <span class="dashicons dashicons-info" style="color: #72aee6;"></span>
+                        <?php esc_html_e( 'Registration approval is disabled. Enable it in the settings above to require manual approval for new users.', 'vigilante' ); ?>
+                    </p>
+                <?php elseif ( empty( $pending_users ) ) : ?>
+                    <div class="vigilante-no-lockouts">
+                        <span class="dashicons dashicons-yes-alt"></span>
+                        <p><?php esc_html_e( 'No pending registrations.', 'vigilante' ); ?></p>
+                    </div>
+                <?php else : ?>
+                    <table class="wp-list-table widefat fixed striped vigilante-pending-users-table">
+                        <thead>
+                            <tr>
+                                <th><?php esc_html_e( 'User', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'Email', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'Registered', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'Actions', 'vigilante' ); ?></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ( $pending_users as $pending_user ) : 
+                                $pending_since = get_user_meta( $pending_user->ID, 'vigilante_pending_since', true );
+                            ?>
+                            <tr data-user-id="<?php echo esc_attr( $pending_user->ID ); ?>">
+                                <td>
+                                    <?php echo get_avatar( $pending_user->ID, 32 ); ?>
+                                    <strong><?php echo esc_html( $pending_user->user_login ); ?></strong>
+                                </td>
+                                <td><?php echo esc_html( $pending_user->user_email ); ?></td>
+                                <td>
+                                    <?php 
+                                    if ( $pending_since ) {
+                                        /* translators: %s: Time ago */
+                                        printf( esc_html__( '%s ago', 'vigilante' ), esc_html( human_time_diff( $pending_since ) ) );
+                                    } else {
+                                        echo esc_html( $pending_user->user_registered );
+                                    }
+                                    ?>
+                                </td>
+                                <td>
+                                    <button type="button" class="button button-small vigilante-approve-user" data-user-id="<?php echo esc_attr( $pending_user->ID ); ?>">
+                                        <?php esc_html_e( 'Approve', 'vigilante' ); ?>
+                                    </button>
+                                    <button type="button" class="button button-small vigilante-reject-user" data-user-id="<?php echo esc_attr( $pending_user->ID ); ?>" style="color: #d63638;">
+                                        <?php esc_html_e( 'Reject', 'vigilante' ); ?>
+                                    </button>
+                                </td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                <?php endif; ?>
+            </div>
+
+            <!-- Active Sessions Management -->
+            <div class="vigilante-tool-box vigilante-session-management-section">
+                <h3><?php esc_html_e( 'Active sessions', 'vigilante' ); ?></h3>
+                <p class="description"><?php esc_html_e( 'View and manage active login sessions. You can revoke sessions to force users to log in again.', 'vigilante' ); ?></p>
+
+                <!-- Current user sessions -->
+                <h4><?php esc_html_e( 'Your sessions', 'vigilante' ); ?></h4>
+                <?php
+                $current_user_id = get_current_user_id();
+                $my_sessions = $user_security->get_user_sessions( $current_user_id );
+                $has_corrupted = $user_security->has_corrupted_sessions( $current_user_id );
+                $raw_count = $user_security->get_raw_session_count( $current_user_id );
+                ?>
+                
+                <?php if ( $has_corrupted && $raw_count > 0 ) : ?>
+                    <div class="notice notice-warning inline" style="margin: 10px 0;">
+                        <p>
+                            <span class="dashicons dashicons-warning" style="color: #dba617;"></span>
+                            <?php esc_html_e( 'Some session data is corrupted and cannot be displayed. Use "Revoke All Other Sessions" to clean up, then log out and log in again to fix this.', 'vigilante' ); ?>
+                        </p>
+                    </div>
+                <?php endif; ?>
+                
+                <?php if ( empty( $my_sessions ) ) : ?>
+                    <p class="description"><?php esc_html_e( 'No active sessions found.', 'vigilante' ); ?></p>
+                    <?php if ( $has_corrupted ) : ?>
+                    <p style="margin-top: 10px;">
+                        <button type="button" class="button vigilante-revoke-other-sessions" data-user-id="<?php echo esc_attr( $current_user_id ); ?>">
+                            <?php esc_html_e( 'Clean Up Corrupted Sessions', 'vigilante' ); ?>
+                        </button>
+                    </p>
+                    <?php endif; ?>
+                <?php else : ?>
+                    <table class="wp-list-table widefat fixed striped vigilante-sessions-table">
+                        <thead>
+                            <tr>
+                                <th><?php esc_html_e( 'Browser', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'IP Address', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'Login Time', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'Actions', 'vigilante' ); ?></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ( $my_sessions as $session ) : ?>
+                            <tr data-token="<?php echo esc_attr( $session['token_hash'] ); ?>">
+                                <td><?php echo esc_html( $session['browser'] ); ?></td>
+                                <td><code><?php echo esc_html( $session['ip'] ); ?></code></td>
+                                <td>
+                                    <?php 
+                                    if ( $session['login'] ) {
+                                        /* translators: %s: Time ago */
+                                        printf( esc_html__( '%s ago', 'vigilante' ), esc_html( human_time_diff( $session['login'] ) ) );
+                                    } else {
+                                        esc_html_e( 'Unknown', 'vigilante' );
+                                    }
+                                    ?>
+                                </td>
+                                <td>
+                                    <?php if ( ! $session['is_current'] ) : ?>
+                                        <button type="button" class="button button-small vigilante-revoke-session" data-user-id="<?php echo esc_attr( $current_user_id ); ?>" data-token="<?php echo esc_attr( $session['token_hash'] ); ?>">
+                                            <?php esc_html_e( 'Revoke', 'vigilante' ); ?>
+                                        </button>
+                                    <?php else : ?>
+                                        <span class="description"><?php esc_html_e( 'Current session', 'vigilante' ); ?></span>
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                    
+                    <?php if ( count( $my_sessions ) > 1 || $has_corrupted ) : ?>
+                    <p style="margin-top: 10px;">
+                        <button type="button" class="button vigilante-revoke-other-sessions" data-user-id="<?php echo esc_attr( $current_user_id ); ?>">
+                            <?php esc_html_e( 'Revoke All Other Sessions', 'vigilante' ); ?>
+                        </button>
+                    </p>
+                    <?php endif; ?>
+                <?php endif; ?>
+
+                <!-- Search user sessions (admin only) -->
+                <h4 style="margin-top: 30px;"><?php esc_html_e( 'Manage user sessions', 'vigilante' ); ?></h4>
+                <p class="description"><?php esc_html_e( 'Search for a user to view and manage their sessions.', 'vigilante' ); ?></p>
+                
+                <div class="vigilante-user-search-wrapper" style="margin-top: 10px;">
+                    <input type="text" id="vigilante-session-user-search" class="regular-text" placeholder="<?php esc_attr_e( 'Search by username or email...', 'vigilante' ); ?>">
+                    <div id="vigilante-session-search-results" class="vigilante-user-search-results" style="display: none;"></div>
+                </div>
+                
+                <div id="vigilante-user-sessions-container" style="display: none; margin-top: 20px;">
+                    <h4 id="vigilante-sessions-user-name"></h4>
+                    <table class="wp-list-table widefat fixed striped vigilante-sessions-table">
+                        <thead>
+                            <tr>
+                                <th><?php esc_html_e( 'Browser', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'IP Address', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'Login Time', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'Actions', 'vigilante' ); ?></th>
+                            </tr>
+                        </thead>
+                        <tbody id="vigilante-user-sessions-list">
+                        </tbody>
+                    </table>
+                    <p style="margin-top: 10px;">
+                        <button type="button" class="button vigilante-revoke-all-user-sessions" style="color: #d63638;">
+                            <?php esc_html_e( 'Revoke All Sessions', 'vigilante' ); ?>
+                        </button>
+                    </p>
+                </div>
+            </div>
+        </div>
+        <?php
+    }
+
+    /**
+     * Render WordPress Hardening tab
+     */
+    private function render_tab_wp_hardening() {
+        $is_disabled = $this->render_module_disabled_notice( 'wp_hardening' );
+        $options = $this->settings->get_section( 'wp_hardening' );
+        ?>
+        <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="wp_hardening" <?php echo $is_disabled ? 'inert' : ''; ?>>
+            <!-- wp-config Security -->
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'wp-config.php Security', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge config"><?php esc_html_e( 'WP-CONFIG', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Security constants added directly to wp-config.php file.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Disable File Editor', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[disallow_file_edit]" value="1" <?php checked( ! empty( $options['disallow_file_edit'] ) ); ?>>
+                                <?php esc_html_e( 'Disable plugin and theme editor in admin (DISALLOW_FILE_EDIT)', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Disable File Modifications', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[disallow_file_mods]" value="1" <?php checked( ! empty( $options['disallow_file_mods'] ) ); ?>>
+                                <?php esc_html_e( 'Disable all file modifications including updates (DISALLOW_FILE_MODS)', 'vigilante' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( '&#9888; Warning: This prevents automatic updates.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Force SSL Admin', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[force_ssl_admin]" value="1" <?php checked( ! empty( $options['force_ssl_admin'] ) ); ?>>
+                                <?php esc_html_e( 'Force HTTPS for admin area (FORCE_SSL_ADMIN)', 'vigilante' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( '&#9888; Warning: Only enable if your site fully supports HTTPS.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Disable Debug Mode', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[wp_debug]" value="1" <?php checked( ! empty( $options['wp_debug'] ) ); ?>>
+                                <?php esc_html_e( 'Don\'t display PHP errors to visitors. Disable only for development and debugging.', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Post Revisions', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="wp_hardening[post_revisions]" value="<?php echo esc_attr( $options['post_revisions'] ?? 5 ); ?>" min="0" max="50" class="small-text">
+                            <p class="description"><?php esc_html_e( 'Limit post revisions (0 = disabled).', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Empty Trash', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="wp_hardening[empty_trash_days]" value="<?php echo esc_attr( $options['empty_trash_days'] ?? 7 ); ?>" min="1" max="365" class="small-text">
+                            <?php esc_html_e( 'days', 'vigilante' ); ?>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Memory Limit', 'vigilante' ); ?></th>
+                        <td>
+                            <select name="wp_hardening[wp_memory_limit]">
+                                <option value="128M" <?php selected( $options['wp_memory_limit'] ?? '256M', '128M' ); ?>>128 MB</option>
+                                <option value="256M" <?php selected( $options['wp_memory_limit'] ?? '256M', '256M' ); ?>>256 MB</option>
+                                <option value="512M" <?php selected( $options['wp_memory_limit'] ?? '256M', '512M' ); ?>>512 MB</option>
+                                <option value="1024M" <?php selected( $options['wp_memory_limit'] ?? '256M', '1024M' ); ?>>1024 MB</option>
+                            </select>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- Comment Security -->
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Comment Security', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                    <span class="vigilante-method-badge settings"><?php esc_html_e( 'Settings', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Comment protection using WordPress settings and PHP hooks.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Disable Pingbacks', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[disable_pingbacks]" value="1" <?php checked( ! empty( $options['disable_pingbacks'] ) ); ?>>
+                                <?php esc_html_e( 'Disable pingbacks (commonly exploited for DDoS)', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Disable Trackbacks', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[disable_trackbacks]" value="1" <?php checked( ! empty( $options['disable_trackbacks'] ) ); ?>>
+                                <?php esc_html_e( 'Disable trackbacks (rarely used legitimately)', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Require Moderation', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[require_comment_moderation]" value="1" <?php checked( ! empty( $options['require_comment_moderation'] ) ); ?>>
+                                <?php esc_html_e( 'All comments must be manually approved', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Close Old Comments', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[close_old_comments]" value="1" <?php checked( ! empty( $options['close_old_comments'] ) ); ?>>
+                                <?php esc_html_e( 'Automatically close comments on old posts after', 'vigilante' ); ?>
+                            </label>
+                            <input type="number" name="wp_hardening[close_comments_after_days]" value="<?php echo esc_attr( $options['close_comments_after_days'] ?? 30 ); ?>" min="1" max="365" class="small-text">
+                            <?php esc_html_e( 'days', 'vigilante' ); ?>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Honeypot Protection', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[honeypot_comments]" value="1" <?php checked( ! empty( $options['honeypot_comments'] ) ); ?>>
+                                <?php esc_html_e( 'Add hidden honeypot field to catch bots', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- Head Cleaner -->
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Header Cleanup', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Remove meta tags from HTML head.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Remove Generator', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[remove_wp_generator]" value="1" <?php checked( ! empty( $options['remove_wp_generator'] ) ); ?>>
+                                <?php esc_html_e( 'Remove WordPress version from HTML head', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Remove RSD Link', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[remove_rsd_link]" value="1" <?php checked( ! empty( $options['remove_rsd_link'] ) ); ?>>
+                                <?php esc_html_e( 'Remove Really Simple Discovery link', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Remove WLW Manifest', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[remove_wlw_manifest]" value="1" <?php checked( ! empty( $options['remove_wlw_manifest'] ) ); ?>>
+                                <?php esc_html_e( 'Remove Windows Live Writer manifest link', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Remove Shortlink', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[remove_shortlink]" value="1" <?php checked( ! empty( $options['remove_shortlink'] ) ); ?>>
+                                <?php esc_html_e( 'Remove shortlink tag from header', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Remove REST API Link', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[remove_rest_api_link]" value="1" <?php checked( ! empty( $options['remove_rest_api_link'] ) ); ?>>
+                                <?php esc_html_e( 'Remove REST API discovery link from header', 'vigilante' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( '&#9888; Notice: Some plugins may need this link.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- Feed Manager -->
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'RSS Feed Settings', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Control RSS/Atom feeds.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Disable Feeds', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[disable_feeds]" value="1" <?php checked( ! empty( $options['disable_feeds'] ) ); ?>>
+                                <?php esc_html_e( 'Completely disable RSS/Atom feeds', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Disable If No Content', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[disable_if_no_content]" value="1" <?php checked( ! empty( $options['disable_if_no_content'] ) ); ?>>
+                                <?php esc_html_e( 'Only disable feeds if site has no published posts', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Remove Feed Version', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="wp_hardening[remove_feed_version]" value="1" <?php checked( ! empty( $options['remove_feed_version'] ) ); ?>>
+                                <?php esc_html_e( 'Remove WordPress version from feed generator tag', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <p class="submit vigilante-submit-buttons">
+                <button type="submit" class="button button-primary vigilante-save-btn" data-original-text="<?php esc_attr_e( 'Save Settings', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Save Settings', 'vigilante' ); ?>
+                </button>
+                <button type="button" class="button vigilante-reset-section-btn" data-original-text="<?php esc_attr_e( 'Reset to Defaults', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Reset to Defaults', 'vigilante' ); ?>
+                </button>
+            </p>
+        </form>
+        <?php
+    }
+
+    /**
+     * Render activity log tab
+     */
+    private function render_tab_activity_log() {
+        $is_disabled = $this->render_module_disabled_notice( 'activity_log' );
+        $options = $this->settings->get_section( 'activity_log' );
+        ?>
+        <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="activity_log" <?php echo $is_disabled ? 'inert' : ''; ?>>
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Activity Log Settings', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                    <span class="vigilante-method-badge database"><?php esc_html_e( 'Database', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Security event logging.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Retention Period', 'vigilante' ); ?></th>
+                        <td>
+                            <input type="number" name="activity_log[retention_days]" value="<?php echo esc_attr( $options['retention_days'] ?? 30 ); ?>" min="7" max="365" class="small-text">
+                            <?php esc_html_e( 'days', 'vigilante' ); ?>
+                            <p class="description"><?php esc_html_e( 'Automatic cleanup via WP Cron.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Events to Log', 'vigilante' ); ?></th>
+                        <td>
+                            <fieldset>
+                                <label><input type="checkbox" name="activity_log[log_logins]" value="1" <?php checked( ! empty( $options['log_logins'] ) ); ?>> <?php esc_html_e( 'Login attempts', 'vigilante' ); ?></label><br>
+                                <label><input type="checkbox" name="activity_log[log_user_changes]" value="1" <?php checked( ! empty( $options['log_user_changes'] ) ); ?>> <?php esc_html_e( 'User changes', 'vigilante' ); ?></label><br>
+                                <label><input type="checkbox" name="activity_log[log_post_changes]" value="1" <?php checked( ! empty( $options['log_post_changes'] ) ); ?>> <?php esc_html_e( 'Content changes', 'vigilante' ); ?></label><br>
+                                <label><input type="checkbox" name="activity_log[log_plugin_changes]" value="1" <?php checked( ! empty( $options['log_plugin_changes'] ) ); ?>> <?php esc_html_e( 'Plugin changes', 'vigilante' ); ?></label><br>
+                                <label><input type="checkbox" name="activity_log[log_theme_changes]" value="1" <?php checked( ! empty( $options['log_theme_changes'] ) ); ?>> <?php esc_html_e( 'Theme changes', 'vigilante' ); ?></label><br>
+                            </fieldset>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <p class="submit vigilante-submit-buttons">
+                <button type="submit" class="button button-primary vigilante-save-btn" data-original-text="<?php esc_attr_e( 'Save Settings', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Save Settings', 'vigilante' ); ?>
+                </button>
+                <button type="button" class="button vigilante-reset-section-btn" data-original-text="<?php esc_attr_e( 'Reset to Defaults', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Reset to Defaults', 'vigilante' ); ?>
+                </button>
+            </p>
+        </form>
+
+        <div class="vigilante-settings-section">
+            <h2><?php esc_html_e( 'Recent Activity', 'vigilante' ); ?></h2>
+
+            <div class="vigilante-log-filters">
+                <select id="vigilante-log-type-filter">
+                    <option value=""><?php esc_html_e( 'All Types', 'vigilante' ); ?></option>
+                    <option value="login"><?php esc_html_e( 'Login', 'vigilante' ); ?></option>
+                    <option value="user"><?php esc_html_e( 'User', 'vigilante' ); ?></option>
+                    <option value="content"><?php esc_html_e( 'Content', 'vigilante' ); ?></option>
+                    <option value="plugin"><?php esc_html_e( 'Plugin', 'vigilante' ); ?></option>
+                    <option value="theme"><?php esc_html_e( 'Theme', 'vigilante' ); ?></option>
+                    <option value="settings"><?php esc_html_e( 'Settings', 'vigilante' ); ?></option>
+                    <option value="comment"><?php esc_html_e( 'Comment', 'vigilante' ); ?></option>
+                    <option value="media"><?php esc_html_e( 'Media', 'vigilante' ); ?></option>
+                    <option value="firewall"><?php esc_html_e( 'Firewall', 'vigilante' ); ?></option>
+                    <option value="file"><?php esc_html_e( 'File', 'vigilante' ); ?></option>
+                    <option value="system"><?php esc_html_e( 'System', 'vigilante' ); ?></option>
+                </select>
+                <select id="vigilante-log-severity-filter">
+                    <option value=""><?php esc_html_e( 'All Severities', 'vigilante' ); ?></option>
+                    <option value="info"><?php esc_html_e( 'Info', 'vigilante' ); ?></option>
+                    <option value="warning"><?php esc_html_e( 'Warning', 'vigilante' ); ?></option>
+                    <option value="critical"><?php esc_html_e( 'Critical', 'vigilante' ); ?></option>
+                </select>
+                <button type="button" id="vigilante-log-refresh" class="button"><?php esc_html_e( 'Refresh', 'vigilante' ); ?></button>
+            </div>
+
+            <table id="vigilante-activity-log-table" class="wp-list-table widefat fixed striped">
+                <thead>
+                    <tr>
+                        <th style="width: 140px;"><?php esc_html_e( 'Date', 'vigilante' ); ?></th>
+                        <th style="width: 80px;"><?php esc_html_e( 'Type', 'vigilante' ); ?></th>
+                        <th style="width: 70px;"><?php esc_html_e( 'Severity', 'vigilante' ); ?></th>
+                        <th><?php esc_html_e( 'Message', 'vigilante' ); ?></th>
+                        <th style="width: 100px;"><?php esc_html_e( 'User', 'vigilante' ); ?></th>
+                        <th style="width: 120px;"><?php esc_html_e( 'IP', 'vigilante' ); ?></th>
+                        <th style="width: 70px;"><?php esc_html_e( 'Details', 'vigilante' ); ?></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php
+                    $logs = $this->activity_log->get_logs( array( 'per_page' => 50 ) );
+                    if ( empty( $logs ) ) :
+                        ?>
+                        <tr><td colspan="7"><?php esc_html_e( 'No log entries found.', 'vigilante' ); ?></td></tr>
+                    <?php else : ?>
+                        <?php foreach ( $logs as $log ) : 
+                            $extra_data = ! empty( $log->extra_data ) ? json_decode( $log->extra_data, true ) : array();
+                            if ( ! is_array( $extra_data ) ) {
+                                $extra_data = array();
+                            }
+                            // Prepare details as a simple object
+                            $details = array(
+                                'id'         => (int) $log->id,
+                                'type'       => (string) ( $log->event_type ?? '' ),
+                                'action'     => (string) ( $log->event_action ?? '' ),
+                                'message'    => (string) ( $log->event_message ?? '' ),
+                                'user'       => (string) ( $log->user_login ?? '' ),
+                                'ip'         => (string) ( $log->ip_address ?? '' ),
+                                'user_agent' => (string) ( $log->user_agent ?? '' ),
+                                'date'       => (string) ( $log->created_at ?? '' ),
+                                'extra'      => $extra_data,
+                            );
+                            ?>
+                        <tr class="vigilante-severity-<?php echo esc_attr( $log->severity ); ?>">
+                            <td><?php echo esc_html( $log->created_at ); ?></td>
+                            <td><?php echo esc_html( $log->event_type ); ?></td>
+                            <td><span class="vigilante-badge vigilante-badge-<?php echo esc_attr( $log->severity ); ?>"><?php echo esc_html( $log->severity ); ?></span></td>
+                            <td><?php echo esc_html( $log->event_message ); ?></td>
+                            <td><?php echo esc_html( $log->user_login ?? '-' ); ?></td>
+                            <td><code><?php echo esc_html( $log->ip_address ); ?></code></td>
+                            <td>
+                                <button type="button" class="button button-small vigilante-view-log-details" 
+                                    data-details='<?php echo esc_attr( wp_json_encode( $details, JSON_HEX_APOS | JSON_HEX_QUOT ) ); ?>'>
+                                    <?php esc_html_e( 'View', 'vigilante' ); ?>
+                                </button>
+                            </td>
+                        </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+
+            <!-- Log Details Modal -->
+            <div id="vigilante-log-details-modal" class="vigilante-modal" style="display: none;">
+                <div class="vigilante-modal-content">
+                    <span class="vigilante-modal-close">&times;</span>
+                    <h3><?php esc_html_e( 'Log Entry Details', 'vigilante' ); ?></h3>
+                    <div id="vigilante-log-details-content"></div>
+                </div>
+            </div>
+
+            <p>
+                <button type="button" class="button vigilante-export-logs"><?php esc_html_e( 'Export Activity Log', 'vigilante' ); ?></button>
+                <button type="button" class="button vigilante-clear-logs" style="color: #a00;"><?php esc_html_e( 'Clear All Logs', 'vigilante' ); ?></button>
+            </p>
+        </div>
+        <?php
+    }
+
+    /**
+     * Render File Integrity tab
+     */
+    private function render_tab_file_integrity() {
+        $is_disabled = $this->render_module_disabled_notice( 'file_integrity' );
+        $options = $this->settings->get_section( 'file_integrity' );
+        $last_scan = get_option( 'vigilante_last_integrity_scan' );
+        $last_results = get_option( 'vigilante_last_integrity_results' );
+        ?>
+        <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="file_integrity" <?php echo $is_disabled ? 'inert' : ''; ?>>
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'File Integrity Monitoring', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Detects file modifications using WordPress.org checksums.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Automatic Scans', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="file_integrity[auto_scan]" value="1" <?php checked( ! empty( $options['auto_scan'] ) ); ?>>
+                                <?php esc_html_e( 'Enable scheduled file integrity scans', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Scan Frequency', 'vigilante' ); ?></th>
+                        <td>
+                            <select name="file_integrity[scan_frequency]">
+                                <option value="daily" <?php selected( $options['scan_frequency'] ?? 'daily', 'daily' ); ?>><?php esc_html_e( 'Daily', 'vigilante' ); ?></option>
+                                <option value="weekly" <?php selected( $options['scan_frequency'] ?? 'daily', 'weekly' ); ?>><?php esc_html_e( 'Weekly', 'vigilante' ); ?></option>
+                            </select>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Email on Changes', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="file_integrity[notify_on_changes]" value="1" <?php checked( ! empty( $options['notify_on_changes'] ) ); ?>>
+                                <?php esc_html_e( 'Send email notification when file changes are detected', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Scan Core Files', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="file_integrity[scan_core]" value="1" <?php checked( $options['scan_core'] ?? true ); ?>>
+                                <?php esc_html_e( 'Compare WordPress core files against official checksums', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Scan Plugins', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="file_integrity[scan_plugins]" value="1" <?php checked( $options['scan_plugins'] ?? true ); ?>>
+                                <?php esc_html_e( 'Check plugins from WordPress.org repository', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Scan Uploads', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="file_integrity[scan_uploads]" value="1" <?php checked( $options['scan_uploads'] ?? true ); ?>>
+                                <?php esc_html_e( 'Detect PHP files in uploads directory', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
+            <p class="submit vigilante-submit-buttons">
+                <button type="submit" class="button button-primary vigilante-save-btn" data-original-text="<?php esc_attr_e( 'Save Settings', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Save Settings', 'vigilante' ); ?>
+                </button>
+                <button type="button" class="button vigilante-reset-section-btn" data-original-text="<?php esc_attr_e( 'Reset to Defaults', 'vigilante' ); ?>">
+                    <?php esc_html_e( 'Reset to Defaults', 'vigilante' ); ?>
+                </button>
+                <span class="vigilante-buttons-separator"></span>
+                <button type="button" class="button button-primary vigilante-run-scan">
+                    <?php esc_html_e( 'Run Scan Now', 'vigilante' ); ?>
+                </button>
+                <button type="button" class="button vigilante-clear-scan-btn vigilante-clear-scan">
+                    <?php esc_html_e( 'Clear Previous Results', 'vigilante' ); ?>
+                </button>
+            </p>
+        </form>
+
+        <div id="vigilante-scan-results" class="vigilante-settings-section" style="display:none;"></div>
+
+        <?php if ( $last_scan ) : ?>
+        <div class="vigilante-settings-section">
+            <h2><?php esc_html_e( 'Last Scan Results', 'vigilante' ); ?></h2>
+            <p>
+                <?php
+                printf(
+                    /* translators: %s: date and time of last scan */
+                    esc_html__( 'Last scan: %s', 'vigilante' ),
+                    esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $last_scan ) )
+                );
+                ?>
+            </p>
+            <div id="vigilante-last-scan-results">
+                <?php if ( $last_results ) : ?>
+                    <div class="vigilante-scan-summary">
+                        <div class="vigilante-scan-stat vigilante-stat-ok">
+                            <span class="vigilante-stat-number"><?php echo esc_html( $last_results['ok'] ?? 0 ); ?></span>
+                            <span class="vigilante-stat-label"><?php esc_html_e( 'OK', 'vigilante' ); ?></span>
+                        </div>
+                        <div class="vigilante-scan-stat vigilante-stat-modified">
+                            <span class="vigilante-stat-number"><?php echo esc_html( count( $last_results['modified'] ?? array() ) ); ?></span>
+                            <span class="vigilante-stat-label"><?php esc_html_e( 'Modified', 'vigilante' ); ?></span>
+                        </div>
+                        <div class="vigilante-scan-stat vigilante-stat-suspicious">
+                            <span class="vigilante-stat-number"><?php echo esc_html( count( $last_results['suspicious'] ?? array() ) ); ?></span>
+                            <span class="vigilante-stat-label"><?php esc_html_e( 'Suspicious', 'vigilante' ); ?></span>
+                        </div>
+                        <div class="vigilante-scan-stat">
+                            <span class="vigilante-stat-number"><?php echo esc_html( $last_results['scanned'] ?? 0 ); ?></span>
+                            <span class="vigilante-stat-label"><?php esc_html_e( 'Total Scanned', 'vigilante' ); ?></span>
+                        </div>
+                    </div>
+
+                    <?php if ( ! empty( $last_results['suspicious'] ) ) : ?>
+                    <div class="vigilante-file-list vigilante-suspicious-files">
+                        <h3 style="color: #d63638;"><?php esc_html_e( 'Suspicious Files', 'vigilante' ); ?></h3>
+                        <p class="description" style="color: #d63638;"><?php esc_html_e( '&#9888; Warning: These files may contain malicious code or are in unexpected locations. Review immediately!', 'vigilante' ); ?></p>
+                        <table class="wp-list-table widefat fixed striped">
+                            <thead>
+                                <tr>
+                                    <th><?php esc_html_e( 'File', 'vigilante' ); ?></th>
+                                    <th style="width: 200px;"><?php esc_html_e( 'Reason', 'vigilante' ); ?></th>
+                                    <th style="width: 120px;"><?php esc_html_e( 'Type', 'vigilante' ); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php 
+                                foreach ( $last_results['suspicious'] as $item ) {
+                                    $file_path = '';
+                                    $file_reason = __( 'Unknown', 'vigilante' );
+                                    $file_type = 'unknown';
+                                    
+                                    if ( is_array( $item ) ) {
+                                        if ( isset( $item['file'] ) ) {
+                                            $file_path = $item['file'];
+                                        }
+                                        if ( isset( $item['reason'] ) ) {
+                                            $file_reason = $item['reason'];
+                                        }
+                                        if ( isset( $item['type'] ) ) {
+                                            $file_type = $item['type'];
+                                        }
+                                    } else {
+                                        $file_path = (string) $item;
+                                    }
+                                    ?>
+                                    <tr>
+                                        <td><code style="color: #d63638;"><?php echo esc_html( $file_path ); ?></code></td>
+                                        <td><?php echo esc_html( $file_reason ); ?></td>
+                                        <td><?php echo esc_html( $file_type ); ?></td>
+                                    </tr>
+                                    <?php
+                                }
+                                ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <?php endif; ?>
+
+                    <?php if ( ! empty( $last_results['modified'] ) ) : ?>
+                    <div class="vigilante-file-list">
+                        <h3><?php esc_html_e( 'Modified Files', 'vigilante' ); ?></h3>
+                        <p class="description"><?php esc_html_e( 'These files (apparently) differ from the original WordPress or plugin versions.', 'vigilante' ); ?></p>
+                        <table class="wp-list-table widefat fixed striped">
+                            <thead>
+                                <tr>
+                                    <th><?php esc_html_e( 'File', 'vigilante' ); ?></th>
+                                    <th style="width: 100px;"><?php esc_html_e( 'Type', 'vigilante' ); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php 
+                                foreach ( $last_results['modified'] as $item ) {
+                                    $file_path = '';
+                                    $file_type = 'unknown';
+                                    
+                                    if ( is_array( $item ) ) {
+                                        if ( isset( $item['file'] ) ) {
+                                            $file_path = $item['file'];
+                                        }
+                                        if ( isset( $item['type'] ) ) {
+                                            $file_type = $item['type'];
+                                        }
+                                    } else {
+                                        $file_path = (string) $item;
+                                    }
+                                    ?>
+                                    <tr>
+                                        <td><code><?php echo esc_html( $file_path ); ?></code></td>
+                                        <td><?php echo esc_html( $file_type ); ?></td>
+                                    </tr>
+                                    <?php
+                                }
+                                ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <?php endif; ?>
+
+                    <?php if ( empty( $last_results['modified'] ) && empty( $last_results['suspicious'] ) ) : ?>
+                    <p class="vigilante-all-clear" style="color: #00a32a; font-weight: bold;">
+                        <?php esc_html_e( 'Good Job! All files passed integrity check. No issues found.', 'vigilante' ); ?>
+                    </p>
+                    <?php endif; ?>
+                <?php endif; ?>
+            </div>
+        </div>
+        <?php endif; ?>
+        <?php
+    }
+
+    /**
+     * Render sidebar with promotional widgets
+     */
+    private function render_sidebar() {
+        $promo_banner = new AyudaWP_Promo_Banner( 'vigilante', 'vigilante', 'vigilante' );
+        $promo_banner->render();
+    }
+
+    /**
+     * AJAX: Create backup
+     */
+    public function ajax_create_backup() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $backup_manager = new Vigilante_Backup_Manager();
+        $result = $backup_manager->create_backups();
+
+        if ( $result ) {
+            wp_send_json_success( __( 'Backup created successfully.', 'vigilante' ) );
+        } else {
+            wp_send_json_error( __( 'Failed to create backup.', 'vigilante' ) );
+        }
+    }
+
+    /**
+     * AJAX: Save settings
+     */
+    public function ajax_save_settings() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $section = isset( $_POST['section'] ) ? sanitize_key( $_POST['section'] ) : '';
+        
+        // Handle $_POST['data'] based on type
+        if ( isset( $_POST['data'] ) && is_array( $_POST['data'] ) ) {
+            $data = map_deep( wp_unslash( $_POST['data'] ), 'sanitize_text_field' );
+        } elseif ( isset( $_POST['data'] ) ) {
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+            $raw_data = wp_unslash( $_POST['data'] );
+            parse_str( $raw_data, $data );
+            $data = map_deep( $data, 'sanitize_text_field' );
+        } else {
+            $data = array();
+        }
+
+        if ( empty( $section ) ) {
+            wp_send_json_error( __( 'Invalid section.', 'vigilante' ) );
+        }
+
+        // Check if 2FA is being enabled (for notification sending)
+        $send_2fa_notification = false;
+        
+        if ( 'login_security' === $section ) {
+            // Read old state from DB
+            $db_options = get_option( Vigilante_Settings::OPTION_NAME, array() );
+            $old_2fa_enabled = ! empty( $db_options['login_security']['two_factor']['enabled'] );
+            
+            // Check new state from submitted data
+            $new_2fa_enabled = false;
+            $notify_on_enable = false;
+            
+            if ( isset( $data['login_security']['two_factor']['enabled'] ) ) {
+                $new_2fa_enabled = filter_var( $data['login_security']['two_factor']['enabled'], FILTER_VALIDATE_BOOLEAN );
+            }
+            if ( isset( $data['login_security']['two_factor']['notify_on_enable'] ) ) {
+                $notify_on_enable = filter_var( $data['login_security']['two_factor']['notify_on_enable'], FILTER_VALIDATE_BOOLEAN );
+            }
+            
+            // Send notification if 2FA is being enabled (was off, now on) and notify option is checked
+            if ( ! $old_2fa_enabled && $new_2fa_enabled && $notify_on_enable ) {
+                $send_2fa_notification = true;
+            }
+        }
+
+        // Get defaults
+        $defaults = $this->settings->get_default_options();
+        
+        // Read ONLY saved options from database (not merged with defaults)
+        $saved_options = get_option( Vigilante_Settings::OPTION_NAME, array() );
+
+        // Handle modules
+        if ( 'modules' === $section && isset( $data['modules'] ) ) {
+            if ( ! isset( $saved_options['modules'] ) ) {
+                $saved_options['modules'] = array();
+            }
+            foreach ( $data['modules'] as $module => $enabled ) {
+                $module = sanitize_key( $module );
+                $saved_options['modules'][ $module ] = in_array( $enabled, array( '1', 1, 'true', true ), true );
+            }
+            // Clear active preset when modules change
+            update_option( 'vigilante_active_preset', '' );
+        } else {
+            // Process primary section
+            if ( isset( $data[ $section ] ) && is_array( $data[ $section ] ) ) {
+                $section_defaults = isset( $defaults[ $section ] ) ? $defaults[ $section ] : array();
+                $current_section = isset( $saved_options[ $section ] ) ? $saved_options[ $section ] : array();
+                
+                // Process the submitted data
+                $processed = $this->process_section_data( $data[ $section ], $section_defaults, $current_section );
+                
+                // Save the processed section
+                $saved_options[ $section ] = $processed;
+            }
+        }
+
+        // Clear cache before saving
+        wp_cache_delete( Vigilante_Settings::OPTION_NAME, 'options' );
+        
+        // Save to database
+        update_option( Vigilante_Settings::OPTION_NAME, $saved_options );
+        
+        // Clear the settings cache
+        $this->settings->clear_cache();
+
+        // Apply changes based on section
+        $this->apply_section_changes( $section, $saved_options );
+
+        // Send 2FA notifications after settings are saved
+        $notification_result = null;
+        if ( $send_2fa_notification ) {
+            $notification_result = $this->send_2fa_enable_notifications();
+        }
+
+        // Build success message
+        $message = __( 'Settings saved successfully.', 'vigilante' );
+        
+        if ( $notification_result && $notification_result['sent'] > 0 ) {
+            $message .= ' ' . sprintf(
+                /* translators: %d: Number of emails sent */
+                _n(
+                    '2FA notification sent to %d user.',
+                    '2FA notifications sent to %d users.',
+                    $notification_result['sent'],
+                    'vigilante'
+                ),
+                $notification_result['sent']
+            );
+        }
+
+        wp_send_json_success( $message );
+    }
+    
+    /**
+     * Send 2FA enable notifications to users
+     *
+     * @return array Result with 'sent' and 'failed' counts.
+     */
+    private function send_2fa_enable_notifications() {
+        $result = array(
+            'sent'   => 0,
+            'failed' => 0,
+        );
+        
+        // Get settings for roles
+        $login_security = $this->settings->get_section( 'login_security' );
+        $two_factor = isset( $login_security['two_factor'] ) ? $login_security['two_factor'] : array();
+        $roles = isset( $two_factor['roles'] ) ? $two_factor['roles'] : array( 'administrator' );
+        
+        if ( empty( $roles ) ) {
+            $roles = array( 'administrator' );
+        }
+        
+        // Get users with these roles
+        $users = get_users( array(
+            'role__in' => $roles,
+            'fields'   => array( 'ID', 'user_email', 'display_name' ),
+        ) );
+        
+        if ( empty( $users ) ) {
+            return $result;
+        }
+        
+        // Send notification to each user
+        $site_name = get_bloginfo( 'name' );
+        $login_url = wp_login_url();
+        
+        foreach ( $users as $user ) {
+            // Skip users who already have 2FA set up
+            $secret = get_user_meta( $user->ID, 'vigilante_2fa_secret', true );
+            if ( ! empty( $secret ) ) {
+                continue;
+            }
+            
+            $subject = sprintf(
+                /* translators: %s: Site name */
+                __( '[%s] Two-Factor Authentication Now Available', 'vigilante' ),
+                $site_name
+            );
+            
+            $message = sprintf(
+                /* translators: 1: User display name, 2: Site name, 3: Login URL */
+                __( "Hello %1\$s,\n\nTwo-Factor Authentication (2FA) has been enabled on %2\$s.\n\nTo enhance your account security, please log in and set up 2FA in your profile.\n\nLogin here: %3\$s\n\nBest regards,\n%2\$s", 'vigilante' ),
+                $user->display_name,
+                $site_name,
+                $login_url
+            );
+            
+            $sent = wp_mail( $user->user_email, $subject, $message );
+            
+            if ( $sent ) {
+                $result['sent']++;
+            } else {
+                $result['failed']++;
+            }
+        }
+        
+        return $result;
+    }
+
+    /**
+     * Process section data maintaining proper types from defaults
+     *
+     * @param array  $submitted_data Data submitted from form.
+     * @param array  $defaults       Default values for this section.
+     * @param array  $current        Current saved values.
+     * @param string $section_name   Section name for special handling.
+     * @return array Processed data.
+     */
+    private function process_section_data( $submitted_data, $defaults, $current, $section_name = '' ) {
+        // Start with defaults, then merge current saved values
+        $result = array_replace_recursive( $defaults, $current );
+        
+        // Process each submitted value
+        foreach ( $submitted_data as $key => $value ) {
+            $key = sanitize_key( $key );
+            
+            if ( is_array( $value ) ) {
+                // Nested array (like rate_limiting)
+                $nested_defaults = isset( $defaults[ $key ] ) && is_array( $defaults[ $key ] ) ? $defaults[ $key ] : array();
+                $nested_current = isset( $result[ $key ] ) && is_array( $result[ $key ] ) ? $result[ $key ] : array();
+                $result[ $key ] = $this->process_section_data( $value, $nested_defaults, $nested_current, $key );
+            } else {
+                // Determine type from default value
+                $default_value = isset( $defaults[ $key ] ) ? $defaults[ $key ] : null;
+                
+                if ( null === $default_value ) {
+                    // No default, check current value type or use as string
+                    $current_value = isset( $current[ $key ] ) ? $current[ $key ] : null;
+                    if ( is_bool( $current_value ) ) {
+                        $result[ $key ] = in_array( $value, array( '1', 1, 'true', true ), true );
+                    } elseif ( is_int( $current_value ) ) {
+                        $result[ $key ] = intval( $value );
+                    } elseif ( is_array( $current_value ) ) {
+                        $result[ $key ] = is_string( $value ) ? array_filter( array_map( 'trim', explode( "\n", $value ) ) ) : (array) $value;
+                    } else {
+                        $result[ $key ] = sanitize_text_field( $value );
+                    }
+                } elseif ( is_bool( $default_value ) ) {
+                    // Boolean: '1', 1, 'true' become true; '0', 0, '', 'false' become false
+                    $result[ $key ] = in_array( $value, array( '1', 1, 'true', true ), true );
+                } elseif ( is_int( $default_value ) ) {
+                    // Integer - with special handling for time fields shown in minutes
+                    $int_value = intval( $value );
+                    
+                    // Convert minutes to seconds for login_security duration fields
+                    // These are displayed as minutes in the form but stored as seconds
+                    if ( in_array( $key, array( 'lockout_duration', 'max_lockout_duration' ), true ) ) {
+                        $int_value = $int_value * 60;
+                    }
+                    
+                    $result[ $key ] = $int_value;
+                } elseif ( is_array( $default_value ) ) {
+                    // Array from textarea (e.g., IP lists)
+                    if ( is_string( $value ) ) {
+                        $result[ $key ] = array_filter( array_map( 'trim', explode( "\n", $value ) ) );
+                    } else {
+                        $result[ $key ] = (array) $value;
+                    }
+                } else {
+                    // String (default)
+                    $result[ $key ] = sanitize_text_field( $value );
+                }
+            }
+        }
+        
+        return $result;
+    }
+
+    /**
+     * AJAX: Export settings
+     */
+    public function ajax_export_settings() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $options = $this->settings->get_all_options();
+        $filename = 'vigilante-settings-' . gmdate( 'Y-m-d-His' ) . '.json';
+
+        wp_send_json_success( array(
+            'content'  => wp_json_encode( $options, JSON_PRETTY_PRINT ),
+            'filename' => $filename,
+        ) );
+    }
+
+    /**
+     * AJAX: Import settings
+     */
+    public function ajax_import_settings() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        // Accept both 'settings' (from JS) and 'content' (legacy)
+        $content = isset( $_POST['settings'] ) ? sanitize_text_field( wp_unslash( $_POST['settings'] ) ) : '';
+        if ( empty( $content ) ) {
+            $content = isset( $_POST['content'] ) ? sanitize_text_field( wp_unslash( $_POST['content'] ) ) : '';
+        }
+        
+        if ( empty( $content ) ) {
+            wp_send_json_error( __( 'No content provided.', 'vigilante' ) );
+        }
+
+        $imported = json_decode( $content, true );
+        
+        if ( json_last_error() !== JSON_ERROR_NONE || ! is_array( $imported ) ) {
+            wp_send_json_error( __( 'Invalid JSON format.', 'vigilante' ) );
+        }
+
+        // Sanitize imported data recursively
+        $imported = map_deep( $imported, 'sanitize_text_field' );
+
+        // Validate structure
+        $defaults = $this->settings->get_default_options();
+        $merged = array_replace_recursive( $defaults, $imported );
+        
+        // Save
+        update_option( Vigilante_Settings::OPTION_NAME, $merged );
+        $this->settings->clear_cache();
+
+        // Apply file changes after import
+        $this->apply_all_file_changes( $merged );
+
+        wp_send_json_success( __( 'Settings imported successfully.', 'vigilante' ) );
+    }
+
+    /**
+     * AJAX: Apply preset
+     */
+    public function ajax_apply_preset() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $preset = isset( $_POST['preset'] ) ? sanitize_key( $_POST['preset'] ) : '';
+        
+        // Handle reset to defaults
+        if ( 'reset' === $preset ) {
+            $defaults = $this->settings->get_default_options();
+            update_option( Vigilante_Settings::OPTION_NAME, $defaults );
+            $this->settings->clear_cache();
+            
+            // Clear active preset
+            update_option( 'vigilante_active_preset', '' );
+            
+            // Apply file changes after reset
+            $this->apply_all_file_changes( $defaults );
+            
+            wp_send_json_success( __( 'Settings reset to defaults.', 'vigilante' ) );
+            return;
+        }
+        
+        $presets = $this->settings->get_presets();
+        
+        if ( ! isset( $presets[ $preset ] ) ) {
+            wp_send_json_error( __( 'Invalid preset.', 'vigilante' ) );
+        }
+
+        $defaults = $this->settings->get_default_options();
+        $preset_options = $presets[ $preset ];
+        $merged = array_replace_recursive( $defaults, $preset_options );
+        
+        update_option( Vigilante_Settings::OPTION_NAME, $merged );
+        $this->settings->clear_cache();
+        
+        // Save active preset
+        update_option( 'vigilante_active_preset', $preset );
+
+        // Apply file changes after preset
+        $this->apply_all_file_changes( $merged );
+
+        wp_send_json_success( __( 'Preset applied successfully.', 'vigilante' ) );
+    }
+
+    /**
+     * AJAX: Reset a specific section to defaults
+     */
+    public function ajax_reset_section() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $section = isset( $_POST['section'] ) ? sanitize_key( $_POST['section'] ) : '';
+        
+        if ( empty( $section ) ) {
+            wp_send_json_error( __( 'No section specified.', 'vigilante' ) );
+        }
+
+        // Get current options and defaults
+        $current_options = $this->settings->get_all_options();
+        $defaults = $this->settings->get_default_options();
+
+        // Check if section exists in defaults
+        if ( ! isset( $defaults[ $section ] ) ) {
+            wp_send_json_error( __( 'Invalid section.', 'vigilante' ) );
+        }
+
+        // Reset only this section to defaults
+        $current_options[ $section ] = $defaults[ $section ];
+
+        // Save
+        update_option( Vigilante_Settings::OPTION_NAME, $current_options );
+        $this->settings->clear_cache();
+
+        // Apply file changes if needed
+        $this->apply_section_changes( $section, $current_options );
+
+        wp_send_json_success( array(
+            'message' => __( 'Section reset to defaults.', 'vigilante' ),
+            'section' => $section,
+            'reload'  => true,
+        ) );
+    }
+
+    /**
+     * AJAX: Clear lockouts
+     */
+    public function ajax_clear_lockouts() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $ip = isset( $_POST['ip'] ) ? sanitize_text_field( wp_unslash( $_POST['ip'] ) ) : '';
+        
+        if ( ! empty( $ip ) ) {
+            $this->database->clear_lockout( $ip );
+        } else {
+            $this->database->clear_all_lockouts();
+        }
+
+        wp_send_json_success( __( 'Lockouts cleared.', 'vigilante' ) );
+    }
+
+    /**
+     * AJAX: Clear logs
+     */
+    public function ajax_clear_logs() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        if ( $this->activity_log ) {
+            $result = $this->activity_log->clear_all_logs();
+            if ( $result ) {
+                wp_send_json_success( __( 'Logs cleared.', 'vigilante' ) );
+            } else {
+                wp_send_json_error( __( 'Failed to clear logs.', 'vigilante' ) );
+            }
+        } else {
+            wp_send_json_error( __( 'Activity log not available.', 'vigilante' ) );
+        }
+    }
+
+    /**
+     * AJAX: Run file integrity scan
+     */
+    public function ajax_run_scan() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        // Clear previous results before running new scan
+        delete_option( 'vigilante_last_integrity_results' );
+        delete_option( 'vigilante_last_integrity_scan' );
+
+        $file_integrity = new Vigilante_File_Integrity( $this->settings, $this->database );
+        $results = $file_integrity->run_scan();
+
+        // Save new results
+        update_option( 'vigilante_last_integrity_scan', time() );
+        update_option( 'vigilante_last_integrity_results', $results );
+
+        wp_send_json_success( array(
+            'message' => __( 'Scan completed.', 'vigilante' ),
+            'results' => $results,
+        ) );
+    }
+
+    /**
+     * AJAX: Clear scan results
+     */
+    public function ajax_clear_scan() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        // Clear all scan-related options
+        delete_option( 'vigilante_last_integrity_results' );
+        delete_option( 'vigilante_last_integrity_scan' );
+
+        // Also clear file hashes if the database class is available
+        if ( $this->database ) {
+            $this->database->clear_file_hashes();
+        }
+
+        wp_send_json_success( __( 'Scan results cleared.', 'vigilante' ) );
+    }
+
+    /**
+     * AJAX: Test security headers
+     */
+    public function ajax_test_headers() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        // Get security grade from settings (not from actual HTTP request)
+        $security_headers = new Vigilante_Security_Headers( $this->settings );
+        $results = $security_headers->get_security_grade();
+
+        wp_send_json_success( $results );
+    }
+
+    /**
+     * Sanitize section data (kept for compatibility)
+     *
+     * @param string $section Section name.
+     * @param array  $data    Section data.
+     * @return array
+     */
+    private function sanitize_section_data( $section, $data ) {
+        $sanitized = array();
+
+        foreach ( $data as $key => $value ) {
+            $key = sanitize_key( $key );
+            
+            if ( is_array( $value ) ) {
+                $sanitized[ $key ] = $this->sanitize_section_data( $key, $value );
+            } elseif ( is_numeric( $value ) ) {
+                $sanitized[ $key ] = intval( $value );
+            } else {
+                $sanitized[ $key ] = sanitize_text_field( $value );
+            }
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * Apply changes after saving settings
+     *
+     * @param string $section     Section that was updated.
+     * @param array  $all_options All options.
+     */
+    private function apply_section_changes( $section, $all_options ) {
+        // Create fresh settings instance to ensure we have the latest data
+        $fresh_settings = new Vigilante_Settings();
+
+        // Regenerate htaccess for firewall section
+        if ( 'firewall' === $section || 'modules' === $section ) {
+            $htaccess = new Vigilante_Htaccess_Protection( $fresh_settings );
+            $firewall_enabled = ! empty( $all_options['modules']['firewall'] );
+            
+            if ( $firewall_enabled ) {
+                $htaccess->apply_rules();
+            } else {
+                $htaccess->remove_rules();
+            }
+        }
+
+        // Regenerate htaccess for security_headers section
+        if ( 'security_headers' === $section || 'modules' === $section ) {
+            $security_headers = new Vigilante_Security_Headers( $fresh_settings );
+            $headers_enabled = ! empty( $all_options['modules']['security_headers'] );
+            
+            if ( $headers_enabled ) {
+                $security_headers->apply_rules();
+            } else {
+                $security_headers->remove_rules();
+            }
+        }
+
+        // Regenerate wp-config for wp_hardening section
+        if ( 'wp_hardening' === $section || 'modules' === $section ) {
+            $wpconfig = new Vigilante_Wpconfig_Security( $fresh_settings );
+            $hardening_enabled = ! empty( $all_options['modules']['wp_hardening'] );
+            
+            if ( $hardening_enabled ) {
+                $wpconfig->apply_security_constants();
+            } else {
+                $wpconfig->remove_constants();
+            }
+
+            // Apply WordPress options for comments
+            $hardening_options = $all_options['wp_hardening'] ?? array();
+
+            if ( $hardening_enabled ) {
+                if ( ! empty( $hardening_options['disable_pingbacks'] ) ) {
+                    update_option( 'default_pingback_flag', 0 );
+                    update_option( 'default_ping_status', 'closed' );
+                }
+
+                if ( ! empty( $hardening_options['disable_trackbacks'] ) ) {
+                    update_option( 'default_ping_status', 'closed' );
+                }
+
+                if ( ! empty( $hardening_options['require_comment_moderation'] ) ) {
+                    update_option( 'comment_moderation', 1 );
+                }
+            }
+        }
+
+        // Flush rewrite rules if login URL changed
+        if ( 'login_security' === $section ) {
+            $login_options = $all_options['login_security'] ?? array();
+            if ( ! empty( $login_options['custom_login_url'] ) ) {
+                delete_option( 'vigilante_login_rules_version' );
+            }
+        }
+
+        // Log the settings change
+        if ( $this->activity_log ) {
+            $this->activity_log->log(
+                'settings',
+                'settings_updated',
+                sprintf(
+                    /* translators: %s: Section name */
+                    __( 'Security settings updated: %s', 'vigilante' ),
+                    $section
+                ),
+                array( 'section' => $section ),
+                'info'
+            );
+        }
+    }
+
+    /**
+     * Apply all file changes (htaccess, wp-config) based on current options
+     *
+     * Used after preset, import, or reset operations
+     *
+     * @param array $all_options All plugin options.
+     */
+    private function apply_all_file_changes( $all_options ) {
+        // Refresh settings cache first
+        $this->settings->clear_cache();
+
+        // Create fresh settings instance
+        $fresh_settings = new Vigilante_Settings();
+
+        // Apply firewall htaccess changes
+        $htaccess = new Vigilante_Htaccess_Protection( $fresh_settings );
+        $firewall_enabled = ! empty( $all_options['modules']['firewall'] );
+        
+        if ( $firewall_enabled ) {
+            $htaccess->apply_rules();
+        } else {
+            $htaccess->remove_rules();
+        }
+
+        // Apply security headers htaccess changes
+        $security_headers = new Vigilante_Security_Headers( $fresh_settings );
+        $headers_enabled = ! empty( $all_options['modules']['security_headers'] );
+        
+        if ( $headers_enabled ) {
+            $security_headers->apply_rules();
+        } else {
+            $security_headers->remove_rules();
+        }
+
+        // Apply wp-config changes
+        $wpconfig = new Vigilante_Wpconfig_Security( $fresh_settings );
+        $hardening_enabled = ! empty( $all_options['modules']['wp_hardening'] );
+        
+        if ( $hardening_enabled ) {
+            $wpconfig->apply_security_constants();
+        } else {
+            $wpconfig->remove_constants();
+        }
+
+        // Apply WordPress options for comments/pingbacks
+        if ( $hardening_enabled ) {
+            $hardening_options = $all_options['wp_hardening'] ?? array();
+
+            if ( ! empty( $hardening_options['disable_pingbacks'] ) ) {
+                update_option( 'default_pingback_flag', 0 );
+                update_option( 'default_ping_status', 'closed' );
+            }
+
+            if ( ! empty( $hardening_options['disable_trackbacks'] ) ) {
+                update_option( 'default_ping_status', 'closed' );
+            }
+
+            if ( ! empty( $hardening_options['require_comment_moderation'] ) ) {
+                update_option( 'comment_moderation', 1 );
+            }
+        }
+
+        // Log the change
+        if ( $this->activity_log ) {
+            $this->activity_log->log(
+                'settings',
+                'bulk_settings_applied',
+                __( 'Bulk settings applied (preset/import/reset)', 'vigilante' ),
+                array(),
+                'info'
+            );
+        }
+    }
+}

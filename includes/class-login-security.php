@@ -1,0 +1,1141 @@
+<?php
+/**
+ * Login Security Class
+ *
+ * Handles login protection, brute force prevention and lockouts
+ *
+ * @package Vigilante
+ */
+
+// Prevent direct access
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
+
+/**
+ * Class Vigilante_Login_Security
+ *
+ * Manages login security features
+ */
+class Vigilante_Login_Security {
+
+    /**
+     * Settings instance
+     *
+     * @var Vigilante_Settings
+     */
+    private $settings;
+
+    /**
+     * Database instance
+     *
+     * @var Vigilante_Database
+     */
+    private $database;
+
+    /**
+     * Activity log instance
+     *
+     * @var Vigilante_Activity_Log
+     */
+    private $activity_log;
+
+    /**
+     * Login security options
+     *
+     * @var array
+     */
+    private $options;
+
+    /**
+     * Custom login slug
+     *
+     * @var string
+     */
+    private $custom_login_slug = '';
+
+    /**
+     * Constructor
+     *
+     * @param Vigilante_Settings     $settings     Settings instance.
+     * @param Vigilante_Database     $database     Database instance.
+     * @param Vigilante_Activity_Log $activity_log Activity log instance.
+     */
+    public function __construct( $settings, $database, $activity_log ) {
+        $this->settings     = $settings;
+        $this->database     = $database;
+        $this->activity_log = $activity_log;
+        $this->options      = $settings->get_section( 'login_security' );
+
+        $this->init_hooks();
+    }
+
+    /**
+     * Initialize hooks
+     */
+    private function init_hooks() {
+        // Check lockout before authentication
+        add_filter( 'authenticate', array( $this, 'check_lockout' ), 30, 3 );
+
+        // Track login attempts
+        add_action( 'wp_login_failed', array( $this, 'handle_failed_login' ) );
+        add_action( 'wp_login', array( $this, 'handle_successful_login' ), 10, 2 );
+
+        // Hide login errors
+        if ( ! empty( $this->options['hide_login_errors'] ) ) {
+            add_filter( 'login_errors', array( $this, 'hide_login_errors' ) );
+            add_filter( 'shake_error_codes', array( $this, 'remove_shake_errors' ) );
+        }
+
+        // Disable XML-RPC
+        if ( ! empty( $this->options['disable_xmlrpc'] ) ) {
+            add_filter( 'xmlrpc_enabled', '__return_false' );
+            add_filter( 'wp_xmlrpc_server_class', array( $this, 'disable_xmlrpc_server' ) );
+            remove_action( 'wp_head', 'rsd_link' );
+            remove_action( 'wp_head', 'wlwmanifest_link' );
+        }
+
+        // Disable XML-RPC pingback method specifically
+        if ( ! empty( $this->options['disable_xmlrpc_pingback'] ) ) {
+            add_filter( 'xmlrpc_methods', array( $this, 'disable_xmlrpc_pingback' ) );
+        }
+
+        // Disable application passwords
+        if ( ! empty( $this->options['disable_application_passwords'] ) ) {
+            add_filter( 'wp_is_application_passwords_available', '__return_false' );
+        }
+
+        // Notify on admin login
+        if ( ! empty( $this->options['notify_on_admin_login'] ) ) {
+            add_action( 'wp_login', array( $this, 'notify_admin_login' ), 10, 2 );
+        }
+
+        // Add lockout info to login form
+        add_action( 'login_form', array( $this, 'show_remaining_attempts' ) );
+
+        // Custom login URL
+        if ( ! empty( $this->options['custom_login_url'] ) ) {
+            $this->init_custom_login();
+        }
+    }
+
+    /**
+     * Initialize custom login URL functionality
+     * 
+     * Uses request interception instead of rewrite rules for reliability
+     */
+    private function init_custom_login() {
+        $custom_url = sanitize_title( $this->options['custom_login_url'] );
+        
+        if ( empty( $custom_url ) ) {
+            return;
+        }
+
+        // Store custom URL for use in other methods
+        $this->custom_login_slug = $custom_url;
+
+        // Intercept requests early - this is the key hook
+        add_action( 'wp_loaded', array( $this, 'wp_loaded_handler' ) );
+        
+        // Filter login URL
+        add_filter( 'login_url', array( $this, 'filter_login_url' ), 10, 3 );
+        add_filter( 'logout_url', array( $this, 'filter_logout_url' ), 10, 2 );
+        add_filter( 'lostpassword_url', array( $this, 'filter_lostpassword_url' ), 10, 2 );
+        add_filter( 'register_url', array( $this, 'filter_register_url' ) );
+        
+        // Block direct wp-login.php access
+        if ( ! empty( $this->options['redirect_wp_login'] ) ) {
+            add_action( 'login_init', array( $this, 'block_wp_login_access' ), 1 );
+        }
+        
+        // Site URL filter for login form action
+        add_filter( 'site_url', array( $this, 'filter_site_url' ), 10, 4 );
+        
+        // Redirect to home after logout instead of wp-login.php
+        add_filter( 'logout_redirect', array( $this, 'filter_logout_redirect' ), 10, 3 );
+        
+        // Block wp-admin access for non-logged users - execute immediately
+        $this->block_wp_admin_access();
+        
+        // Intercept redirects to wp-login.php from wp-admin and show 404 instead
+        add_filter( 'wp_redirect', array( $this, 'intercept_admin_redirect' ), 1, 2 );
+    }
+
+    /**
+     * Intercept redirects to wp-login.php from wp-admin
+     * Shows 404 instead of redirecting to login
+     *
+     * @param string $location The redirect location.
+     * @param int    $status   The redirect status code.
+     * @return string
+     */
+    public function intercept_admin_redirect( $location, $status ) {
+        
+        // Only intercept if redirect_wp_login is enabled
+        if ( empty( $this->options['redirect_wp_login'] ) ) {
+            return $location;
+        }
+        
+        // Check if this is a redirect to wp-login.php
+        if ( strpos( $location, 'wp-login.php' ) === false ) {
+            return $location;
+        }
+        
+        // Check if the redirect is coming from wp-admin area
+        $request = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+        
+        
+        // If accessing wp-admin and being redirected to login, show 404 instead
+        if ( strpos( $request, '/wp-admin' ) !== false ) {
+            // Don't intercept admin-ajax.php or admin-post.php
+            if ( strpos( $request, 'admin-ajax.php' ) !== false || strpos( $request, 'admin-post.php' ) !== false ) {
+                return $location;
+            }
+            
+            
+            // Log the attempt
+            if ( $this->activity_log ) {
+                $this->activity_log->log(
+                    'login',
+                    'hidden_admin_access',
+                    __( 'Attempt to access hidden wp-admin', 'vigilante' ),
+                    array( 'request_uri' => $request ),
+                    'warning'
+                );
+            }
+            
+            // Show simple 404 (WordPress not fully loaded at this point)
+            $this->show_404_simple();
+        }
+        
+        return $location;
+    }
+
+    /**
+     * Block access to wp-admin for non-logged users
+     * Shows 404 instead of redirecting to login
+     */
+    public function block_wp_admin_access() {
+        // DEBUG
+        
+        // Only if redirect is enabled
+        if ( empty( $this->options['redirect_wp_login'] ) ) {
+            return;
+        }
+
+        // Get the request URI
+        $request = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+        
+        
+        // Check if accessing wp-admin
+        if ( strpos( $request, '/wp-admin' ) === false ) {
+            return;
+        }
+        
+        // Allow admin-ajax.php and admin-post.php
+        if ( strpos( $request, 'admin-ajax.php' ) !== false || strpos( $request, 'admin-post.php' ) !== false ) {
+            return;
+        }
+        
+        // Allow if user is logged in
+        if ( is_user_logged_in() ) {
+            return;
+        }
+        
+        // Allow POST requests
+        $request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
+        if ( 'POST' === $request_method ) {
+            return;
+        }
+        
+        
+        // Log the attempt
+        if ( $this->activity_log ) {
+            $this->activity_log->log(
+                'login',
+                'hidden_admin_access',
+                __( 'Attempt to access hidden wp-admin', 'vigilante' ),
+                array( 'request_uri' => $request ),
+                'warning'
+            );
+        }
+        
+        // Show simple 404 (WordPress not fully loaded at this point)
+        $this->show_404_simple();
+    }
+
+    /**
+     * Handle requests on wp_loaded
+     * This intercepts requests to our custom login URL
+     */
+    public function wp_loaded_handler() {
+        global $pagenow;
+        
+        // Get the request path
+        $request = $this->get_request_path();
+        
+        
+        // Check if accessing our custom login URL
+        if ( $this->is_custom_login_request( $request ) ) {
+            
+            // Set flag that we're coming from custom login
+            if ( ! defined( 'VIGILANTE_CUSTOM_LOGIN' ) ) {
+                define( 'VIGILANTE_CUSTOM_LOGIN', true );
+            }
+            
+            // Set pagenow to wp-login.php for compatibility
+            $pagenow = 'wp-login.php';
+            
+            // Load the login page
+            require_once ABSPATH . 'wp-login.php';
+            exit;
+        }
+    }
+
+    /**
+     * Block direct access to wp-login.php
+     * Uses login_init hook which fires inside wp-login.php
+     */
+    public function block_wp_login_access() {
+        
+        // If we came from our custom login URL, allow access
+        if ( defined( 'VIGILANTE_CUSTOM_LOGIN' ) && VIGILANTE_CUSTOM_LOGIN ) {
+            return;
+        }
+        
+        // Allow POST requests (form submissions)
+        $request_method = isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '';
+        if ( 'POST' === $request_method ) {
+            return;
+        }
+        
+        // Allow AJAX requests
+        if ( defined( 'DOING_AJAX' ) && DOING_AJAX ) {
+            return;
+        }
+        
+        // Check for specific allowed actions that need wp-login.php
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $action = isset( $_GET['action'] ) ? sanitize_key( $_GET['action'] ) : '';
+        $allowed_actions = array( 'postpass', 'logout', 'rp', 'resetpass', 'confirmaction', 'lostpassword', 'retrievepassword' );
+        
+        
+        if ( in_array( $action, $allowed_actions, true ) ) {
+            return;
+        }
+        
+        // Check if user already logged in - redirect to admin
+        if ( is_user_logged_in() ) {
+            wp_safe_redirect( admin_url() );
+            exit;
+        }
+        
+        
+        // Log the attempt
+        if ( $this->activity_log ) {
+            $request = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+            $this->activity_log->log(
+                'login',
+                'hidden_login_access',
+                __( 'Attempt to access hidden wp-login.php', 'vigilante' ),
+                array( 'request_uri' => $request ),
+                'warning'
+            );
+        }
+        
+        // Return 404
+        $this->show_404();
+    }
+
+    /**
+     * Get the request path without query string
+     *
+     * @return string
+     */
+    private function get_request_path() {
+        $request = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
+        
+        // Remove query string
+        if ( false !== strpos( $request, '?' ) ) {
+            $request = strstr( $request, '?', true );
+        }
+        
+        // Get path relative to home URL
+        $home_path = wp_parse_url( home_url(), PHP_URL_PATH );
+        if ( ! empty( $home_path ) ) {
+            $request = str_replace( $home_path, '', $request );
+        }
+        
+        // Clean up the path
+        $request = ltrim( $request, '/' );
+        $request = rtrim( $request, '/' );
+        
+        return $request;
+    }
+
+    /**
+     * Check if this is a request to our custom login URL
+     *
+     * @param string $request The request path.
+     * @return bool
+     */
+    private function is_custom_login_request( $request ) {
+        return $request === $this->custom_login_slug;
+    }
+
+    /**
+     * Filter the login URL
+     *
+     * @param string $login_url    The login URL.
+     * @param string $redirect     The redirect URL.
+     * @param bool   $force_reauth Whether to force reauth.
+     * @return string
+     */
+    public function filter_login_url( $login_url, $redirect = '', $force_reauth = false ) {
+        $login_url = home_url( $this->custom_login_slug . '/' );
+        
+        if ( ! empty( $redirect ) ) {
+            $login_url = add_query_arg( 'redirect_to', rawurlencode( $redirect ), $login_url );
+        }
+        
+        if ( $force_reauth ) {
+            $login_url = add_query_arg( 'reauth', '1', $login_url );
+        }
+        
+        return $login_url;
+    }
+
+    /**
+     * Filter logout URL
+     *
+     * @param string $logout_url The logout URL.
+     * @param string $redirect   The redirect URL.
+     * @return string
+     */
+    public function filter_logout_url( $logout_url, $redirect = '' ) {
+        $args = array( 'action' => 'logout' );
+        
+        if ( ! empty( $redirect ) ) {
+            $args['redirect_to'] = rawurlencode( $redirect );
+        }
+        
+        $logout_url = add_query_arg( $args, home_url( $this->custom_login_slug . '/' ) );
+        $logout_url = wp_nonce_url( $logout_url, 'log-out' );
+        
+        return $logout_url;
+    }
+
+    /**
+     * Filter lost password URL
+     *
+     * @param string $lostpassword_url The lost password URL.
+     * @param string $redirect         The redirect URL.
+     * @return string
+     */
+    public function filter_lostpassword_url( $lostpassword_url, $redirect = '' ) {
+        $args = array( 'action' => 'lostpassword' );
+        
+        if ( ! empty( $redirect ) ) {
+            $args['redirect_to'] = rawurlencode( $redirect );
+        }
+        
+        return add_query_arg( $args, home_url( $this->custom_login_slug . '/' ) );
+    }
+
+    /**
+     * Filter register URL
+     *
+     * @param string $register_url The register URL.
+     * @return string
+     */
+    public function filter_register_url( $register_url ) {
+        return add_query_arg( 'action', 'register', home_url( $this->custom_login_slug . '/' ) );
+    }
+
+    /**
+     * Filter site_url to replace wp-login.php in login form action
+     *
+     * @param string      $url     The complete site URL.
+     * @param string      $path    Path relative to the site URL.
+     * @param string|null $scheme  Scheme to give the site URL context.
+     * @param int|null    $blog_id Site ID, or null for the current site.
+     * @return string
+     */
+    public function filter_site_url( $url, $path, $scheme, $blog_id ) {
+        if ( 'login_post' === $scheme || 'login' === $scheme ) {
+            if ( strpos( $path, 'wp-login.php' ) !== false ) {
+                $url = str_replace( 'wp-login.php', $this->custom_login_slug . '/', $url );
+            }
+        }
+        return $url;
+    }
+
+    /**
+     * Filter logout redirect to go to home instead of wp-login.php
+     *
+     * @param string  $redirect_to           The redirect destination URL.
+     * @param string  $requested_redirect_to The requested redirect destination URL.
+     * @param WP_User $user                  The WP_User object for the logged out user.
+     * @return string
+     */
+    public function filter_logout_redirect( $redirect_to, $requested_redirect_to, $user ) {
+        // If no specific redirect requested, go to home page
+        if ( empty( $requested_redirect_to ) || strpos( $redirect_to, 'wp-login.php' ) !== false ) {
+            return home_url( '/' );
+        }
+        return $redirect_to;
+    }
+
+    /**
+     * Show 404 page (full version with theme template)
+     * Use this only when WordPress is fully loaded (login_init, template_redirect, etc.)
+     */
+    private function show_404() {
+        
+        global $wp_query;
+        
+        // Set 404 status
+        status_header( 404 );
+        nocache_headers();
+        
+        // Try to properly set up WordPress 404
+        if ( ! isset( $wp_query ) ) {
+            // We need to bootstrap WordPress query
+            wp();
+        }
+        
+        if ( isset( $wp_query ) && is_object( $wp_query ) ) {
+            $wp_query->set_404();
+        }
+        
+        // Try to get the theme's 404 template
+        $template = get_query_template( '404' );
+        
+        
+        if ( $template && file_exists( $template ) ) {
+            include $template;
+            exit;
+        }
+        
+        
+        // Fallback to simple 404
+        $this->show_404_simple();
+    }
+
+    /**
+     * Show simple 404 page (for early execution before WordPress is fully loaded)
+     * Use this when intercepting requests very early (plugins_loaded, admin init, etc.)
+     */
+    private function show_404_simple() {
+        status_header( 404 );
+        nocache_headers();
+        
+        // Use wp_die which is the WordPress standard for early termination
+        wp_die(
+            sprintf(
+                '<h1>%s</h1><p>%s</p><p><a href="%s">%s</a></p>',
+                esc_html__( 'Page not found', 'vigilante' ),
+                esc_html__( 'The page you are looking for does not exist.', 'vigilante' ),
+                esc_url( home_url( '/' ) ),
+                esc_html__( 'Go to homepage', 'vigilante' )
+            ),
+            esc_html__( '404 Not Found', 'vigilante' ),
+            array(
+                'response'  => 404,
+                'back_link' => false,
+            )
+        );
+    }
+
+    /**
+     * Check if user is locked out
+     *
+     * @param WP_User|WP_Error|null $user     User object or error.
+     * @param string                $username Username.
+     * @param string                $password Password.
+     * @return WP_User|WP_Error
+     */
+    public function check_lockout( $user, $username, $password ) {
+        // Skip if already error or empty credentials
+        if ( empty( $username ) || empty( $password ) ) {
+            return $user;
+        }
+
+        $ip = $this->database->get_client_ip();
+
+        // Check IP whitelist
+        if ( $this->is_ip_whitelisted( $ip ) ) {
+            return $user;
+        }
+
+        // Check if locked out
+        $lockout = $this->database->is_locked_out( $ip );
+
+        if ( $lockout ) {
+            $remaining = strtotime( $lockout['lockout_until'] ) - time();
+            $minutes = ceil( $remaining / 60 );
+
+            // Log the blocked attempt
+            if ( $this->activity_log ) {
+                $this->activity_log->log(
+                    'login',
+                    'lockout_blocked',
+                    sprintf(
+                        /* translators: %s: Username */
+                        __( 'Login attempt blocked due to lockout: %s', 'vigilante' ),
+                        $username
+                    ),
+                    array(
+                        'ip'          => $ip,
+                        'username'    => $username,
+                        'lockout_until' => $lockout['lockout_until'],
+                    ),
+                    'warning'
+                );
+            }
+
+            return new WP_Error(
+                'vigilante_lockout',
+                sprintf(
+                    /* translators: %d: Minutes remaining */
+                    __( '<strong>Error</strong>: Too many failed login attempts. Please try again in %d minutes.', 'vigilante' ),
+                    $minutes
+                )
+            );
+        }
+
+        return $user;
+    }
+
+    /**
+     * Handle failed login attempt
+     *
+     * @param string $username Username that failed.
+     */
+    public function handle_failed_login( $username ) {
+        // Skip counting if this is a Vigilante-controlled rejection
+        // (pending approval, session limit, email verification, etc.)
+        if ( apply_filters( 'vigilante_skip_failed_login_count', false ) ) {
+            return;
+        }
+
+        $ip = $this->database->get_client_ip();
+
+        // Skip whitelisted IPs
+        if ( $this->is_ip_whitelisted( $ip ) ) {
+            return;
+        }
+
+        // Record the attempt
+        $this->database->record_login_attempt( $ip, $username, 'failed' );
+
+        // Log the attempt
+        if ( $this->activity_log ) {
+            $this->activity_log->log(
+                'login',
+                'failed',
+                sprintf(
+                    /* translators: %s: Username */
+                    __( 'Failed login attempt for username: %s', 'vigilante' ),
+                    $username
+                ),
+                array(
+                    'ip'       => $ip,
+                    'username' => $username,
+                ),
+                'warning'
+            );
+        }
+
+        // Check if should be locked out
+        $this->maybe_lockout( $ip, $username );
+    }
+
+    /**
+     * Check if IP should be locked out
+     *
+     * @param string $ip       IP address.
+     * @param string $username Username.
+     */
+    public function maybe_lockout( $ip, $username ) {
+        $max_attempts = absint( $this->options['max_attempts'] ?? 5 );
+        $lockout_duration = absint( $this->options['lockout_duration'] ?? 1800 );
+
+        // Get failed attempts in the last hour
+        $failed_count = $this->database->get_failed_attempt_count( $ip, 60 );
+
+        if ( $failed_count >= $max_attempts ) {
+            // Calculate lockout duration with increment
+            if ( ! empty( $this->options['lockout_increment'] ) ) {
+                $previous_lockouts = $this->get_previous_lockout_count( $ip );
+                $lockout_duration = min(
+                    $lockout_duration * pow( 2, $previous_lockouts ),
+                    absint( $this->options['max_lockout_duration'] ?? 86400 )
+                );
+            }
+
+            // Set lockout
+            $this->database->set_lockout( $ip, $lockout_duration );
+
+            // Log the lockout
+            if ( $this->activity_log ) {
+                $this->activity_log->log(
+                    'login',
+                    'lockout',
+                    sprintf(
+                        /* translators: 1: IP address, 2: Duration in minutes */
+                        __( 'IP %1$s locked out for %2$d minutes', 'vigilante' ),
+                        $ip,
+                        ceil( $lockout_duration / 60 )
+                    ),
+                    array(
+                        'ip'         => $ip,
+                        'username'   => $username,
+                        'attempts'   => $failed_count,
+                        'duration'   => $lockout_duration,
+                    ),
+                    'critical'
+                );
+            }
+
+            // Send notification if enabled
+            if ( ! empty( $this->options['notify_on_lockout'] ) ) {
+                $this->send_lockout_notification( $ip, $username, $failed_count, $lockout_duration );
+            }
+        }
+    }
+
+    /**
+     * Record a failed login attempt (public wrapper)
+     *
+     * Use this method from external modules (like 2FA) to integrate with the lockout system.
+     *
+     * @param string $username Username or identifier.
+     * @param string $context  Context for logging (e.g., 'password', '2fa').
+     */
+    public function record_failed_attempt( $username, $context = 'password' ) {
+        $ip = $this->database->get_client_ip();
+
+        // Skip whitelisted IPs
+        if ( $this->is_ip_whitelisted( $ip ) ) {
+            return;
+        }
+
+        // Record the attempt
+        $this->database->record_login_attempt( $ip, $username, 'failed' );
+
+        // Log the attempt
+        if ( $this->activity_log ) {
+            $this->activity_log->log(
+                'login',
+                'failed',
+                sprintf(
+                    /* translators: 1: Username, 2: Context (password/2fa) */
+                    __( 'Failed login attempt for %1$s (%2$s verification)', 'vigilante' ),
+                    $username,
+                    $context
+                ),
+                array(
+                    'ip'       => $ip,
+                    'username' => $username,
+                    'context'  => $context,
+                ),
+                'warning'
+            );
+        }
+
+        // Check if should be locked out
+        $this->maybe_lockout( $ip, $username );
+    }
+
+    /**
+     * Get remaining attempts before lockout
+     *
+     * @return int Remaining attempts, or -1 if whitelisted
+     */
+    public function get_remaining_attempts() {
+        $ip = $this->database->get_client_ip();
+
+        if ( $this->is_ip_whitelisted( $ip ) ) {
+            return -1;
+        }
+
+        $max_attempts = absint( $this->options['max_attempts'] ?? 5 );
+        $failed_count = $this->database->get_failed_attempt_count( $ip, 60 );
+
+        return max( 0, $max_attempts - $failed_count );
+    }
+
+    /**
+     * Get count of previous lockouts for an IP
+     *
+     * @param string $ip IP address.
+     * @return int
+     */
+    private function get_previous_lockout_count( $ip ) {
+        $transient_key = 'vigilante_lockout_count_' . md5( $ip );
+        $count = get_transient( $transient_key );
+
+        if ( false === $count ) {
+            $count = 0;
+        }
+
+        // Increment and store
+        set_transient( $transient_key, $count + 1, DAY_IN_SECONDS );
+
+        return $count;
+    }
+
+    /**
+     * Handle successful login
+     *
+     * @param string  $user_login Username.
+     * @param WP_User $user       User object.
+     */
+    public function handle_successful_login( $user_login, $user ) {
+        $ip = $this->database->get_client_ip();
+
+        // Clear any failed attempts for this IP
+        $this->database->reset_login_attempts( $ip );
+
+        // Log the successful login
+        if ( $this->activity_log ) {
+            $this->activity_log->log(
+                'login',
+                'success',
+                sprintf(
+                    /* translators: %s: Username */
+                    __( 'Successful login: %s', 'vigilante' ),
+                    $user_login
+                ),
+                array(
+                    'ip'      => $ip,
+                    'user_id' => $user->ID,
+                    'role'    => implode( ', ', $user->roles ),
+                ),
+                'info'
+            );
+        }
+    }
+
+    /**
+     * Hide login error messages
+     *
+     * @param string $error Error message.
+     * @return string
+     */
+    public function hide_login_errors( $error ) {
+        // Allow Vigilante-specific error messages to show
+        // These provide important user feedback that doesn't reveal user existence
+        $allowed_patterns = array(
+            'vigilante_lockout',      // User is locked out
+            'Account pending',        // Registration approval pending
+            'pending_approval',       // Registration approval code
+            'email_not_verified',     // Email verification required
+            'verify your email',      // Email verification message
+            'session_limit',          // Session limit exceeded
+            'too many active',        // Session limit message
+        );
+
+        foreach ( $allowed_patterns as $pattern ) {
+            if ( stripos( $error, $pattern ) !== false ) {
+                return $error;
+            }
+        }
+
+        return __( '<strong>Error</strong>: Invalid username or password.', 'vigilante' );
+    }
+
+    /**
+     * Remove shake animation error codes
+     *
+     * Keeps Vigilante-specific error codes to show the shake animation
+     *
+     * @param array $codes Error codes.
+     * @return array
+     */
+    public function remove_shake_errors( $codes ) {
+        // Keep shake for Vigilante-specific errors
+        return array( 
+            'vigilante_lockout',
+            'pending_approval',
+            'email_not_verified',
+            'session_limit_exceeded',
+        );
+    }
+
+    /**
+     * Disable XML-RPC server
+     *
+     * @param string $class Server class.
+     * @return string
+     */
+    public function disable_xmlrpc_server( $class ) {
+        return 'Vigilante_Disabled_XMLRPC_Server';
+    }
+
+    /**
+     * Disable XML-RPC pingback method
+     *
+     * @param array $methods XML-RPC methods.
+     * @return array
+     */
+    public function disable_xmlrpc_pingback( $methods ) {
+        unset( $methods['pingback.ping'] );
+        unset( $methods['pingback.extensions.getPingbacks'] );
+        return $methods;
+    }
+
+    /**
+     * Notify admin of admin login
+     *
+     * @param string  $user_login Username.
+     * @param WP_User $user       User object.
+     */
+    public function notify_admin_login( $user_login, $user ) {
+        // Only notify for admin users
+        if ( ! user_can( $user, 'administrator' ) ) {
+            return;
+        }
+
+        $ip = $this->database->get_client_ip();
+        $to = $this->get_notification_email();
+        
+        // Don't notify if logging in as the email recipient
+        if ( $to === $user->user_email ) {
+            return;
+        }
+
+        $site_name = get_bloginfo( 'name' );
+        $subject = sprintf(
+            /* translators: 1: Site name, 2: Username */
+            __( '[%1$s] Administrator login: %2$s', 'vigilante' ),
+            $site_name,
+            $user_login
+        );
+
+        /* translators: 1: Username, 2: Site name, 3: IP address, 4: Date/time */
+        $message_template = esc_html__( 'Administrator login detected:
+
+User: %1$s
+Site: %2$s
+IP Address: %3$s
+Date/Time: %4$s
+
+If this was not you, please check your site security immediately.', 'vigilante' );
+
+        $message = sprintf(
+            $message_template,
+            $user_login,
+            $site_name,
+            $ip,
+            wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) )
+        );
+
+        wp_mail( $to, $subject, $message );
+    }
+
+    /**
+     * Send lockout notification email
+     *
+     * @param string $ip       IP address.
+     * @param string $username Username.
+     * @param int    $attempts Number of attempts.
+     * @param int    $duration Lockout duration in seconds.
+     */
+    private function send_lockout_notification( $ip, $username, $attempts, $duration ) {
+        $to = $this->get_notification_email();
+        $site_name = get_bloginfo( 'name' );
+
+        $subject = sprintf(
+            /* translators: %s: Site name */
+            __( '[%s] Login lockout triggered', 'vigilante' ),
+            $site_name
+        );
+
+        /* translators: 1: Site name, 2: IP address, 3: Username, 4: Attempts count, 5: Duration in minutes, 6: Date/time */
+        $message_template = esc_html__( 'A login lockout has been triggered on your site.
+
+Site: %1$s
+IP Address: %2$s
+Username attempted: %3$s
+Failed attempts: %4$d
+Lockout duration: %5$d minutes
+Date/Time: %6$s
+
+The IP address has been temporarily blocked from logging in.', 'vigilante' );
+
+        $message = sprintf(
+            $message_template,
+            $site_name,
+            $ip,
+            $username,
+            $attempts,
+            ceil( $duration / 60 ),
+            wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) )
+        );
+
+        wp_mail( $to, $subject, $message );
+    }
+
+    /**
+     * Show remaining attempts on login form
+     */
+    public function show_remaining_attempts() {
+        $ip = $this->database->get_client_ip();
+
+        if ( $this->is_ip_whitelisted( $ip ) ) {
+            return;
+        }
+
+        $max_attempts = absint( $this->options['max_attempts'] ?? 5 );
+        $failed_count = $this->database->get_failed_attempt_count( $ip, 60 );
+
+        if ( $failed_count > 0 && $failed_count < $max_attempts ) {
+            $remaining = $max_attempts - $failed_count;
+            ?>
+            <p class="vigilante-login-warning" style="background: #fff3cd; border-left: 4px solid #ffc107; padding: 10px; margin-bottom: 15px;">
+                <?php
+                printf(
+                    /* translators: %d: Number of remaining attempts */
+                    esc_html( _n(
+                        'Warning: %d login attempt remaining before lockout.',
+                        'Warning: %d login attempts remaining before lockout.',
+                        $remaining,
+                        'vigilante'
+                    ) ),
+                    absint( $remaining )
+                );
+                ?>
+            </p>
+            <?php
+        }
+    }
+
+    /**
+     * Check if IP is whitelisted
+     *
+     * @param string $ip IP address.
+     * @return bool
+     */
+    private function is_ip_whitelisted( $ip ) {
+        $whitelist = $this->options['ip_whitelist'] ?? array();
+
+        if ( empty( $whitelist ) ) {
+            return false;
+        }
+
+        foreach ( $whitelist as $allowed ) {
+            if ( $this->ip_matches( $ip, trim( $allowed ) ) ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Check if an IP matches a pattern
+     *
+     * @param string $ip      IP address.
+     * @param string $pattern Pattern (IP or CIDR).
+     * @return bool
+     */
+    private function ip_matches( $ip, $pattern ) {
+        if ( $ip === $pattern ) {
+            return true;
+        }
+
+        // CIDR notation
+        if ( strpos( $pattern, '/' ) !== false ) {
+            list( $subnet, $bits ) = explode( '/', $pattern );
+            $ip_long = ip2long( $ip );
+            $subnet_long = ip2long( $subnet );
+            $mask = -1 << ( 32 - (int) $bits );
+            $subnet_long &= $mask;
+            return ( $ip_long & $mask ) === $subnet_long;
+        }
+
+        return false;
+    }
+
+    /**
+     * Get notification email
+     *
+     * @return string
+     */
+    private function get_notification_email() {
+        $email = $this->options['notify_email'] ?? '';
+        return ! empty( $email ) ? $email : get_option( 'admin_email' );
+    }
+
+    /**
+     * Manually clear lockout for an IP
+     *
+     * @param string $ip IP address.
+     * @return bool
+     */
+    public function clear_lockout( $ip ) {
+        return $this->database->clear_lockout( $ip );
+    }
+
+    /**
+     * Get currently locked out IPs
+     *
+     * @return array
+     */
+    public function get_locked_out_ips() {
+        return $this->database->get_locked_out_ips();
+    }
+
+    /**
+     * Get login statistics
+     *
+     * @param int $days Days to look back.
+     * @return array
+     */
+    public function get_statistics( $days = 7 ) {
+        global $wpdb;
+
+        $table = esc_sql( $this->database->get_login_attempts_table() );
+        $since = gmdate( 'Y-m-d H:i:s', strtotime( "-{$days} days" ) );
+
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        $stats = $wpdb->get_row(
+            $wpdb->prepare(
+                "SELECT 
+                    COUNT(CASE WHEN status = 'failed' THEN 1 END) as failed_attempts,
+                    COUNT(CASE WHEN status = 'lockout' THEN 1 END) as lockouts,
+                    COUNT(DISTINCT ip_address) as unique_ips,
+                    COUNT(DISTINCT username) as unique_usernames
+                FROM `{$table}`
+                WHERE last_attempt >= %s",
+                $since
+            ),
+            ARRAY_A
+        );
+        // phpcs:enable
+
+        return $stats ? $stats : array(
+            'failed_attempts'  => 0,
+            'lockouts'         => 0,
+            'unique_ips'       => 0,
+            'unique_usernames' => 0,
+        );
+    }
+}
+
+/**
+ * Disabled XML-RPC Server class
+ */
+class Vigilante_Disabled_XMLRPC_Server {
+    /**
+     * Constructor - return error for any request
+     */
+    public function __construct() {
+        // Return error for any XML-RPC request
+        header( 'HTTP/1.1 403 Forbidden' );
+        header( 'Content-Type: text/plain' );
+        die( 'XML-RPC is disabled' );
+    }
+}

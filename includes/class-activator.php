@@ -1,0 +1,357 @@
+<?php
+/**
+ * Activator Class
+ *
+ * Handles plugin activation tasks
+ *
+ * @package Vigilante
+ */
+
+// Prevent direct access
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
+
+/**
+ * Class Vigilante_Activator
+ *
+ * Fired during plugin activation
+ */
+class Vigilante_Activator {
+
+    /**
+     * Run activation tasks
+     */
+    public static function activate() {
+        // Start output buffering to prevent any accidental output
+        ob_start();
+
+        // Check requirements first
+        if ( ! self::check_requirements() ) {
+            ob_end_clean();
+            return;
+        }
+
+        // Create database tables
+        $database = new Vigilante_Database();
+        $database->create_tables();
+
+        // Initialize default settings
+        $settings = new Vigilante_Settings();
+        $current_options = get_option( Vigilante_Settings::OPTION_NAME );
+        
+        if ( false === $current_options ) {
+            // First installation - set defaults
+            update_option( Vigilante_Settings::OPTION_NAME, $settings->get_default_options() );
+            // Refresh settings instance to get new values
+            $settings->clear_cache();
+            $settings = new Vigilante_Settings();
+        }
+
+        // Create backup of current files FIRST (before any modifications)
+        self::create_activation_backup( $settings );
+
+        // Apply htaccess protection (part of firewall module)
+        if ( $settings->is_module_enabled( 'firewall' ) ) {
+            self::apply_htaccess_protection( $settings );
+        }
+
+        // Apply security headers to htaccess
+        if ( $settings->is_module_enabled( 'security_headers' ) ) {
+            self::apply_security_headers( $settings );
+        }
+
+        // Apply wp-config security (part of wp_hardening module)
+        if ( $settings->is_module_enabled( 'wp_hardening' ) ) {
+            self::apply_wpconfig_security( $settings );
+        }
+
+        // Update WordPress options for HTTPS (part of security_headers module)
+        if ( $settings->is_module_enabled( 'security_headers' ) ) {
+            self::enforce_https( $settings );
+        }
+
+        // Apply comment security settings (part of wp_hardening module)
+        if ( $settings->is_module_enabled( 'wp_hardening' ) ) {
+            self::apply_comment_security( $settings );
+        }
+
+        // Remove sensitive files
+        self::remove_sensitive_files( $settings );
+
+        // Schedule cron events
+        self::schedule_events();
+
+        // Set activation transient for admin notice
+        set_transient( 'vigilante_activated', true, 30 );
+
+        // Store activation time
+        update_option( 'vigilante_activated_time', time() );
+
+        // Send activation email if enabled
+        self::send_activation_email( $settings );
+
+        // Flush rewrite rules
+        flush_rewrite_rules();
+
+        // Clean any output that may have been generated
+        ob_end_clean();
+    }
+
+    /**
+     * Check minimum requirements
+     *
+     * @return bool
+     */
+    private static function check_requirements() {
+        // PHP version check
+        if ( version_compare( PHP_VERSION, '7.4', '<' ) ) {
+            add_action( 'admin_notices', function() {
+                printf(
+                    '<div class="notice notice-error"><p>%s</p></div>',
+                    esc_html__( 'Vigilante requires PHP 7.4 or higher.', 'vigilante' )
+                );
+            });
+            return false;
+        }
+
+        // WordPress version check
+        global $wp_version;
+        if ( version_compare( $wp_version, '5.0', '<' ) ) {
+            add_action( 'admin_notices', function() {
+                printf(
+                    '<div class="notice notice-error"><p>%s</p></div>',
+                    esc_html__( 'Vigilante requires WordPress 5.0 or higher.', 'vigilante' )
+                );
+            });
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Create backup of important files
+     *
+     * @param Vigilante_Settings $settings Settings instance.
+     */
+    private static function create_activation_backup( $settings ) {
+        require_once VIGILANTE_INCLUDES_DIR . 'class-backup-manager.php';
+        
+        $backup_manager = new Vigilante_Backup_Manager();
+        $result = $backup_manager->create_backups();
+
+        if ( is_wp_error( $result ) ) {
+            // Store error for admin notice
+            set_transient( 'vigilante_backup_error', $result->get_error_message(), 60 );
+        }
+    }
+
+    /**
+     * Apply htaccess protection
+     *
+     * @param Vigilante_Settings $settings Settings instance.
+     */
+    private static function apply_htaccess_protection( $settings ) {
+        // Only apply if Apache server
+        if ( ! self::is_apache() ) {
+            return;
+        }
+
+        require_once VIGILANTE_INCLUDES_DIR . 'class-htaccess-protection.php';
+        
+        $htaccess = new Vigilante_Htaccess_Protection( $settings );
+        $htaccess->apply_rules();
+    }
+
+    /**
+     * Apply security headers to htaccess
+     *
+     * @param Vigilante_Settings $settings Settings instance.
+     */
+    private static function apply_security_headers( $settings ) {
+        // Only apply if Apache server
+        if ( ! self::is_apache() ) {
+            return;
+        }
+
+        require_once VIGILANTE_INCLUDES_DIR . 'class-security-headers.php';
+        
+        $security_headers = new Vigilante_Security_Headers( $settings );
+        $security_headers->apply_rules();
+    }
+
+    /**
+     * Apply wp-config security
+     *
+     * @param Vigilante_Settings $settings Settings instance.
+     */
+    private static function apply_wpconfig_security( $settings ) {
+        require_once VIGILANTE_INCLUDES_DIR . 'class-wpconfig-security.php';
+        
+        $wpconfig = new Vigilante_Wpconfig_Security( $settings );
+        $wpconfig->apply_security_constants();
+    }
+
+    /**
+     * Enforce HTTPS in WordPress settings
+     *
+     * @param Vigilante_Settings $settings Settings instance.
+     */
+    private static function enforce_https( $settings ) {
+        $options = $settings->get_section( 'security_headers' );
+
+        if ( empty( $options['force_https'] ) ) {
+            return;
+        }
+
+        // Check if already HTTPS
+        $site_url = get_option( 'siteurl' );
+        $home_url = get_option( 'home' );
+
+        // Update to HTTPS if not already
+        if ( strpos( $site_url, 'https://' ) === false ) {
+            update_option( 'siteurl', str_replace( 'http://', 'https://', $site_url ) );
+        }
+
+        if ( strpos( $home_url, 'https://' ) === false ) {
+            update_option( 'home', str_replace( 'http://', 'https://', $home_url ) );
+        }
+    }
+
+    /**
+     * Remove sensitive files from WordPress root
+     *
+     * @param Vigilante_Settings $settings Settings instance.
+     */
+    private static function remove_sensitive_files( $settings ) {
+        $advanced = $settings->get_section( 'advanced' );
+
+        // Remove readme.html
+        if ( ! empty( $advanced['remove_readme_html'] ) ) {
+            $readme_path = ABSPATH . 'readme.html';
+            if ( file_exists( $readme_path ) ) {
+                wp_delete_file( $readme_path );
+            }
+        }
+
+        // Remove license.txt
+        if ( ! empty( $advanced['remove_license_txt'] ) ) {
+            $license_path = ABSPATH . 'license.txt';
+            if ( file_exists( $license_path ) ) {
+                wp_delete_file( $license_path );
+            }
+        }
+    }
+
+    /**
+     * Schedule cron events
+     */
+    private static function schedule_events() {
+        // Daily maintenance
+        if ( ! wp_next_scheduled( 'vigilante_daily_maintenance' ) ) {
+            wp_schedule_event( time(), 'daily', 'vigilante_daily_maintenance' );
+        }
+
+        // Hourly checks
+        if ( ! wp_next_scheduled( 'vigilante_hourly_checks' ) ) {
+            wp_schedule_event( time(), 'hourly', 'vigilante_hourly_checks' );
+        }
+    }
+
+    /**
+     * Send activation notification email
+     *
+     * @param Vigilante_Settings $settings Settings instance.
+     */
+    private static function send_activation_email( $settings ) {
+        $email_settings = $settings->get_section( 'email' );
+
+        if ( empty( $email_settings['send_activation_email'] ) ) {
+            return;
+        }
+
+        $to = ! empty( $email_settings['custom_email'] ) 
+            ? $email_settings['custom_email'] 
+            : get_option( 'admin_email' );
+
+        $site_name = get_bloginfo( 'name' );
+        $site_url = get_site_url();
+
+        $subject = sprintf(
+            /* translators: %s: Site name */
+            __( '[%s] Vigilante Activated', 'vigilante' ),
+            $site_name
+        );
+
+        /* translators: 1: Site name, 2: Site URL, 3: Date/time */
+        $message_template = esc_html__( 'Vigilante has been activated on your website.
+
+Site: %1$s
+URL: %2$s
+Date: %3$s
+
+All security modules have been enabled with default settings.
+Please review the settings in your WordPress admin panel.
+
+---
+This email was sent by Vigilante for WordPress.', 'vigilante' );
+
+        $message = sprintf(
+            $message_template,
+            $site_name,
+            $site_url,
+            wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) )
+        );
+
+        wp_mail( $to, $subject, $message );
+    }
+
+    /**
+     * Apply comment security settings to WordPress options
+     *
+     * @param Vigilante_Settings $settings Settings instance.
+     */
+    private static function apply_comment_security( $settings ) {
+        $options = $settings->get_section( 'wp_hardening' );
+
+        // Disable pingbacks
+        if ( ! empty( $options['disable_pingbacks'] ) ) {
+            update_option( 'default_pingback_flag', 0 );
+            update_option( 'default_ping_status', 'closed' );
+        }
+
+        // Disable trackbacks
+        if ( ! empty( $options['disable_trackbacks'] ) ) {
+            update_option( 'default_ping_status', 'closed' );
+        }
+
+        // Require comment moderation
+        if ( ! empty( $options['require_comment_moderation'] ) ) {
+            update_option( 'comment_moderation', 1 );
+        }
+
+        // Close comments on old posts
+        if ( ! empty( $options['close_old_comments'] ) ) {
+            update_option( 'close_comments_for_old_posts', 1 );
+            $close_days = ! empty( $options['close_comments_after_days'] ) 
+                ? intval( $options['close_comments_after_days'] ) 
+                : 30;
+            update_option( 'close_comments_days_old', $close_days );
+        }
+    }
+
+    /**
+     * Check if server is Apache
+     *
+     * @return bool
+     */
+    private static function is_apache() {
+        if ( ! function_exists( 'apache_get_modules' ) ) {
+            // Check server software
+            $server = isset( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '';
+            return stripos( $server, 'apache' ) !== false || stripos( $server, 'litespeed' ) !== false;
+        }
+        return true;
+    }
+}

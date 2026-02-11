@@ -1,0 +1,935 @@
+<?php
+/**
+ * Firewall Class
+ *
+ * WordPress-optimized firewall protection
+ *
+ * @package Vigilante
+ */
+
+// Prevent direct access
+if ( ! defined( 'ABSPATH' ) ) {
+    exit;
+}
+
+/**
+ * Class Vigilante_Firewall
+ *
+ * Provides firewall protection against common attacks
+ */
+class Vigilante_Firewall {
+
+    /**
+     * Settings instance
+     *
+     * @var Vigilante_Settings
+     */
+    private $settings;
+
+    /**
+     * Activity log instance
+     *
+     * @var Vigilante_Activity_Log
+     */
+    private $activity_log;
+
+    /**
+     * Firewall options
+     *
+     * @var array
+     */
+    private $options;
+
+    /**
+     * Current request data
+     *
+     * @var array
+     */
+    private $request_data = array();
+
+    /**
+     * Constructor
+     *
+     * @param Vigilante_Settings    $settings     Settings instance.
+     * @param Vigilante_Activity_Log $activity_log Activity log instance.
+     */
+    public function __construct( $settings, $activity_log ) {
+        $this->settings     = $settings;
+        $this->activity_log = $activity_log;
+        $this->options      = $settings->get_section( 'firewall' );
+
+        // Run firewall checks - must be after plugin init (priority 1)
+        add_action( 'init', array( $this, 'run_firewall' ), 2 );
+
+        // Rate limiting
+        if ( ! empty( $this->options['rate_limiting']['enabled'] ) ) {
+            add_action( 'init', array( $this, 'check_rate_limit' ), 2 );
+        }
+    }
+
+    /**
+     * Run all firewall checks
+     */
+    public function run_firewall() {
+        // Skip for whitelisted IPs
+        if ( $this->is_ip_whitelisted() ) {
+            return;
+        }
+
+        // Check if IP is blacklisted
+        if ( $this->is_ip_blacklisted() ) {
+            $this->block_request( 'ip_blacklisted', 'IP address is blacklisted' );
+        }
+
+        // Gather request data
+        $this->gather_request_data();
+
+        // Run security checks
+        // NOTE: These are PHP-based checks that complement htaccess rules
+        // Some protections exist in both layers for defense in depth
+        $checks = array(
+            // PHP request filtering (complements htaccess block_bad_query_strings)
+            'block_bad_query_strings'   => 'check_query_strings',
+            'block_sql_injection'       => 'check_sql_injection',
+            'block_xss_attacks'         => 'check_xss_attacks',
+            'block_file_inclusion'      => 'check_file_inclusion',
+            'block_directory_traversal' => 'check_directory_traversal',
+            // Bot protection (complements htaccess block_bad_bots)
+            'block_bad_bots'            => 'check_bad_bots',
+            'block_empty_user_agent'    => 'check_empty_user_agent',
+        );
+
+        foreach ( $checks as $option => $method ) {
+            if ( ! empty( $this->options[ $option ] ) && method_exists( $this, $method ) ) {
+                $result = $this->$method();
+                if ( is_string( $result ) ) {
+                    $this->block_request( $option, $result );
+                }
+            }
+        }
+
+        // Check HTTP method if limit_http_methods is enabled
+        if ( ! empty( $this->options['limit_http_methods'] ) ) {
+            $this->check_http_method();
+        }
+    }
+
+    /**
+     * Gather current request data
+     */
+    private function gather_request_data() {
+        $this->request_data = array(
+            'uri'         => isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '',
+            'query_string'=> isset( $_SERVER['QUERY_STRING'] ) ? sanitize_text_field( wp_unslash( $_SERVER['QUERY_STRING'] ) ) : '',
+            'user_agent'  => isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '',
+            'referer'     => isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '',
+            'method'      => isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : 'GET',
+            'ip'          => $this->get_client_ip(),
+        );
+    }
+
+    /**
+     * Check for malicious query strings
+     *
+     * @return string|false Error message or false if safe.
+     */
+    private function check_query_strings() {
+        $query = $this->request_data['query_string'];
+
+        if ( empty( $query ) ) {
+            return false;
+        }
+
+        // Dangerous patterns
+        $patterns = array(
+            // Too long query strings
+            '/^.{4000,}$/s' => 'Query string too long',
+            
+            // Null bytes
+            '/(\x00|%00)/i' => 'Null byte detected',
+            
+            // PHP wrappers
+            '/php:\/\//i' => 'PHP wrapper detected',
+            '/data:\/\//i' => 'Data wrapper detected',
+            
+            // Globals/Request manipulation
+            '/(globals|mosconfig)(\[|\%5b)/i' => 'Global manipulation attempt',
+            '/_request(\[|\%5b)/i' => 'Request manipulation attempt',
+            
+            // Config file access
+            '/wp-config\.php/i' => 'Config file access attempt',
+            
+            // Common attack patterns
+            '/(\<|%3c).*script.*(\>|%3e)/i' => 'Script tag detected',
+            '/document\.(cookie|location|write)/i' => 'DOM manipulation attempt',
+        );
+
+        foreach ( $patterns as $pattern => $message ) {
+            if ( preg_match( $pattern, $query ) ) {
+                return $message;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Check for SQL injection attempts
+     *
+     * @return string|false Error message or false if safe.
+     */
+    private function check_sql_injection() {
+        // Skip SQL injection checks for authenticated admin users on admin pages
+        // WordPress handles sanitization for these requests
+        if ( is_admin() && is_user_logged_in() && current_user_can( 'edit_posts' ) ) {
+            return false;
+        }
+
+        $to_check = array(
+            $this->request_data['query_string'],
+            $this->request_data['uri'],
+        );
+
+        // Check POST data, but exclude content fields that may contain legitimate code/text
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing
+        if ( ! empty( $_POST ) ) {
+            // phpcs:ignore WordPress.Security.NonceVerification.Missing
+            $post_data = $_POST;
+            
+            // Remove fields that commonly contain user content (posts, comments, etc.)
+            // These are sanitized by WordPress core
+            $excluded_fields = array(
+                'content',
+                'post_content',
+                'comment',
+                'description',
+                'excerpt',
+                'post_excerpt',
+                'message',
+                'bio',
+                'acf',           // Advanced Custom Fields
+                'meta',          // Post meta
+                'tax_input',     // Taxonomy input
+                '_content',      // Various content fields
+            );
+
+            foreach ( $excluded_fields as $field ) {
+                unset( $post_data[ $field ] );
+            }
+
+            // Only check remaining POST data if not empty
+            if ( ! empty( $post_data ) ) {
+                $to_check[] = wp_json_encode( $post_data );
+            }
+        }
+
+        $combined = implode( ' ', array_filter( $to_check ) );
+
+        if ( empty( $combined ) ) {
+            return false;
+        }
+
+        // SQL injection patterns - focused on actual attack vectors
+        $patterns = array(
+            // Union based injection - high confidence attack pattern
+            '/union\s+(all\s+)?select/i' => 'UNION SELECT detected',
+            
+            // SQL commands in URL/query string context (not in POST body)
+            // More specific pattern to reduce false positives
+            '/[\'\"]\s*(;|--|#)\s*(select|insert|update|delete|drop|truncate|alter|create)/i' => 'SQL command injection attempt',
+            
+            // Hex encoding of SQL - typically used in attacks
+            '/0x[0-9a-f]{16,}/i' => 'Hex encoding detected',
+            
+            // Benchmark/sleep attacks - time-based SQL injection
+            '/(benchmark|sleep)\s*\(\s*\d/i' => 'Time-based injection attempt',
+            
+            // Information schema access
+            '/information_schema\.(tables|columns|schemata)/i' => 'Schema access attempt',
+            
+            // Load file - file read attempt
+            '/load_file\s*\(/i' => 'Load file attempt',
+            
+            // Into outfile - file write attempt
+            '/into\s+(out|dump)file/i' => 'File write attempt',
+            
+            // Stacked queries with dangerous commands
+            '/;\s*(drop|truncate|delete\s+from|update\s+\w+\s+set)/i' => 'Stacked query injection',
+        );
+
+        foreach ( $patterns as $pattern => $message ) {
+            if ( preg_match( $pattern, $combined ) ) {
+                return $message;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Check for XSS attacks
+     *
+     * @return string|false Error message or false if safe.
+     */
+    private function check_xss_attacks() {
+        $to_check = array(
+            $this->request_data['query_string'],
+            $this->request_data['uri'],
+        );
+
+        $combined = implode( ' ', array_filter( $to_check ) );
+
+        if ( empty( $combined ) ) {
+            return false;
+        }
+
+        // URL decode for checking
+        $decoded = urldecode( $combined );
+
+        // XSS patterns
+        $patterns = array(
+            // Script tags
+            '/<script[^>]*>/i' => 'Script tag detected',
+            
+            // Event handlers
+            '/\bon\w+\s*=/i' => 'Event handler detected',
+            
+            // JavaScript protocol
+            '/javascript\s*:/i' => 'JavaScript protocol detected',
+            
+            // VBScript
+            '/vbscript\s*:/i' => 'VBScript detected',
+            
+            // Data URL
+            '/data\s*:[^,]*base64/i' => 'Base64 data URL detected',
+            
+            // Expression (IE)
+            '/expression\s*\(/i' => 'CSS expression detected',
+            
+            // Iframe injection
+            '/<iframe[^>]*>/i' => 'Iframe injection detected',
+            
+            // Object/embed
+            '/<(object|embed|applet)[^>]*>/i' => 'Object tag detected',
+        );
+
+        foreach ( $patterns as $pattern => $message ) {
+            if ( preg_match( $pattern, $decoded ) ) {
+                return $message;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Check for file inclusion attacks
+     *
+     * @return string|false Error message or false if safe.
+     */
+    private function check_file_inclusion() {
+        $uri = $this->request_data['uri'];
+        $query = $this->request_data['query_string'];
+        $combined = $uri . ' ' . $query;
+
+        if ( empty( $combined ) ) {
+            return false;
+        }
+
+        // File inclusion patterns
+        $patterns = array(
+            // Remote file inclusion
+            '/=\s*(https?|ftp):\/\//i' => 'Remote file inclusion attempt',
+            
+            // PHP wrappers
+            '/(php|zip|glob|phar|ssh2|rar|ogg|expect):\/\//i' => 'PHP wrapper detected',
+            
+            // System files
+            '/\/etc\/(passwd|shadow|hosts)/i' => 'System file access attempt',
+            '/\/proc\/self/i' => 'Proc access attempt',
+            
+            // Windows paths
+            '/[a-z]:\\\\(windows|winnt)/i' => 'Windows path detected',
+        );
+
+        foreach ( $patterns as $pattern => $message ) {
+            if ( preg_match( $pattern, $combined ) ) {
+                return $message;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Check for directory traversal attacks
+     *
+     * @return string|false Error message or false if safe.
+     */
+    private function check_directory_traversal() {
+        $uri = $this->request_data['uri'];
+        $query = $this->request_data['query_string'];
+        $combined = urldecode( $uri . ' ' . $query );
+
+        if ( empty( $combined ) ) {
+            return false;
+        }
+
+        // Directory traversal patterns
+        $patterns = array(
+            '/\.\.\//i' => 'Directory traversal detected',
+            '/\.\.%2f/i' => 'Encoded traversal detected',
+            '/%2e%2e\//i' => 'Double encoded traversal',
+            '/\.\.%5c/i' => 'Backslash traversal detected',
+        );
+
+        foreach ( $patterns as $pattern => $message ) {
+            if ( preg_match( $pattern, $combined ) ) {
+                return $message;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Check for PHP execution in uploads
+     *
+     * @return string|false Error message or false if safe.
+     */
+    private function check_php_in_uploads() {
+        $uri = $this->request_data['uri'];
+
+        // Check if accessing PHP in uploads directory
+        if ( preg_match( '/\/wp-content\/uploads\/.*\.ph(p[345s]?|tml)/i', $uri ) ) {
+            return 'PHP execution in uploads blocked';
+        }
+
+        return false;
+    }
+
+    /**
+     * Check for access to sensitive files
+     *
+     * @return string|false Error message or false if safe.
+     */
+    private function check_sensitive_files() {
+        $uri = strtolower( $this->request_data['uri'] );
+
+        // Sensitive file patterns
+        $sensitive_patterns = array(
+            '/\.htaccess$/i',
+            '/\.htpasswd$/i',
+            '/wp-config\.php$/i',
+            '/wp-config-sample\.php$/i',
+            '/readme\.html$/i',
+            '/license\.txt$/i',
+            '/xmlrpc\.php$/i', // If XML-RPC is disabled
+            '/\.git/i',
+            '/\.svn/i',
+            '/\.env$/i',
+            '/composer\.(json|lock)$/i',
+            '/package(-lock)?\.json$/i',
+            '/\.sql$/i',
+            '/\.bak$/i',
+            '/\.old$/i',
+            '/\.log$/i',
+            '/\.ini$/i',
+            '/debug\.log$/i',
+            '/error_log$/i',
+        );
+
+        foreach ( $sensitive_patterns as $pattern ) {
+            if ( preg_match( $pattern, $uri ) ) {
+                return 'Access to sensitive file blocked';
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Check for bad bots
+     *
+     * @return string|false Error message or false if safe.
+     */
+    private function check_bad_bots() {
+        $user_agent = strtolower( $this->request_data['user_agent'] );
+
+        if ( empty( $user_agent ) ) {
+            return false;
+        }
+
+        // Known malicious bots and scanners
+        $bad_bots = array(
+            'ahrefsbot',
+            'semrushbot',
+            'dotbot',
+            'mj12bot',
+            'blexbot',
+            'linkdexbot',
+            'aspiegelbot',
+            'alexibot',
+            'backlink',
+            'bandit',
+            'batchftp',
+            'bigfoot',
+            'blackwidow',
+            'blowfish',
+            'botalot',
+            'buddy',
+            'builtbottough',
+            'bullseye',
+            'cheesebot',
+            'cherrypicker',
+            'chinaclaw',
+            'collector',
+            'copier',
+            'copyrightcheck',
+            'cosmos',
+            'crescent',
+            'curl',
+            'custo',
+            'demon',
+            'disco',
+            'dittospyder',
+            'dragonfly',
+            'drip',
+            'easydl',
+            'ebingbong',
+            'ecatch',
+            'eirgrabber',
+            'emailcollector',
+            'emailsiphon',
+            'emailwolf',
+            'erocrawler',
+            'exabot',
+            'expressweb',
+            'extractor',
+            'eyenetie',
+            'flashget',
+            'flunky',
+            'frontpage',
+            'getright',
+            'getweb',
+            'go-ahead-got-it',
+            'gotit',
+            'grabnet',
+            'grafula',
+            'harvest',
+            'hloader',
+            'hmview',
+            'httplib',
+            'httrack',
+            'humanlinks',
+            'ia_archiver',
+            'imagestripper',
+            'imagesucker',
+            'indy',
+            'infonavirobot',
+            'infotekies',
+            'intelliseek',
+            'interget',
+            'intraformant',
+            'jakarta',
+            'jennybot',
+            'jetcar',
+            'joc',
+            'kenjin',
+            'keyword',
+            'larbin',
+            'leechftp',
+            'lexibot',
+            'libweb',
+            'likse',
+            'linkscan',
+            'linkwalker',
+            'lnspiderguy',
+            'lwp',
+            'magnet',
+            'mag-net',
+            'markwatch',
+            'mass',
+            'mata',
+            'memo',
+            'microsoft.url',
+            'midown',
+            'miixpc',
+            'mirror',
+            'missigua',
+            'mister',
+            'moget',
+            'mozilla.*newt',
+            'nameprotect',
+            'navroad',
+            'nearsite',
+            'net vampire',
+            'netants',
+            'netcraft',
+            'netmechanic',
+            'netspider',
+            'nextgensearchbot',
+            'nibbler',
+            'nicerspro',
+            'niki-bot',
+            'ninja',
+            'npbot',
+            'octopus',
+            'offline',
+            'openfind',
+            'outfoxbot',
+            'pagegrabber',
+            'papa',
+            'pavuk',
+            'pcbrowser',
+            'php',
+            'pockey',
+            'prowebwalker',
+            'psycheclone',
+            'pump',
+            'python',
+            'queryn',
+            'reaper',
+            'recorder',
+            'reget',
+            'replacer',
+            'repomonkey',
+            'rma',
+            'scan',
+            'siphon',
+            'siteexplorer',
+            'sitesnagger',
+            'slurp',
+            'smartdownload',
+            'snake',
+            'snapbot',
+            'snoopy',
+            'sogou',
+            'spacebison',
+            'spankbot',
+            'spanner',
+            'sqworm',
+            'stripper',
+            'sucker',
+            'superbot',
+            'superhttp',
+            'surfbot',
+            'suzuran',
+            'szukacz',
+            'takeout',
+            'teleport',
+            'telesoft',
+            'thenomad',
+            'tighttwatbot',
+            'titan',
+            'true_robot',
+            'turingos',
+            'turnitinbot',
+            'urly',
+            'vampire',
+            'vci',
+            'voideye',
+            'webalta',
+            'webbandit',
+            'webcollector',
+            'webcopier',
+            'webdup',
+            'webenhancer',
+            'webfetch',
+            'webgo',
+            'webmasterworldforumbot',
+            'webpictures',
+            'webreaper',
+            'websauger',
+            'webspider',
+            'webstripper',
+            'websucker',
+            'webwhacker',
+            'webzip',
+            'widow',
+            'wisenut',
+            'wwwoffle',
+            'xaldon',
+            'xxxyy',
+            'zeus',
+            'zermelo',
+            'zippy',
+            'zyborg',
+        );
+
+        foreach ( $bad_bots as $bot ) {
+            if ( strpos( $user_agent, $bot ) !== false ) {
+                return sprintf(
+                    /* translators: %s: Bot name */
+                    'Bad bot blocked: %s',
+                    $bot
+                );
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Check for empty user agent
+     *
+     * @return string|false Error message or false if safe.
+     */
+    private function check_empty_user_agent() {
+        if ( empty( $this->request_data['user_agent'] ) ) {
+            return 'Empty user agent blocked';
+        }
+        return false;
+    }
+
+    /**
+     * Check HTTP method
+     * 
+     * Logged-in users with edit capabilities are excluded to ensure
+     * Gutenberg, REST API, and page builders work correctly.
+     */
+    private function check_http_method() {
+        // Skip for authenticated users who can edit content
+        // They need OPTIONS, PUT, PATCH, DELETE for Gutenberg, REST API, and page builders
+        if ( is_user_logged_in() && current_user_can( 'edit_posts' ) ) {
+            return;
+        }
+
+        $method = strtoupper( $this->request_data['method'] );
+        $allowed_methods = isset( $this->options['allowed_http_methods'] ) 
+            ? $this->options['allowed_http_methods'] 
+            : array( 'GET', 'POST', 'HEAD', 'OPTIONS', 'PUT', 'PATCH', 'DELETE' );
+        $allowed = array_map( 'strtoupper', $allowed_methods );
+
+        if ( ! in_array( $method, $allowed, true ) ) {
+            $this->block_request(
+                'http_method',
+                sprintf(
+                    /* translators: %s: HTTP method */
+                    'HTTP method %s not allowed',
+                    $method
+                )
+            );
+        }
+    }
+
+    /**
+     * Check rate limiting
+     */
+    public function check_rate_limit() {
+        // Skip rate limiting for whitelisted IPs
+        if ( $this->is_ip_whitelisted() ) {
+            return;
+        }
+
+        // Skip rate limiting for logged-in administrators
+        if ( is_user_logged_in() && current_user_can( 'manage_options' ) ) {
+            return;
+        }
+
+        $ip = $this->get_client_ip();
+        $rate_limit = $this->options['rate_limiting'];
+        $max_requests = absint( $rate_limit['requests_per_minute'] );
+        $block_duration = absint( $rate_limit['block_duration'] );
+
+        // Use transients for rate limiting
+        $transient_key = 'vigilante_rate_' . md5( $ip );
+        $request_count = get_transient( $transient_key );
+
+        if ( false === $request_count ) {
+            // First request in this window
+            set_transient( $transient_key, 1, 60 ); // 1 minute window
+            return;
+        }
+
+        $request_count = absint( $request_count );
+
+        if ( $request_count >= $max_requests ) {
+            // Check if already blocked
+            $block_key = 'vigilante_rate_block_' . md5( $ip );
+            if ( get_transient( $block_key ) ) {
+                $this->block_request( 'rate_limit', 'Rate limit exceeded. Please try again later.', 429 );
+            }
+
+            // Set block
+            set_transient( $block_key, true, $block_duration );
+            
+            // Log the event
+            if ( $this->activity_log ) {
+                $this->activity_log->log(
+                    'firewall',
+                    'rate_limit',
+                    'Rate limit exceeded',
+                    array(
+                        'ip'       => $ip,
+                        'requests' => $request_count,
+                        'limit'    => $max_requests,
+                    ),
+                    'warning'
+                );
+            }
+
+            $this->block_request( 'rate_limit', 'Rate limit exceeded. Please try again later.', 429 );
+        }
+
+        // Increment counter
+        set_transient( $transient_key, $request_count + 1, 60 );
+    }
+
+    /**
+     * Block a request
+     *
+     * @param string $reason      Reason code for blocking.
+     * @param string $message     Message to log.
+     * @param int    $status_code HTTP status code.
+     */
+    private function block_request( $reason, $message, $status_code = 403 ) {
+        // Log the block
+        if ( $this->activity_log ) {
+            $this->activity_log->log(
+                'firewall',
+                'blocked',
+                $message,
+                array(
+                    'reason'    => $reason,
+                    'uri'       => $this->request_data['uri'] ?? '',
+                    'ip'        => $this->get_client_ip(),
+                    'user_agent'=> $this->request_data['user_agent'] ?? '',
+                ),
+                'warning'
+            );
+        }
+
+        // Set response headers
+        if ( ! headers_sent() ) {
+            status_header( $status_code );
+            nocache_headers();
+        }
+
+        // Return appropriate response
+        if ( 429 === $status_code ) {
+            wp_die(
+                esc_html( $message ),
+                'Too Many Requests',
+                array( 'response' => 429 )
+            );
+        }
+
+        wp_die(
+            esc_html( $message ),
+            'Forbidden',
+            array( 'response' => 403 )
+        );
+    }
+
+    /**
+     * Check if current IP is whitelisted
+     *
+     * @return bool
+     */
+    private function is_ip_whitelisted() {
+        $whitelist = $this->options['ip_whitelist'] ?? array();
+
+        if ( empty( $whitelist ) ) {
+            return false;
+        }
+
+        $ip = $this->get_client_ip();
+
+        foreach ( $whitelist as $allowed ) {
+            if ( $this->ip_matches( $ip, $allowed ) ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Check if current IP is blacklisted
+     *
+     * @return bool
+     */
+    private function is_ip_blacklisted() {
+        $blacklist = $this->options['ip_blacklist'] ?? array();
+
+        if ( empty( $blacklist ) ) {
+            return false;
+        }
+
+        $ip = $this->get_client_ip();
+
+        foreach ( $blacklist as $blocked ) {
+            if ( $this->ip_matches( $ip, $blocked ) ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Check if an IP matches a pattern (supports CIDR notation)
+     *
+     * @param string $ip      IP address to check.
+     * @param string $pattern Pattern to match against (IP or CIDR).
+     * @return bool
+     */
+    private function ip_matches( $ip, $pattern ) {
+        // Exact match
+        if ( $ip === $pattern ) {
+            return true;
+        }
+
+        // CIDR notation
+        if ( strpos( $pattern, '/' ) !== false ) {
+            list( $subnet, $bits ) = explode( '/', $pattern );
+            $ip_long = ip2long( $ip );
+            $subnet_long = ip2long( $subnet );
+            $mask = -1 << ( 32 - (int) $bits );
+            $subnet_long &= $mask;
+            return ( $ip_long & $mask ) === $subnet_long;
+        }
+
+        // Wildcard
+        if ( strpos( $pattern, '*' ) !== false ) {
+            $pattern = str_replace( '.', '\.', $pattern );
+            $pattern = str_replace( '*', '.*', $pattern );
+            return (bool) preg_match( '/^' . $pattern . '$/', $ip );
+        }
+
+        return false;
+    }
+
+    /**
+     * Get client IP address
+     *
+     * @return string
+     */
+    private function get_client_ip() {
+        $headers = array(
+            'HTTP_CF_CONNECTING_IP', // Cloudflare
+            'HTTP_X_REAL_IP',        // Nginx proxy
+            'HTTP_X_FORWARDED_FOR',
+            'HTTP_X_FORWARDED',
+            'HTTP_FORWARDED_FOR',
+            'HTTP_FORWARDED',
+            'REMOTE_ADDR',
+        );
+
+        foreach ( $headers as $header ) {
+            if ( ! empty( $_SERVER[ $header ] ) ) {
+                $ip = sanitize_text_field( wp_unslash( $_SERVER[ $header ] ) );
+                if ( strpos( $ip, ',' ) !== false ) {
+                    $ips = explode( ',', $ip );
+                    $ip = trim( $ips[0] );
+                }
+                if ( filter_var( $ip, FILTER_VALIDATE_IP ) ) {
+                    return $ip;
+                }
+            }
+        }
+
+        return '0.0.0.0';
+    }
+}

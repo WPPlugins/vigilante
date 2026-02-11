@@ -1,0 +1,1727 @@
+/**
+ * Vigilante Admin JavaScript
+ *
+ * @package Vigilante
+ */
+
+(function($) {
+    'use strict';
+
+    var Vigilante_Admin = {
+
+        /**
+         * Initialize
+         */
+        init: function() {
+            this.bindEvents();
+            this.initModuleToggles();
+        },
+
+        /**
+         * Bind events
+         */
+        bindEvents: function() {
+            // Save settings forms
+            $(document).on('submit', '.vigilante-settings-form', this.handleFormSubmit.bind(this));
+
+            // Module toggles in dashboard
+            $(document).on('change', '.vigilante-module-item input[type="checkbox"]', this.handleModuleToggle.bind(this));
+
+            // Apply preset
+            $(document).on('click', '.vigilante-preset-btn', this.handleApplyPreset.bind(this));
+
+            // Reset section to defaults
+            $(document).on('click', '.vigilante-reset-section-btn', this.handleResetSection.bind(this));
+
+            // Clear lockouts
+            $(document).on('click', '.vigilante-clear-lockout', this.handleClearLockout.bind(this));
+            $(document).on('click', '.vigilante-clear-all-lockouts', this.handleClearAllLockouts.bind(this));
+
+            // Clear logs
+            $(document).on('click', '.vigilante-clear-logs', this.handleClearLogs.bind(this));
+
+            // Run scan
+            $(document).on('click', '.vigilante-run-scan', this.handleRunScan.bind(this));
+
+            // Clear scan results
+            $(document).on('click', '.vigilante-clear-scan', this.handleClearScan.bind(this));
+
+            // Export/Import settings
+            $(document).on('click', '.vigilante-export-settings', this.handleExportSettings.bind(this));
+            $(document).on('click', '.vigilante-import-settings', this.handleImportSettings.bind(this));
+            $(document).on('change', '#vigilante-import-file', this.handleImportFile.bind(this));
+
+            // Reset settings
+            $(document).on('click', '.vigilante-reset-settings', this.handleResetSettings.bind(this));
+
+            // Test headers
+            $(document).on('click', '.vigilante-test-headers', this.handleTestHeaders.bind(this));
+
+            // Activity log filters
+            $(document).on('change', '#vigilante-log-type-filter, #vigilante-log-severity-filter', this.handleLogFilter.bind(this));
+            $(document).on('click', '#vigilante-log-refresh', this.handleLogFilter.bind(this));
+
+            // Export logs
+            $(document).on('click', '.vigilante-export-logs', this.handleExportLogs.bind(this));
+
+            // Create backup
+            $(document).on('click', '.vigilante-create-backup', this.handleCreateBackup.bind(this));
+
+            // View log details modal
+            $(document).on('click', '.vigilante-view-log-details', this.handleViewLogDetails.bind(this));
+            $(document).on('click', '.vigilante-modal-close, .vigilante-modal', this.handleCloseModal.bind(this));
+            $(document).on('click', '.vigilante-modal-content', function(e) {
+                e.stopPropagation();
+            });
+        },
+
+        /**
+         * Initialize module toggles
+         */
+        initModuleToggles: function() {
+            $(document).on('change', '.vigilante-module-item input[type="checkbox"]', function() {
+                var $item = $(this).closest('.vigilante-module-item');
+                var module = $(this).data('module');
+                var enabled = $(this).is(':checked');
+
+                $item.toggleClass('enabled', enabled).toggleClass('disabled', !enabled);
+
+                // Save module state
+                Vigilante_Admin.saveModuleState(module, enabled);
+            });
+        },
+
+        /**
+         * Save module state
+         */
+        saveModuleState: function(module, enabled) {
+            var $item = $('.vigilante-module-item input[data-module="' + module + '"]').closest('.vigilante-module-item');
+            
+            // Show saving state
+            $item.addClass('vigilante-saving');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_save_settings',
+                    nonce: vigilanteAdmin.nonce,
+                    section: 'modules',
+                    data: 'modules[' + module + ']=' + (enabled ? '1' : '0')
+                },
+                success: function(response) {
+                    if (response.success) {
+                        $item.removeClass('vigilante-saving').addClass('vigilante-saved');
+                        // Show success then reload to update recommendations and all UI
+                        Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.saved);
+                        setTimeout(function() {
+                            location.reload();
+                        }, 800);
+                    } else {
+                        $item.removeClass('vigilante-saving');
+                        Vigilante_Admin.showNotice('error', response.data || vigilanteAdmin.strings.error);
+                    }
+                },
+                error: function() {
+                    $item.removeClass('vigilante-saving');
+                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
+                }
+            });
+        },
+
+        /**
+         * Update security score after module toggle
+         */
+        updateSecurityScore: function() {
+            var total = $('.vigilante-module-item').length;
+            var enabled = $('.vigilante-module-item.enabled').length;
+            var score = total > 0 ? Math.round((enabled / total) * 100) : 0;
+            
+            // Grade thresholds: A (90+), B (70-89), C (50-69), D (30-49), E (0-29)
+            var grade;
+            if (score >= 90) {
+                grade = 'A';
+            } else if (score >= 70) {
+                grade = 'B';
+            } else if (score >= 50) {
+                grade = 'C';
+            } else if (score >= 30) {
+                grade = 'D';
+            } else {
+                grade = 'E';
+            }
+            
+            // Update score display
+            $('.vigilante-score-text').text(score + '%');
+            $('.vigilante-grade').text(grade);
+            $('.vigilante-score-circle').removeClass('vigilante-grade-a vigilante-grade-b vigilante-grade-c vigilante-grade-d vigilante-grade-e')
+                                  .addClass('vigilante-grade-' + grade.toLowerCase());
+            
+            // Update modules count text - use fixed string to prevent text accumulation
+            var $countText = $('.vigilante-security-score p');
+            if ($countText.length) {
+                $countText.text(enabled + ' / ' + total + ' modules enabled');
+            }
+        },
+
+        /**
+         * Update configuration status badge
+         */
+        updateConfigBadge: function(preset) {
+            var $badge = $('.vigilante-config-status .vigilante-preset-badge');
+            if ($badge.length) {
+                $badge.removeClass('vigilante-preset-standard vigilante-preset-maximum vigilante-preset-custom');
+                
+                if (preset === 'standard') {
+                    $badge.addClass('vigilante-preset-standard').text('Standard');
+                } else if (preset === 'maximum') {
+                    $badge.addClass('vigilante-preset-maximum').text('Maximum Security');
+                } else {
+                    $badge.addClass('vigilante-preset-custom').text(vigilanteAdmin.strings.customConfig || 'Custom Configuration');
+                }
+            }
+        },
+
+        /**
+         * Handle form submit
+         */
+        handleFormSubmit: function(e) {
+            e.preventDefault();
+
+            var $form = $(e.currentTarget);
+            var $btn = $form.find('.vigilante-save-btn');
+            var section = $form.data('section');
+
+            $btn.prop('disabled', true).text(vigilanteAdmin.strings.saving);
+            $form.addClass('vigilante-loading');
+
+            // Build form data including unchecked checkboxes
+            var formData = Vigilante_Admin.serializeFormWithCheckboxes($form);
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_save_settings',
+                    nonce: vigilanteAdmin.nonce,
+                    section: section,
+                    data: formData
+                },
+                success: function(response) {
+                    if (response.success) {
+                        var msg = response.data && response.data.message ? response.data.message : (response.data || vigilanteAdmin.strings.saved);
+                        Vigilante_Admin.showNotice('success', msg);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data || vigilanteAdmin.strings.error);
+                    }
+                },
+                error: function(xhr, status, error) {
+                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
+                },
+                complete: function() {
+                    $btn.prop('disabled', false).text($btn.data('original-text') || vigilanteAdmin.strings.saved);
+                    $form.removeClass('vigilante-loading');
+
+                    // Reset button text after delay
+                    setTimeout(function() {
+                        $btn.text($btn.data('original-text') || 'Save Settings');
+                    }, 2000);
+                }
+            });
+        },
+
+        /**
+         * Handle module toggle in dashboard
+         */
+        handleModuleToggle: function(e) {
+            var $checkbox = $(e.currentTarget);
+            var module = $checkbox.data('module');
+            var enabled = $checkbox.is(':checked');
+            var $item = $checkbox.closest('.vigilante-module-item');
+
+            // Visual feedback
+            $item.addClass('vigilante-loading');
+
+            // Build data for modules section
+            var formData = 'modules[' + module + ']=' + (enabled ? '1' : '0');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_save_settings',
+                    nonce: vigilanteAdmin.nonce,
+                    section: 'modules',
+                    data: formData
+                },
+                success: function(response) {
+                    if (response.success) {
+                        // Update visual state
+                        if (enabled) {
+                            $item.removeClass('disabled').addClass('enabled');
+                        } else {
+                            $item.removeClass('enabled').addClass('disabled');
+                        }
+                        Vigilante_Admin.updateSecurityScore();
+                        Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.saved);
+                        
+                        // Update config badge to Custom (since settings were manually changed)
+                        Vigilante_Admin.updateConfigBadge('custom');
+                        
+                        // Clear active preset indicator
+                        $('.vigilante-preset-card').removeClass('vigilante-preset-active');
+                        $('.vigilante-active-indicator').remove();
+                    } else {
+                        // Revert checkbox on error
+                        $checkbox.prop('checked', !enabled);
+                        Vigilante_Admin.showNotice('error', response.data || vigilanteAdmin.strings.error);
+                    }
+                },
+                error: function() {
+                    // Revert checkbox on error
+                    $checkbox.prop('checked', !enabled);
+                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
+                },
+                complete: function() {
+                    $item.removeClass('vigilante-loading');
+                }
+            });
+        },
+
+        /**
+         * Serialize form including unchecked checkboxes
+         */
+        serializeFormWithCheckboxes: function($form) {
+            var data = $form.serializeArray();
+            var checkboxNames = [];
+            
+            // Find all checkboxes and add unchecked ones with value 0
+            $form.find('input[type="checkbox"]').each(function() {
+                var name = $(this).attr('name');
+                if (name && checkboxNames.indexOf(name) === -1) {
+                    checkboxNames.push(name);
+                    if (!$(this).is(':checked')) {
+                        data.push({ name: name, value: '0' });
+                    }
+                }
+            });
+            
+            // Convert to query string
+            return $.param(data);
+        },
+
+        /**
+         * Handle apply preset
+         */
+        handleApplyPreset: function(e) {
+            e.preventDefault();
+
+            var preset = $(e.currentTarget).data('preset');
+
+            if (!confirm(vigilanteAdmin.strings.confirm + ' Apply the "' + preset + '" preset?')) {
+                return;
+            }
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_apply_preset',
+                    nonce: vigilanteAdmin.nonce,
+                    preset: preset
+                },
+                success: function(response) {
+                    if (response.success) {
+                        Vigilante_Admin.showNotice('success', response.data);
+                        setTimeout(function() {
+                            location.reload();
+                        }, 1000);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                    }
+                },
+                error: function() {
+                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
+                }
+            });
+        },
+
+        /**
+         * Handle reset section to defaults
+         */
+        handleResetSection: function(e) {
+            e.preventDefault();
+
+            var $btn = $(e.currentTarget);
+            var $form = $btn.closest('form');
+            var section = $form.data('section');
+
+            if (!section) {
+                Vigilante_Admin.showNotice('error', 'Could not determine section.');
+                return;
+            }
+
+            if (!confirm('Reset this section to default values? This cannot be undone.')) {
+                return;
+            }
+
+            var originalText = $btn.data('original-text') || $btn.text();
+            $btn.prop('disabled', true).html(vigilanteAdmin.strings.loading + ' <span class="vigilante-spinner"></span>');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_reset_section',
+                    nonce: vigilanteAdmin.nonce,
+                    section: section
+                },
+                success: function(response) {
+                    if (response.success) {
+                        Vigilante_Admin.showNotice('success', response.data.message || 'Section reset to defaults.');
+                        setTimeout(function() {
+                            location.reload();
+                        }, 1000);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                    }
+                },
+                error: function() {
+                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
+                },
+                complete: function() {
+                    $btn.prop('disabled', false).text(originalText);
+                }
+            });
+        },
+
+        /**
+         * Handle clear single lockout
+         */
+        handleClearLockout: function(e) {
+            e.preventDefault();
+
+            var $btn = $(e.currentTarget);
+            var ip = $btn.data('ip');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_clear_lockouts',
+                    nonce: vigilanteAdmin.nonce,
+                    ip: ip
+                },
+                success: function(response) {
+                    if (response.success) {
+                        $btn.closest('tr').fadeOut(function() {
+                            $(this).remove();
+                        });
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                    }
+                }
+            });
+        },
+
+        /**
+         * Handle clear all lockouts
+         */
+        handleClearAllLockouts: function(e) {
+            e.preventDefault();
+
+            if (!confirm(vigilanteAdmin.strings.confirm)) {
+                return;
+            }
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_clear_lockouts',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        location.reload();
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                    }
+                }
+            });
+        },
+
+        /**
+         * Handle clear logs
+         */
+        handleClearLogs: function(e) {
+            e.preventDefault();
+
+            if (!confirm(vigilanteAdmin.strings.confirm + ' This will delete all activity logs.')) {
+                return;
+            }
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_clear_logs',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        location.reload();
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                    }
+                }
+            });
+        },
+
+        /**
+         * Handle run scan
+         */
+        handleRunScan: function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+
+            var $btn = $(e.currentTarget);
+            var $results = $('#vigilante-scan-results');
+            var $lastResults = $('#vigilante-last-scan-results').closest('.vigilante-settings-section');
+
+            // Hide previous results section
+            $lastResults.hide();
+            $results.empty().hide();
+
+            $btn.prop('disabled', true).html(vigilanteAdmin.strings.scanning + ' <span class="vigilante-spinner"></span>');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                timeout: 120000,
+                data: {
+                    action: 'vigilante_run_scan',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        // Handle both structures: response.data.results or response.data directly
+                        var scanData = response.data.results || response.data;
+                        Vigilante_Admin.displayScanResults(scanData, $results);
+                        $results.show();
+                        Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.scanComplete);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data || 'Scan failed');
+                    }
+                },
+                error: function(xhr, status, error) {
+                    Vigilante_Admin.showNotice('error', 'Scan error: ' + error);
+                },
+                complete: function() {
+                    $btn.prop('disabled', false).text('Run Scan Now');
+                }
+            });
+        },
+
+        /**
+         * Handle clear scan results
+         */
+        handleClearScan: function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            
+            if (!confirm('Are you sure you want to clear all scan results?')) {
+                return;
+            }
+
+            var $btn = $(e.currentTarget);
+            var originalText = $btn.text();
+            $btn.prop('disabled', true).text('Clearing...');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_clear_scan',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        // Hide all scan results
+                        $('#vigilante-scan-results').empty().hide();
+                        $('#vigilante-last-scan-results').closest('.vigilante-settings-section').fadeOut();
+                        Vigilante_Admin.showNotice('success', 'Scan results cleared. Page will reload...');
+                        // Reload page to reflect changes
+                        setTimeout(function() {
+                            location.reload();
+                        }, 1000);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data || 'Failed to clear results');
+                        $btn.prop('disabled', false).text(originalText);
+                    }
+                },
+                error: function(xhr, status, error) {
+                    Vigilante_Admin.showNotice('error', 'AJAX Error: ' + error);
+                    $btn.prop('disabled', false).text(originalText);
+                },
+                complete: function() {
+                    // Button text restored in success/error handlers
+                }
+            });
+        },
+
+        /**
+         * Display scan results
+         */
+        displayScanResults: function(results, $container) {
+            // Ensure arrays exist
+            results.modified = results.modified || [];
+            results.suspicious = results.suspicious || [];
+            results.missing = results.missing || [];
+            
+            var html = '<h2>Scan Results</h2>';
+            html += '<div class="vigilante-scan-summary">';
+            html += '<div class="vigilante-scan-stat vigilante-stat-ok">';
+            html += '<span class="vigilante-stat-number">' + (results.ok || 0) + '</span>';
+            html += '<span class="vigilante-stat-label">OK</span>';
+            html += '</div>';
+            html += '<div class="vigilante-scan-stat vigilante-stat-modified">';
+            html += '<span class="vigilante-stat-number">' + results.modified.length + '</span>';
+            html += '<span class="vigilante-stat-label">Modified</span>';
+            html += '</div>';
+            html += '<div class="vigilante-scan-stat vigilante-stat-suspicious">';
+            html += '<span class="vigilante-stat-number">' + results.suspicious.length + '</span>';
+            html += '<span class="vigilante-stat-label">Suspicious</span>';
+            html += '</div>';
+            html += '<div class="vigilante-scan-stat">';
+            html += '<span class="vigilante-stat-number">' + (results.scanned || 0) + '</span>';
+            html += '<span class="vigilante-stat-label">Total Scanned</span>';
+            html += '</div>';
+            html += '</div>';
+
+            // Suspicious files table
+            if (results.suspicious.length > 0) {
+                html += '<div class="vigilante-file-list vigilante-suspicious-files">';
+                html += '<h3 style="color: #d63638;">Suspicious Files</h3>';
+                html += '<p class="description" style="color: #d63638;">These files may contain malicious code or are in unexpected locations. Review immediately!</p>';
+                html += '<table class="wp-list-table widefat fixed striped">';
+                html += '<thead><tr><th>File</th><th style="width: 200px;">Reason</th><th style="width: 120px;">Type</th></tr></thead>';
+                html += '<tbody>';
+                results.suspicious.forEach(function(file) {
+                    html += '<tr>';
+                    html += '<td><code style="color: #d63638;">' + file.file + '</code></td>';
+                    html += '<td>' + (file.reason || 'Unknown') + '</td>';
+                    html += '<td>' + (file.type || 'unknown') + '</td>';
+                    html += '</tr>';
+                });
+                html += '</tbody></table>';
+                html += '</div>';
+            }
+
+            // Modified files table
+            if (results.modified.length > 0) {
+                html += '<div class="vigilante-file-list">';
+                html += '<h3>Modified Files</h3>';
+                html += '<p class="description">These files differ from the original WordPress or plugin versions.</p>';
+                html += '<table class="wp-list-table widefat fixed striped">';
+                html += '<thead><tr><th>File</th><th style="width: 100px;">Type</th></tr></thead>';
+                html += '<tbody>';
+                results.modified.forEach(function(file) {
+                    html += '<tr>';
+                    html += '<td><code>' + file.file + '</code></td>';
+                    html += '<td>' + (file.type || 'unknown') + '</td>';
+                    html += '</tr>';
+                });
+                html += '</tbody></table>';
+                html += '</div>';
+            }
+
+            if (results.modified.length === 0 && results.suspicious.length === 0) {
+                html += '<div class="vigilante-all-clear"><span class="dashicons dashicons-yes-alt"></span> All files verified - no issues found!</div>';
+            }
+
+            $container.html(html).show();
+        },
+
+        /**
+         * Handle export settings
+         */
+        handleExportSettings: function(e) {
+            e.preventDefault();
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_export_settings',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        var blob = new Blob([response.data.content], { type: 'application/json' });
+                        var url = URL.createObjectURL(blob);
+                        var a = document.createElement('a');
+                        a.href = url;
+                        a.download = response.data.filename;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                    }
+                }
+            });
+        },
+
+        /**
+         * Handle import settings click
+         */
+        handleImportSettings: function(e) {
+            e.preventDefault();
+            $('#vigilante-import-file').trigger('click');
+        },
+
+        /**
+         * Handle import file selection
+         */
+        handleImportFile: function(e) {
+            var file = e.target.files[0];
+            if (!file) return;
+
+            var reader = new FileReader();
+            reader.onload = function(e) {
+                if (!confirm(vigilanteAdmin.strings.confirm + ' This will overwrite your current settings.')) {
+                    return;
+                }
+
+                $.ajax({
+                    url: vigilanteAdmin.ajaxUrl,
+                    type: 'POST',
+                    data: {
+                        action: 'vigilante_import_settings',
+                        nonce: vigilanteAdmin.nonce,
+                        settings: e.target.result
+                    },
+                    success: function(response) {
+                        if (response.success) {
+                            Vigilante_Admin.showNotice('success', response.data);
+                            setTimeout(function() {
+                                location.reload();
+                            }, 1000);
+                        } else {
+                            Vigilante_Admin.showNotice('error', response.data);
+                        }
+                    }
+                });
+            };
+            reader.readAsText(file);
+        },
+
+        /**
+         * Handle reset settings
+         */
+        handleResetSettings: function(e) {
+            e.preventDefault();
+
+            if (!confirm(vigilanteAdmin.strings.confirm + ' This will reset ALL settings to defaults.')) {
+                return;
+            }
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_apply_preset',
+                    nonce: vigilanteAdmin.nonce,
+                    preset: 'reset'
+                },
+                success: function(response) {
+                    if (response.success) {
+                        Vigilante_Admin.showNotice('success', 'Settings reset to defaults.');
+                        setTimeout(function() {
+                            location.reload();
+                        }, 1000);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                    }
+                }
+            });
+        },
+
+        /**
+         * Handle test headers
+         */
+        handleTestHeaders: function(e) {
+            e.preventDefault();
+
+            var $btn = $(e.currentTarget);
+            var $results = $('#vigilante-headers-result');
+
+            $btn.prop('disabled', true).html(vigilanteAdmin.strings.loading + ' <span class="vigilante-spinner"></span>');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_test_headers',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        Vigilante_Admin.displayHeaderResults(response.data, $results);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                    }
+                },
+                complete: function() {
+                    $btn.prop('disabled', false).text('Test Headers');
+                }
+            });
+        },
+
+        /**
+         * Display header test results
+         */
+        displayHeaderResults: function(results, $container) {
+            var gradeClass = 'vigilante-grade-' + results.grade.toLowerCase();
+            var html = '<div class="vigilante-security-score" style="text-align: center; padding: 20px;">';
+            html += '<div class="vigilante-score-circle ' + gradeClass + '">';
+            html += '<span class="vigilante-grade">' + results.grade + '</span>';
+            html += '</div>';
+            html += '<p style="text-align: center;"><strong>Score:</strong> ' + Math.round(results.score) + '%</p>';
+            html += '</div>';
+
+            if (results.headers.length > 0) {
+                html += '<p><strong>Enabled headers:</strong></p><ul>';
+                results.headers.forEach(function(header) {
+                    html += '<li class="enabled">&#10003; ' + header + '</li>';
+                });
+                html += '</ul>';
+            }
+
+            if (results.missing.length > 0) {
+                html += '<p><strong>Missing headers:</strong></p><ul>';
+                results.missing.forEach(function(header) {
+                    html += '<li class="missing">&#10007; ' + header + '</li>';
+                });
+                html += '</ul>';
+            }
+
+            if (results.warnings && results.warnings.length > 0) {
+                html += '<p><strong>Warnings:</strong></p><ul>';
+                results.warnings.forEach(function(warning) {
+                    html += '<li class="warning">&#9888; ' + warning + '</li>';
+                });
+                html += '</ul>';
+            }
+
+            $container.html(html).addClass('visible');
+        },
+
+        /**
+         * Handle activity log filter
+         */
+        handleLogFilter: function() {
+            var type = $('#vigilante-log-type-filter').val();
+            var severity = $('#vigilante-log-severity-filter').val();
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_get_logs',
+                    nonce: vigilanteAdmin.nonce,
+                    type: type,
+                    severity: severity
+                },
+                success: function(response) {
+                    if (response.success) {
+                        Vigilante_Admin.renderLogTable(response.data.logs);
+                    }
+                }
+            });
+        },
+
+        /**
+         * Render log table
+         */
+        renderLogTable: function(logs) {
+            var $tbody = $('#vigilante-activity-log-table tbody');
+            $tbody.empty();
+
+            if (logs.length === 0) {
+                $tbody.append('<tr><td colspan="6">No log entries found.</td></tr>');
+                return;
+            }
+
+            logs.forEach(function(log) {
+                var row = '<tr class="vigilante-severity-' + log.severity + '">';
+                row += '<td>' + log.created_at + '</td>';
+                row += '<td>' + log.event_type + '</td>';
+                row += '<td><span class="vigilante-badge vigilante-badge-' + log.severity + '">' + log.severity + '</span></td>';
+                row += '<td>' + log.event_message + '</td>';
+                row += '<td>' + (log.user_login || '-') + '</td>';
+                row += '<td><code>' + log.ip_address + '</code></td>';
+                row += '</tr>';
+                $tbody.append(row);
+            });
+        },
+
+        /**
+         * Handle export logs
+         */
+        handleExportLogs: function(e) {
+            e.preventDefault();
+
+            var $btn = $(e.currentTarget);
+            var type = $('#vigilante-log-type-filter').val();
+            var severity = $('#vigilante-log-severity-filter').val();
+
+            var data = {
+                action: 'vigilante_get_logs',
+                nonce: vigilanteAdmin.nonce,
+                per_page: 9999
+            };
+
+            // Only add filters if they have values
+            if (type && type !== '') {
+                data.type = type;
+            }
+            if (severity && severity !== '') {
+                data.severity = severity;
+            }
+
+            $btn.prop('disabled', true).text('Exporting...');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: data,
+                success: function(response) {
+                    if (response.success && response.data.logs && response.data.logs.length > 0) {
+                        Vigilante_Admin.downloadCSV(response.data.logs);
+                        Vigilante_Admin.showNotice('success', 'Logs exported (' + response.data.logs.length + ' entries)');
+                    } else {
+                        Vigilante_Admin.showNotice('warning', 'No logs to export');
+                    }
+                },
+                error: function() {
+                    Vigilante_Admin.showNotice('error', 'Export failed');
+                },
+                complete: function() {
+                    $btn.prop('disabled', false).text('Export Logs');
+                }
+            });
+        },
+
+        /**
+         * Download logs as CSV
+         */
+        downloadCSV: function(logs) {
+            var csv = 'Date,Type,Severity,Message,User,IP\n';
+            
+            logs.forEach(function(log) {
+                csv += '"' + log.created_at + '",';
+                csv += '"' + log.event_type + '",';
+                csv += '"' + log.severity + '",';
+                csv += '"' + (log.event_message || '').replace(/"/g, '""') + '",';
+                csv += '"' + (log.user_login || '') + '",';
+                csv += '"' + log.ip_address + '"\n';
+            });
+
+            var blob = new Blob([csv], { type: 'text/csv' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = 'activity-log-' + new Date().toISOString().slice(0, 10) + '.csv';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        },
+
+        /**
+         * Handle create backup
+         */
+        handleCreateBackup: function(e) {
+            e.preventDefault();
+
+            var $btn = $(e.currentTarget);
+            $btn.prop('disabled', true).html(vigilanteAdmin.strings.loading + ' <span class="vigilante-spinner"></span>');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_create_backup',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        Vigilante_Admin.showNotice('success', 'Backup created successfully.');
+                        setTimeout(function() {
+                            location.reload();
+                        }, 1000);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                    }
+                },
+                complete: function() {
+                    $btn.prop('disabled', false).text('Create Backup Now');
+                }
+            });
+        },
+
+        /**
+         * Show notice
+         */
+        showNotice: function(type, message) {
+            // Remove any existing notices first.
+            $('.vigilante-notice').remove();
+
+            var $notice = $('<div class="vigilante-notice vigilante-notice-' + type + '">' + message + '</div>');
+            $('.vigilante-main').prepend($notice);
+
+            // Scroll to top of the settings area so user sees the notice.
+            $('html, body').animate({
+                scrollTop: $('.vigilante-admin-wrap').offset().top - 50
+            }, 300);
+
+            setTimeout(function() {
+                $notice.fadeOut(function() {
+                    $(this).remove();
+                });
+            }, 5000);
+        },
+
+        /**
+         * Handle view log details
+         */
+        handleViewLogDetails: function(e) {
+            e.preventDefault();
+            e.stopPropagation();
+            
+            var $btn = $(e.currentTarget);
+            var detailsStr = $btn.attr('data-details');
+
+            if (!detailsStr) {
+                return;
+            }
+
+            var details;
+            try {
+                details = JSON.parse(detailsStr);
+            } catch (err) {
+                return;
+            }
+
+            var html = '<table class="vigilante-details-table">';
+            html += '<tr><th>' + this.escapeHtml('ID') + '</th><td>' + this.escapeHtml(details.id) + '</td></tr>';
+            html += '<tr><th>' + this.escapeHtml('Date') + '</th><td>' + this.escapeHtml(details.date) + '</td></tr>';
+            html += '<tr><th>' + this.escapeHtml('Type') + '</th><td>' + this.escapeHtml(details.type) + '</td></tr>';
+            html += '<tr><th>' + this.escapeHtml('Action') + '</th><td>' + this.escapeHtml(details.action || '-') + '</td></tr>';
+            html += '<tr><th>' + this.escapeHtml('Message') + '</th><td>' + this.escapeHtml(details.message) + '</td></tr>';
+            html += '<tr><th>' + this.escapeHtml('User') + '</th><td>' + this.escapeHtml(details.user || '-') + '</td></tr>';
+            html += '<tr><th>' + this.escapeHtml('IP Address') + '</th><td><code>' + this.escapeHtml(details.ip) + '</code></td></tr>';
+            
+            if (details.user_agent) {
+                html += '<tr><th>' + this.escapeHtml('User Agent') + '</th><td style="word-break: break-all;"><code>' + this.escapeHtml(details.user_agent) + '</code></td></tr>';
+            }
+            
+            html += '</table>';
+
+            $('#vigilante-log-details-content').html(html);
+            $('#vigilante-log-details-modal').fadeIn(200);
+        },
+
+        /**
+         * Handle close modal
+         */
+        handleCloseModal: function(e) {
+            if ($(e.target).hasClass('vigilante-modal') || $(e.target).hasClass('vigilante-modal-close')) {
+                $('.vigilante-modal').hide();
+            }
+        },
+
+        /**
+         * Escape HTML
+         */
+        escapeHtml: function(text) {
+            if (text === null || text === undefined) return '';
+            if (typeof text !== 'string') {
+                text = String(text);
+            }
+            var div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        },
+
+        /**
+         * Debounce function
+         */
+        debounce: function(func, wait) {
+            var timeout;
+            return function() {
+                var context = this, args = arguments;
+                clearTimeout(timeout);
+                timeout = setTimeout(function() {
+                    func.apply(context, args);
+                }, wait);
+            };
+        },
+
+        // =================================================================
+        // Force Password Reset functionality
+        // =================================================================
+
+        /**
+         * Selected users for password reset
+         */
+        selectedPasswordResetUsers: [],
+
+        /**
+         * Initialize password reset handlers
+         */
+        initPasswordReset: function() {
+            var self = this;
+
+            // User search for password reset
+            var searchTimeout;
+            $(document).on('input', '#vigilante-password-reset-search', function() {
+                var query = $(this).val();
+                clearTimeout(searchTimeout);
+                
+                if (query.length < 2) {
+                    $('#vigilante-password-reset-results').hide().empty();
+                    return;
+                }
+
+                searchTimeout = setTimeout(function() {
+                    self.searchUsersForPasswordReset(query);
+                }, 300);
+            });
+
+            // Close search results when clicking outside
+            $(document).on('click', function(e) {
+                if (!$(e.target).closest('.vigilante-user-search-wrapper').length) {
+                    $('#vigilante-password-reset-results').hide();
+                }
+            });
+
+            // Reset selected users button
+            $(document).on('click', '#vigilante-reset-selected-users', function(e) {
+                e.preventDefault();
+                self.forceResetSelectedUsers();
+            });
+
+            // Reset all users button
+            $(document).on('click', '#vigilante-reset-all-users', function(e) {
+                e.preventDefault();
+                self.forceResetAllUsers();
+            });
+        },
+
+        /**
+         * Search users for password reset
+         */
+        searchUsersForPasswordReset: function(query) {
+            var self = this;
+            var $results = $('#vigilante-password-reset-results');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_search_users_password_reset',
+                    nonce: vigilanteAdmin.nonce,
+                    query: query
+                },
+                success: function(response) {
+                    if (response.success && response.data.length > 0) {
+                        var html = '<ul class="vigilante-user-search-list">';
+                        response.data.forEach(function(user) {
+                            var isSelected = self.selectedPasswordResetUsers.indexOf(user.ID) !== -1;
+                            html += '<li data-user-id="' + user.ID + '" class="' + (isSelected ? 'selected' : '') + '">';
+                            html += '<img src="' + self.escapeHtml(user.avatar) + '" alt="" class="vigilante-user-avatar">';
+                            html += '<div class="vigilante-user-info">';
+                            html += '<strong>' + self.escapeHtml(user.display_name) + '</strong>';
+                            html += '<br><small>' + self.escapeHtml(user.user_login) + ' - ' + self.escapeHtml(user.user_email) + '</small>';
+                            html += '<br><small class="vigilante-user-roles">' + self.escapeHtml(user.roles) + '</small>';
+                            html += '</div>';
+                            html += '</li>';
+                        });
+                        html += '</ul>';
+                        $results.html(html).show();
+
+                        // Handle user selection
+                        $results.find('li').on('click', function() {
+                            var userId = parseInt($(this).data('user-id'));
+                            var userName = $(this).find('strong').text();
+                            var userEmail = $(this).find('small').first().text();
+                            self.togglePasswordResetUser(userId, userName, userEmail);
+                            $(this).toggleClass('selected');
+                        });
+                    } else {
+                        $results.html('<p class="vigilante-no-results">No users found</p>').show();
+                    }
+                }
+            });
+        },
+
+        /**
+         * Toggle user selection for password reset
+         */
+        togglePasswordResetUser: function(userId, userName, userEmail) {
+            var index = this.selectedPasswordResetUsers.indexOf(userId);
+            var $selectedContainer = $('#vigilante-password-reset-selected');
+            var $list = $selectedContainer.find('.vigilante-selected-users-list');
+            var $btn = $('#vigilante-reset-selected-users');
+
+            if (index === -1) {
+                // Add user
+                this.selectedPasswordResetUsers.push(userId);
+                $list.append(
+                    '<li data-user-id="' + userId + '">' +
+                    '<span>' + this.escapeHtml(userName) + '</span>' +
+                    '<button type="button" class="vigilante-remove-user" title="Remove">&times;</button>' +
+                    '</li>'
+                );
+            } else {
+                // Remove user
+                this.selectedPasswordResetUsers.splice(index, 1);
+                $list.find('li[data-user-id="' + userId + '"]').remove();
+            }
+
+            // Update UI
+            if (this.selectedPasswordResetUsers.length > 0) {
+                $selectedContainer.show();
+                $btn.prop('disabled', false);
+            } else {
+                $selectedContainer.hide();
+                $btn.prop('disabled', true);
+            }
+
+            // Handle remove button click
+            $list.find('.vigilante-remove-user').off('click').on('click', function() {
+                var uid = $(this).closest('li').data('user-id');
+                var idx = Vigilante_Admin.selectedPasswordResetUsers.indexOf(uid);
+                if (idx !== -1) {
+                    Vigilante_Admin.selectedPasswordResetUsers.splice(idx, 1);
+                }
+                $(this).closest('li').remove();
+                $('#vigilante-password-reset-results').find('li[data-user-id="' + uid + '"]').removeClass('selected');
+                
+                if (Vigilante_Admin.selectedPasswordResetUsers.length === 0) {
+                    $selectedContainer.hide();
+                    $btn.prop('disabled', true);
+                }
+            });
+        },
+
+        /**
+         * Force reset for selected users
+         */
+        forceResetSelectedUsers: function() {
+            var self = this;
+
+            if (this.selectedPasswordResetUsers.length === 0) {
+                return;
+            }
+
+            var currentUserId = parseInt(vigilanteAdmin.currentUserId || 0);
+            var resettingSelf = this.selectedPasswordResetUsers.indexOf(currentUserId) !== -1;
+
+            var confirmMsg = 'Force password reset for ' + this.selectedPasswordResetUsers.length + ' user(s)?\n\nA password reset email will be sent to each user.';
+            if (resettingSelf) {
+                confirmMsg += '\n\nWARNING: You are including yourself. Your session will end and you will need to set a new password.';
+            }
+
+            if (!confirm(confirmMsg)) {
+                return;
+            }
+
+            var $btn = $('#vigilante-reset-selected-users');
+            $btn.prop('disabled', true).text('Processing...');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_force_password_reset',
+                    nonce: vigilanteAdmin.nonce,
+                    user_ids: this.selectedPasswordResetUsers
+                },
+                success: function(response) {
+                    if (response.success) {
+                        self.showNotice('success', response.data.message);
+                        
+                        // Clear selection
+                        self.selectedPasswordResetUsers = [];
+                        $('#vigilante-password-reset-selected').hide().find('.vigilante-selected-users-list').empty();
+                        $('#vigilante-password-reset-search').val('');
+                        $('#vigilante-password-reset-results').hide().empty();
+
+                        // Reload if resetting self
+                        if (response.data.resetting_self) {
+                            setTimeout(function() {
+                                window.location.href = vigilanteAdmin.logoutUrl || '/wp-login.php';
+                            }, 2000);
+                        } else {
+                            setTimeout(function() {
+                                location.reload();
+                            }, 1500);
+                        }
+                    } else {
+                        self.showNotice('error', response.data);
+                    }
+                },
+                error: function() {
+                    self.showNotice('error', 'An error occurred');
+                },
+                complete: function() {
+                    $btn.prop('disabled', false).text('Force Reset for Selected Users');
+                }
+            });
+        },
+
+        /**
+         * Force reset for all users
+         */
+        forceResetAllUsers: function() {
+            var self = this;
+            var includeSelf = $('#vigilante-reset-all-include-self').is(':checked');
+
+            var confirmMsg = 'This will force ALL users to reset their password.\n\nAll users will receive a password reset email.\n\nAre you sure you want to continue?';
+            if (includeSelf) {
+                confirmMsg += '\n\nWARNING: You are including yourself. Your session will end immediately.';
+            }
+
+            if (!confirm(confirmMsg)) {
+                return;
+            }
+
+            var $btn = $('#vigilante-reset-all-users');
+            $btn.prop('disabled', true).text('Processing...');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_force_password_reset_all',
+                    nonce: vigilanteAdmin.nonce,
+                    include_self: includeSelf ? 1 : 0
+                },
+                success: function(response) {
+                    if (response.success) {
+                        self.showNotice('success', response.data.message);
+                        
+                        // Reload if resetting self
+                        if (response.data.resetting_self) {
+                            setTimeout(function() {
+                                window.location.href = vigilanteAdmin.logoutUrl || '/wp-login.php';
+                            }, 2000);
+                        } else {
+                            setTimeout(function() {
+                                location.reload();
+                            }, 1500);
+                        }
+                    } else {
+                        self.showNotice('error', response.data);
+                    }
+                },
+                error: function() {
+                    self.showNotice('error', 'An error occurred');
+                },
+                complete: function() {
+                    $btn.prop('disabled', false).text('Force Reset for ALL Users');
+                }
+            });
+        },
+
+        /**
+         * Initialize user approval handlers
+         */
+        initUserApproval: function() {
+            var self = this;
+
+            // Approve user
+            $(document).on('click', '.vigilante-approve-user', function() {
+                var $btn = $(this);
+                var userId = $btn.data('user-id');
+                var $row = $btn.closest('tr');
+
+                if (!confirm(vigilanteAdmin.strings.confirmApprove || 'Approve this user?')) {
+                    return;
+                }
+
+                $btn.prop('disabled', true).text(vigilanteAdmin.strings.processing || 'Processing...');
+
+                $.ajax({
+                    url: vigilanteAdmin.ajaxUrl,
+                    type: 'POST',
+                    data: {
+                        action: 'vigilante_approve_user',
+                        nonce: vigilanteAdmin.nonce,
+                        user_id: userId
+                    },
+                    success: function(response) {
+                        if (response.success) {
+                            self.showNotice('success', response.data.message);
+                            $row.fadeOut(400, function() {
+                                $(this).remove();
+                                self.updatePendingCount();
+                            });
+                        } else {
+                            self.showNotice('error', response.data);
+                            $btn.prop('disabled', false).text(vigilanteAdmin.strings.approve || 'Approve');
+                        }
+                    },
+                    error: function() {
+                        self.showNotice('error', vigilanteAdmin.strings.error);
+                        $btn.prop('disabled', false).text(vigilanteAdmin.strings.approve || 'Approve');
+                    }
+                });
+            });
+
+            // Reject user
+            $(document).on('click', '.vigilante-reject-user', function() {
+                var $btn = $(this);
+                var userId = $btn.data('user-id');
+                var $row = $btn.closest('tr');
+
+                var reason = prompt(vigilanteAdmin.strings.rejectReason || 'Enter rejection reason (optional):');
+                if (reason === null) {
+                    return; // Cancelled
+                }
+
+                $btn.prop('disabled', true).text(vigilanteAdmin.strings.processing || 'Processing...');
+
+                $.ajax({
+                    url: vigilanteAdmin.ajaxUrl,
+                    type: 'POST',
+                    data: {
+                        action: 'vigilante_reject_user',
+                        nonce: vigilanteAdmin.nonce,
+                        user_id: userId,
+                        reason: reason
+                    },
+                    success: function(response) {
+                        if (response.success) {
+                            self.showNotice('success', response.data.message);
+                            $row.fadeOut(400, function() {
+                                $(this).remove();
+                                self.updatePendingCount();
+                            });
+                        } else {
+                            self.showNotice('error', response.data);
+                            $btn.prop('disabled', false).text(vigilanteAdmin.strings.reject || 'Reject');
+                        }
+                    },
+                    error: function() {
+                        self.showNotice('error', vigilanteAdmin.strings.error);
+                        $btn.prop('disabled', false).text(vigilanteAdmin.strings.reject || 'Reject');
+                    }
+                });
+            });
+        },
+
+        /**
+         * Update pending users count badge
+         */
+        updatePendingCount: function() {
+            var $badge = $('.vigilante-pending-users-section .vigilante-badge-warning');
+            var $table = $('.vigilante-pending-users-table tbody tr');
+            var count = $table.length;
+
+            if (count === 0) {
+                $badge.remove();
+                $('.vigilante-pending-users-table').replaceWith(
+                    '<div class="vigilante-no-lockouts">' +
+                    '<span class="dashicons dashicons-yes-alt"></span>' +
+                    '<p>' + (vigilanteAdmin.strings.noPending || 'No pending registrations.') + '</p>' +
+                    '</div>'
+                );
+            } else {
+                $badge.text(count);
+            }
+        },
+
+        /**
+         * Initialize session management handlers
+         */
+        initSessionManagement: function() {
+            var self = this;
+            var searchTimer = null;
+            this.selectedSessionUserId = null;
+
+            // Search users for session management
+            $(document).on('input', '#vigilante-session-user-search', function() {
+                var query = $(this).val();
+                var $results = $('#vigilante-session-search-results');
+
+                clearTimeout(searchTimer);
+
+                if (query.length < 2) {
+                    $results.hide().empty();
+                    return;
+                }
+
+                searchTimer = setTimeout(function() {
+                    $.ajax({
+                        url: vigilanteAdmin.ajaxUrl,
+                        type: 'POST',
+                        data: {
+                            action: 'vigilante_search_users_password_reset',
+                            nonce: vigilanteAdmin.nonce,
+                            query: query
+                        },
+                        success: function(response) {
+                            if (response.success && response.data.length > 0) {
+                                var html = '<ul class="vigilante-user-search-list">';
+                                $.each(response.data, function(i, user) {
+                                    html += '<li data-user-id="' + user.ID + '">' +
+                                        '<img src="' + user.avatar + '" class="vigilante-user-avatar" alt="">' +
+                                        '<div class="vigilante-user-info">' +
+                                        '<strong>' + self.escapeHtml(user.display_name) + '</strong><br>' +
+                                        '<small>' + self.escapeHtml(user.user_email) + '</small>' +
+                                        '</div>' +
+                                        '</li>';
+                                });
+                                html += '</ul>';
+                                $results.html(html).show();
+                            } else {
+                                $results.html('<p class="vigilante-no-results">' + (vigilanteAdmin.strings.noUsers || 'No users found') + '</p>').show();
+                            }
+                        }
+                    });
+                }, 300);
+            });
+
+            // Click handler for user selection in session search
+            $(document).on('click', '#vigilante-session-search-results li', function() {
+                var userId = $(this).data('user-id');
+                var userName = $(this).find('strong').text();
+                self.loadUserSessions(userId, userName);
+                $('#vigilante-session-search-results').hide();
+                $('#vigilante-session-user-search').val(userName);
+            });
+
+            // Revoke single session
+            $(document).on('click', '.vigilante-revoke-session', function() {
+                var $btn = $(this);
+                var userId = $btn.attr('data-user-id');
+                var token = $btn.attr('data-token');
+                var $row = $btn.closest('tr');
+
+                // Fallback to row token if button token is invalid
+                if (!token || token.length < 32) {
+                    token = $row.attr('data-token');
+                }
+
+                if (!token || token.length < 32) {
+                    self.showNotice('error', vigilanteAdmin.strings.error || 'Invalid session token');
+                    return;
+                }
+
+                if (!confirm(vigilanteAdmin.strings.confirmRevoke || 'Revoke this session?')) {
+                    return;
+                }
+
+                $btn.prop('disabled', true);
+
+                $.ajax({
+                    url: vigilanteAdmin.ajaxUrl,
+                    type: 'POST',
+                    data: {
+                        action: 'vigilante_revoke_session',
+                        nonce: vigilanteAdmin.nonce,
+                        user_id: userId,
+                        token: token
+                    },
+                    success: function(response) {
+                        if (response.success) {
+                            self.showNotice('success', response.data.message);
+                            $row.fadeOut(400, function() {
+                                $(this).remove();
+                            });
+                        } else {
+                            self.showNotice('error', response.data);
+                            $btn.prop('disabled', false);
+                        }
+                    },
+                    error: function() {
+                        self.showNotice('error', vigilanteAdmin.strings.error);
+                        $btn.prop('disabled', false);
+                    }
+                });
+            });
+
+            // Revoke all other sessions (current user)
+            $(document).on('click', '.vigilante-revoke-other-sessions', function() {
+                var $btn = $(this);
+                var userId = $btn.data('user-id');
+
+                if (!confirm(vigilanteAdmin.strings.confirmRevokeAll || 'Revoke all other sessions?')) {
+                    return;
+                }
+
+                $btn.prop('disabled', true).text(vigilanteAdmin.strings.processing || 'Processing...');
+
+                $.ajax({
+                    url: vigilanteAdmin.ajaxUrl,
+                    type: 'POST',
+                    data: {
+                        action: 'vigilante_revoke_all_sessions',
+                        nonce: vigilanteAdmin.nonce,
+                        user_id: userId,
+                        include_current: 0
+                    },
+                    success: function(response) {
+                        if (response.success) {
+                            self.showNotice('success', response.data.message);
+                            setTimeout(function() {
+                                location.reload();
+                            }, 1000);
+                        } else {
+                            self.showNotice('error', response.data);
+                        }
+                    },
+                    error: function() {
+                        self.showNotice('error', vigilanteAdmin.strings.error);
+                    },
+                    complete: function() {
+                        $btn.prop('disabled', false).text(vigilanteAdmin.strings.revokeOthers || 'Revoke All Other Sessions');
+                    }
+                });
+            });
+
+            // Revoke all sessions for a user (admin managing other users)
+            $(document).on('click', '.vigilante-revoke-all-user-sessions', function() {
+                var $btn = $(this);
+
+                if (!self.selectedSessionUserId) {
+                    return;
+                }
+
+                if (!confirm(vigilanteAdmin.strings.confirmRevokeAllUser || 'Revoke ALL sessions for this user? They will be logged out everywhere.')) {
+                    return;
+                }
+
+                $btn.prop('disabled', true);
+
+                $.ajax({
+                    url: vigilanteAdmin.ajaxUrl,
+                    type: 'POST',
+                    data: {
+                        action: 'vigilante_revoke_all_sessions',
+                        nonce: vigilanteAdmin.nonce,
+                        user_id: self.selectedSessionUserId,
+                        include_current: 1
+                    },
+                    success: function(response) {
+                        if (response.success) {
+                            self.showNotice('success', response.data.message);
+                            $('#vigilante-user-sessions-container').hide();
+                            $('#vigilante-session-user-search').val('');
+                        } else {
+                            self.showNotice('error', response.data);
+                        }
+                    },
+                    error: function() {
+                        self.showNotice('error', vigilanteAdmin.strings.error);
+                    },
+                    complete: function() {
+                        $btn.prop('disabled', false);
+                    }
+                });
+            });
+        },
+
+        /**
+         * Load sessions for a specific user
+         */
+        loadUserSessions: function(userId, userName) {
+            var self = this;
+            this.selectedSessionUserId = userId;
+            var $container = $('#vigilante-user-sessions-container');
+            var $list = $('#vigilante-user-sessions-list');
+
+            $list.html('<tr><td colspan="4">' + (vigilanteAdmin.strings.loading || 'Loading...') + '</td></tr>');
+            $container.show();
+            $('#vigilante-sessions-user-name').text((vigilanteAdmin.strings.sessionsFor || 'Sessions for: ') + userName);
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_get_user_sessions',
+                    nonce: vigilanteAdmin.nonce,
+                    user_id: userId
+                },
+                success: function(response) {
+                    if (response.success) {
+                        var sessions = response.data.sessions;
+                        if (sessions.length === 0) {
+                            $list.html('<tr><td colspan="4">' + (vigilanteAdmin.strings.noSessions || 'No active sessions') + '</td></tr>');
+                            return;
+                        }
+
+                        var html = '';
+                        $.each(sessions, function(i, session) {
+                            var loginTime = session.login ? self.timeAgo(session.login) : 'Unknown';
+                            html += '<tr data-token="' + session.token_hash + '">' +
+                                '<td>' + self.escapeHtml(session.browser) + '</td>' +
+                                '<td><code>' + self.escapeHtml(session.ip) + '</code></td>' +
+                                '<td>' + loginTime + '</td>' +
+                                '<td>' +
+                                '<button type="button" class="button button-small vigilante-revoke-session" ' +
+                                'data-user-id="' + userId + '" data-token="' + session.token_hash + '">' +
+                                (vigilanteAdmin.strings.revoke || 'Revoke') +
+                                '</button>' +
+                                '</td>' +
+                                '</tr>';
+                        });
+                        $list.html(html);
+                    } else {
+                        $list.html('<tr><td colspan="4">' + response.data + '</td></tr>');
+                    }
+                },
+                error: function() {
+                    $list.html('<tr><td colspan="4">' + vigilanteAdmin.strings.error + '</td></tr>');
+                }
+            });
+        },
+
+        /**
+         * Format timestamp as time ago
+         */
+        timeAgo: function(timestamp) {
+            var seconds = Math.floor((Date.now() / 1000) - timestamp);
+            var intervals = [
+                { label: 'year', seconds: 31536000 },
+                { label: 'month', seconds: 2592000 },
+                { label: 'day', seconds: 86400 },
+                { label: 'hour', seconds: 3600 },
+                { label: 'minute', seconds: 60 }
+            ];
+
+            for (var i = 0; i < intervals.length; i++) {
+                var count = Math.floor(seconds / intervals[i].seconds);
+                if (count >= 1) {
+                    return count + ' ' + intervals[i].label + (count > 1 ? 's' : '') + ' ago';
+                }
+            }
+            return 'Just now';
+        }
+    };
+
+    // Initialize on document ready
+    $(document).ready(function() {
+        Vigilante_Admin.init();
+        Vigilante_Admin.initPasswordReset();
+        Vigilante_Admin.initUserApproval();
+        Vigilante_Admin.initSessionManagement();
+    });
+
+})(jQuery);

@@ -1,0 +1,1548 @@
+/**
+ * Vigilante Admin Styles
+ *
+ * @package Vigilante
+ */
+
+/* General Layout */
+.vigilante-admin-wrap {
+    max-width: 1400px;
+}
+
+.vigilante-page-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+}
+
+.vigilante-page-title .dashicons {
+    font-size: 30px;
+    width: 30px;
+    height: 30px;
+	color: #4caf50;
+}
+
+.vigilante-version {
+    font-size: 12px;
+    font-weight: normal;
+    color: #666;
+    background: #f0f0f0;
+    padding: 2px 8px;
+    border-radius: 3px;
+}
+
+/* Tabs */
+.vigilante-nav-tabs {
+    margin-bottom: 20px;
+}
+
+.vigilante-nav-tabs .vigilante-tab-disabled {
+    opacity: 0.6;
+    position: relative;
+}
+
+.vigilante-nav-tabs .vigilante-tab-disabled .vigilante-tab-off {
+    font-size: 9px;
+    background: #dc3232;
+    color: #fff;
+    padding: 1px 4px;
+    border-radius: 2px;
+    margin-left: 5px;
+    text-transform: uppercase;
+    font-weight: 600;
+}
+
+/* Disabled Module Notice */
+.vigilante-module-disabled-notice {
+    margin: 0 20px 20px 20px !important;
+}
+
+/* Disabled Form */
+.vigilante-form-disabled {
+    pointer-events: none;
+    opacity: 0.5;
+    filter: grayscale(50%);
+}
+
+.vigilante-form-disabled * {
+    cursor: not-allowed !important;
+}
+
+/* Content Layout */
+.vigilante-content {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    gap: 20px;
+    align-items: start;
+}
+
+@media screen and (max-width: 1200px) {
+    .vigilante-content {
+        grid-template-columns: 1fr;
+    }
+}
+
+.vigilante-main {
+    background: #fff;
+    border: 1px solid #c3c4c7;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+}
+
+/* Settings Sections */
+.vigilante-settings-section {
+    padding: 20px;
+    border-bottom: 1px solid #e5e5e5;
+}
+
+.vigilante-settings-section:last-child {
+    border-bottom: none;
+}
+
+/* Remove border when submit buttons follow */
+.vigilante-settings-section:last-of-type {
+    border-bottom: none;
+}
+
+.vigilante-settings-section h2 {
+    margin-top: 0;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #eee;
+}
+
+.vigilante-settings-section h3 {
+    margin-top: 20px;
+    margin-bottom: 10px;
+}
+
+/* Dashboard */
+.vigilante-dashboard {
+    padding: 20px;
+}
+
+.vigilante-status-card,
+.vigilante-modules-grid,
+.vigilante-quick-stats,
+.vigilante-presets-card {
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 4px;
+    padding: 20px;
+    margin-bottom: 20px;
+}
+
+.vigilante-status-card h2,
+.vigilante-modules-grid h2,
+.vigilante-quick-stats h2,
+.vigilante-presets-card h2 {
+    margin-top: 0;
+    margin-bottom: 15px;
+    font-size: 16px;
+}
+
+/* Security Score */
+.vigilante-security-score {
+    text-align: center;
+    padding: 20px;
+}
+
+.vigilante-score-circle {
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 10px;
+    border: 4px solid;
+}
+
+.vigilante-score-circle.vigilante-grade-a {
+    background: #e8f5e9;
+    border-color: #4caf50;
+    color: #2e7d32;
+}
+
+.vigilante-score-circle.vigilante-grade-b {
+    background: #e3f2fd;
+    border-color: #2196f3;
+    color: #1565c0;
+}
+
+.vigilante-score-circle.vigilante-grade-c {
+    background: #fff3e0;
+    border-color: #ff9800;
+    color: #e65100;
+}
+
+.vigilante-score-circle.vigilante-grade-d {
+    background: #ffebee;
+    border-color: #f44336;
+    color: #c62828;
+}
+
+.vigilante-score-circle.vigilante-grade-e {
+    background: #fce4ec;
+    border-color: #c2185b;
+    color: #880e4f;
+}
+
+.vigilante-grade {
+    font-size: 48px;
+    font-weight: bold;
+    line-height: 1;
+}
+
+.vigilante-score-text {
+    font-size: 14px;
+}
+
+/* Configuration Status Badge */
+.vigilante-config-status {
+    margin-top: 15px;
+}
+
+.vigilante-preset-badge {
+    display: inline-block;
+    padding: 5px 12px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.vigilante-preset-badge.vigilante-preset-standard {
+    background: #e3f2fd;
+    color: #1565c0;
+}
+
+.vigilante-preset-badge.vigilante-preset-maximum {
+    background: #e8f5e9;
+    color: #2e7d32;
+}
+
+.vigilante-preset-badge.vigilante-preset-custom {
+    background: #f5f5f5;
+    color: #666;
+}
+
+/* Recommendations List */
+.vigilante-recommendations {
+    margin-top: 20px;
+    padding-top: 15px;
+    border-top: 1px solid #eee;
+    text-align: left;
+}
+
+.vigilante-recommendations h4 {
+    margin: 0 0 12px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #1d2327;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.vigilante-recommendations ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.vigilante-recommendations ul.vigilante-recommendations-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px 20px;
+}
+
+.vigilante-recommendations li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-size: 13px;
+    color: #50575e;
+    line-height: 1.4;
+}
+
+.vigilante-recommendations-grid li {
+    margin-bottom: 0;
+}
+
+.vigilante-more-recommendations {
+    margin: 10px 0 0;
+    font-size: 12px;
+    color: #787c82;
+    font-style: italic;
+}
+
+.vigilante-recommendations li .dashicons {
+    flex-shrink: 0;
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+}
+
+/* Icon colors by priority class */
+.vigilante-recommendations li span.vigilante-priority-critical,
+.vigilante-recommendations li span.vigilante-priority-critical::before {
+    color: #d63638 !important;
+}
+
+.vigilante-recommendations li span.vigilante-priority-high,
+.vigilante-recommendations li span.vigilante-priority-high::before {
+    color: #dba617 !important;
+}
+
+.vigilante-recommendations li span.vigilante-priority-medium,
+.vigilante-recommendations li span.vigilante-priority-medium::before,
+.vigilante-recommendations li span.vigilante-priority-low,
+.vigilante-recommendations li span.vigilante-priority-low::before {
+    color: #72aee6 !important;
+}
+
+/* Responsive: 1 column on smaller screens */
+@media screen and (max-width: 1200px) {
+    .vigilante-recommendations ul.vigilante-recommendations-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Active Preset Card */
+.vigilante-preset-card.vigilante-preset-active {
+    position: relative;
+    border-color: var(--vigilante-brand, #4caf50);
+    background: #f8fff8;
+}
+
+.vigilante-active-indicator {
+    position: absolute;
+    top: -8px;
+    right: 15px;
+    background: var(--vigilante-brand, #4caf50);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    padding: 3px 10px;
+    border-radius: 10px;
+}
+
+/* Modules Grid */
+.vigilante-modules-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+    gap: 15px;
+}
+
+.vigilante-module-item {
+    display: flex;
+    flex-direction: column;
+    padding: 15px;
+    background: #f9f9f9;
+    border-radius: 6px;
+    border: 1px solid #e0e0e0;
+}
+
+.vigilante-module-item.enabled {
+    background: #e8f5e9;
+    border-color: #a5d6a7;
+}
+
+.vigilante-module-item.disabled {
+    background: #fafafa;
+    border-color: #e0e0e0;
+}
+
+.vigilante-module-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.vigilante-module-desc {
+    margin: 10px 0 0 20px;
+    font-size: 12px;
+    color: #666;
+    line-height: 1.4;
+}
+
+.vigilante-module-status {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.vigilante-module-item.enabled .vigilante-module-status {
+    background: #4caf50;
+}
+
+.vigilante-module-item.disabled .vigilante-module-status {
+    background: #9e9e9e;
+}
+
+.vigilante-module-item.vigilante-loading {
+    opacity: 0.7;
+    pointer-events: none;
+}
+
+.vigilante-module-item.vigilante-loading .vigilante-module-status {
+    background: #ff9800;
+    animation: pulse 0.5s infinite;
+}
+
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+}
+
+.vigilante-module-name {
+    flex: 1;
+    font-weight: 600;
+    font-size: 14px;
+}
+
+/* Toggle Switch */
+.vigilante-toggle {
+    position: relative;
+    display: inline-block;
+    width: 44px;
+    height: 24px;
+}
+
+.vigilante-toggle input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+}
+
+.vigilante-toggle-slider {
+    position: absolute;
+    cursor: pointer;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: #ccc;
+    transition: 0.3s;
+    border-radius: 24px;
+}
+
+.vigilante-toggle-slider:before {
+    position: absolute;
+    content: "";
+    height: 18px;
+    width: 18px;
+    left: 3px;
+    bottom: 3px;
+    background-color: white;
+    transition: 0.3s;
+    border-radius: 50%;
+}
+
+.vigilante-toggle input:checked + .vigilante-toggle-slider {
+    background-color: #2196f3;
+}
+
+.vigilante-toggle input:checked + .vigilante-toggle-slider:before {
+    transform: translateX(20px);
+}
+
+/* Quick Stats */
+.vigilante-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 15px;
+}
+
+@media screen and (max-width: 768px) {
+    .vigilante-stats-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+.vigilante-stat-item {
+    text-align: center;
+    padding: 15px;
+    background: #f9f9f9;
+    border-radius: 4px;
+}
+
+.vigilante-stat-number {
+    display: block;
+    font-size: 28px;
+    font-weight: bold;
+    color: #333;
+}
+
+.vigilante-stat-label {
+    font-size: 12px;
+    color: #666;
+    text-transform: uppercase;
+}
+
+/* Presets */
+.vigilante-presets-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 15px;
+    margin-top: 15px;
+}
+
+@media screen and (max-width: 600px) {
+    .vigilante-presets-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.vigilante-preset-card {
+    display: flex;
+    flex-direction: column;
+    background: #f9f9f9;
+    border: 1px solid #e0e0e0;
+    border-radius: 6px;
+    padding: 20px;
+}
+
+.vigilante-preset-card h3 {
+    margin: 0 0 10px 0;
+    font-size: 16px;
+    color: #1d2327;
+}
+
+.vigilante-preset-card p {
+    margin: 0 0 15px 0;
+    font-size: 13px;
+    color: #666;
+    line-height: 1.5;
+}
+
+.vigilante-preset-card .button {
+    width: 100%;
+    margin-top: auto;
+    flex: none;
+}
+
+.vigilante-presets-buttons {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 15px;
+}
+
+.vigilante-preset-btn {
+    flex: 1;
+    padding: 12px 20px !important;
+    height: auto !important;
+}
+
+/* Sidebar */
+.vigilante-sidebar-widget {
+    background: #fff;
+    border: 1px solid #c3c4c7;
+    padding: 15px;
+    margin-bottom: 20px;
+}
+
+.vigilante-sidebar-widget h3 {
+    margin-top: 0;
+    margin-bottom: 10px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #eee;
+}
+
+.vigilante-sidebar-widget ul {
+    margin: 10px 0;
+    padding-left: 20px;
+}
+
+.vigilante-sidebar-widget ul li {
+    margin-bottom: 5px;
+}
+
+/* Promo widgets with icons */
+.vigilante-promo-widget > .dashicons {
+    font-size: 24px;
+    width: 24px;
+    height: 24px;
+    color: #4caf50;
+    margin-bottom: 10px;
+}
+
+.vigilante-promo-widget .button {
+    margin-top: 5px;
+    width: 100%;
+    text-align: center;
+}
+
+/* Activity Log */
+.vigilante-log-filters {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 15px;
+    flex-wrap: wrap;
+}
+
+.vigilante-log-filters select,
+.vigilante-log-filters input[type="text"] {
+    min-width: 150px;
+}
+
+/* Badges */
+.vigilante-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+}
+
+.vigilante-badge-info {
+    background: #e3f2fd;
+    color: #1565c0;
+}
+
+.vigilante-badge-warning {
+    background: #fff3e0;
+    color: #e65100;
+}
+
+.vigilante-badge-critical {
+    background: #ffebee;
+    color: #c62828;
+}
+
+/* Severity rows in log */
+.vigilante-severity-warning {
+    background: #fff8e1 !important;
+}
+
+.vigilante-severity-critical {
+    background: #ffebee !important;
+}
+
+/* Tools Grid */
+.vigilante-tools-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 20px;
+    padding: 20px;
+}
+
+.vigilante-tool-card {
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 4px;
+    padding: 20px;
+}
+
+.vigilante-tool-card h3 {
+    margin-top: 0;
+    margin-bottom: 10px;
+}
+
+.vigilante-tool-card p {
+    color: #666;
+    margin-bottom: 15px;
+}
+
+.vigilante-tool-card ul {
+    margin: 0 0 15px 20px;
+    padding: 0;
+}
+
+/* Forms */
+.vigilante-settings-form .submit {
+    padding: 15px 20px;
+    background: #f6f7f7;
+    border-top: 1px solid #c3c4c7;
+    margin: 0;
+}
+
+.vigilante-save-btn {
+    min-width: 200px;
+}
+
+/* Headers Test Results */
+#vigilante-headers-result {
+    margin-top: 15px;
+    padding: 15px;
+    background: #f9f9f9;
+    border-radius: 4px;
+    display: none;
+}
+
+#vigilante-headers-result.visible {
+    display: block;
+}
+
+#vigilante-headers-result .vigilante-security-score {
+    text-align: center;
+    padding: 20px 0;
+}
+
+#vigilante-headers-result .vigilante-score-circle {
+    margin: 0 auto 10px auto;
+    display: flex;
+}
+
+#vigilante-headers-result .vigilante-grade {
+    font-size: 36px;
+}
+
+#vigilante-headers-result ul {
+    margin: 10px 0;
+    padding-left: 20px;
+}
+
+#vigilante-headers-result .enabled {
+    color: #4caf50;
+}
+
+#vigilante-headers-result .missing {
+    color: #f44336;
+}
+
+#vigilante-headers-result .warning {
+    color: #ff9800;
+}
+
+/* Loading States */
+.vigilante-loading {
+    opacity: 0.6;
+    pointer-events: none;
+}
+
+.vigilante-spinner {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    border: 2px solid #f3f3f3;
+    border-top: 2px solid #3498db;
+    border-radius: 50%;
+    animation: vigilante-spin 1s linear infinite;
+    margin-left: 5px;
+    vertical-align: middle;
+}
+
+@keyframes vigilante-spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+/* Notices */
+.vigilante-notice {
+    padding: 10px 15px;
+    border-radius: 4px;
+    margin-bottom: 15px;
+}
+
+.vigilante-notice-success {
+    background: #e8f5e9;
+    border-left: 4px solid #4caf50;
+    color: #2e7d32;
+}
+
+.vigilante-notice-error {
+    background: #ffebee;
+    border-left: 4px solid #f44336;
+    color: #c62828;
+}
+
+.vigilante-notice-warning {
+    background: #fff3e0;
+    border-left: 4px solid #ff9800;
+    color: #e65100;
+}
+
+/* Responsive */
+@media screen and (max-width: 600px) {
+    .vigilante-presets-buttons {
+        flex-direction: column;
+    }
+    
+    .vigilante-log-filters {
+        flex-direction: column;
+    }
+    
+    .vigilante-log-filters select,
+    .vigilante-log-filters input[type="text"] {
+        width: 100%;
+    }
+}
+
+/* Modal Styles */
+.vigilante-modal {
+    display: none;
+    position: fixed;
+    z-index: 100000;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+    background-color: rgba(0, 0, 0, 0.5);
+}
+
+.vigilante-modal-content {
+    background-color: #fff;
+    margin: 5% auto;
+    padding: 25px;
+    border-radius: 8px;
+    width: 90%;
+    max-width: 700px;
+    max-height: 80vh;
+    overflow-y: auto;
+    position: relative;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+}
+
+.vigilante-modal-close {
+    position: absolute;
+    right: 15px;
+    top: 10px;
+    color: #666;
+    font-size: 28px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.vigilante-modal-close:hover {
+    color: #000;
+}
+
+.vigilante-modal-content h3 {
+    margin-top: 0;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #eee;
+}
+
+#vigilante-log-details-content table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+#vigilante-log-details-content th,
+#vigilante-log-details-content td {
+    padding: 8px 12px;
+    border-bottom: 1px solid #eee;
+    text-align: left;
+    vertical-align: top;
+}
+
+#vigilante-log-details-content th {
+    width: 120px;
+    font-weight: 600;
+    color: #555;
+}
+
+#vigilante-log-details-content code {
+    word-break: break-all;
+}
+
+#vigilante-log-details-content pre {
+    background: #f5f5f5;
+    padding: 10px;
+    border-radius: 4px;
+    overflow-x: auto;
+    font-size: 12px;
+    margin: 5px 0;
+}
+
+/* File Integrity Scan Results */
+#vigilante-scan-results {
+    margin-top: 20px;
+    background: #fff;
+    border: 1px solid #c3c4c7;
+    box-shadow: 0 1px 1px rgba(0,0,0,.04);
+}
+
+#vigilante-scan-results h2 {
+    margin: 0 0 15px 0;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #eee;
+}
+
+#vigilante-scan-results .vigilante-scan-summary {
+    margin-top: 0;
+}
+
+.vigilante-scan-summary {
+    display: flex;
+    gap: 15px;
+    margin-bottom: 25px;
+    flex-wrap: wrap;
+}
+
+.vigilante-scan-stat {
+    background: #f5f5f5;
+    padding: 15px 20px;
+    border-radius: 8px;
+    text-align: center;
+    min-width: 90px;
+    border: 1px solid #ddd;
+}
+
+.vigilante-stat-number {
+    display: block;
+    font-size: 24px;
+    font-weight: bold;
+    color: #333;
+    line-height: 1.2;
+}
+
+.vigilante-stat-label {
+    display: block;
+    font-size: 10px;
+    color: #666;
+    text-transform: uppercase;
+    margin-top: 4px;
+}
+
+.vigilante-stat-ok .vigilante-stat-number {
+    color: #00a32a;
+}
+
+.vigilante-stat-modified .vigilante-stat-number {
+    color: #dba617;
+}
+
+.vigilante-stat-suspicious .vigilante-stat-number {
+    color: #d63638;
+}
+
+.vigilante-file-list {
+    margin-top: 20px;
+}
+
+.vigilante-file-list h3 {
+    margin: 0 0 5px 0;
+    font-size: 14px;
+}
+
+.vigilante-file-list .description {
+    margin: 0 0 10px 0;
+    color: #666;
+}
+
+.vigilante-suspicious-files {
+    background: #fff5f5;
+    padding: 15px;
+    border-radius: 6px;
+    border: 1px solid #f5c6c6;
+    margin-top: 20px;
+}
+
+.vigilante-suspicious-files h3 {
+    margin: 0 0 5px 0;
+}
+
+.vigilante-suspicious-files .description {
+    margin: 0 0 10px 0;
+}
+
+.vigilante-suspicious-files .wp-list-table,
+.vigilante-file-list .wp-list-table {
+    margin-top: 10px;
+    width: 100%;
+    table-layout: fixed;
+}
+
+.vigilante-file-list .wp-list-table td code {
+    word-break: break-all;
+}
+
+.vigilante-all-clear {
+    padding: 20px;
+    background: #f0fff0;
+    border-radius: 8px;
+    text-align: center;
+    font-size: 16px;
+    color: #00a32a;
+}
+
+.vigilante-all-clear .dashicons {
+    font-size: 24px;
+    width: 24px;
+    height: 24px;
+    vertical-align: middle;
+    margin-right: 8px;
+}
+
+/* Submit buttons row */
+.vigilante-submit-buttons {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: 0;
+}
+
+.vigilante-submit-buttons .button {
+    margin: 0 !important;
+}
+
+.vigilante-buttons-separator {
+    display: inline-block;
+    width: 1px;
+    height: 28px;
+    background: #c3c4c7;
+    margin: 0 5px;
+}
+
+.vigilante-reset-section-btn {
+    color: #d63638 !important;
+    border-color: #d63638 !important;
+}
+
+.vigilante-reset-section-btn:hover {
+    background: #d63638 !important;
+    color: #fff !important;
+}
+
+.vigilante-clear-scan-btn {
+    color: #d63638 !important;
+    border-color: #d63638 !important;
+}
+
+.vigilante-clear-scan-btn:hover {
+    background: #d63638 !important;
+    color: #fff !important;
+}
+
+/* =========================================================================
+   LOGIN PROTECTION STATUS SECTION
+   ========================================================================= */
+
+.vigilante-lockout-section {
+    border-top: 1px solid #c3c4c7;
+}
+
+.vigilante-lockout-section h2 {
+    margin: 0 0 15px 0;
+    padding: 0;
+    background: none;
+    border-bottom: none;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.vigilante-lockout-section h3 {
+    margin: 20px 0 15px;
+    padding: 0;
+    font-size: 13px;
+}
+
+/* Info box explaining how lockout works */
+.vigilante-lockout-info-box {
+    background: #f0f6fc;
+    border-left: 4px solid #2271b1;
+    margin: 20px;
+    padding: 15px 20px;
+    border-radius: 0 4px 4px 0;
+}
+
+.vigilante-lockout-info-box h4 {
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: #1d2327;
+}
+
+.vigilante-lockout-info-box ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.vigilante-lockout-info-box li {
+    position: relative;
+    padding-left: 20px;
+    margin-bottom: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #50575e;
+}
+
+.vigilante-lockout-info-box li:last-child {
+    margin-bottom: 0;
+}
+
+.vigilante-lockout-info-box li::before {
+    content: "ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢";
+    position: absolute;
+    left: 6px;
+    color: #2271b1;
+    font-weight: bold;
+}
+
+.vigilante-lockout-info-box li strong {
+    color: #1d2327;
+}
+
+/* Lockouts table */
+.vigilante-lockouts-table {
+    margin: 0 20px 15px;
+    width: calc(100% - 40px);
+}
+
+.vigilante-lockouts-table code {
+    background: #f0f0f1;
+    padding: 3px 6px;
+    border-radius: 3px;
+    font-size: 12px;
+}
+
+.vigilante-lockout-time {
+    font-weight: 500;
+    color: #1d2327;
+}
+
+.vigilante-lockout-remaining {
+    color: #d63638;
+    font-style: italic;
+}
+
+.vigilante-lockout-actions {
+    padding: 0 20px 20px;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+/* No lockouts state */
+.vigilante-no-lockouts {
+    text-align: center;
+    padding: 30px 20px;
+    color: #50575e;
+}
+
+.vigilante-no-lockouts .dashicons {
+    font-size: 48px;
+    width: 48px;
+    height: 48px;
+    color: #00a32a;
+    margin-bottom: 10px;
+}
+
+.vigilante-no-lockouts p {
+    margin: 0;
+    font-size: 14px;
+    color: #1d2327;
+}
+
+/* Unblock buttons */
+.vigilante-clear-lockout,
+.vigilante-clear-all-lockouts {
+    transition: all 0.2s ease;
+}
+
+.vigilante-clear-all-lockouts {
+    color: #d63638 !important;
+    border-color: #d63638 !important;
+}
+
+.vigilante-clear-all-lockouts:hover {
+    background: #d63638 !important;
+    color: #fff !important;
+}
+
+/* Method indicator badges */
+.vigilante-method-badge {
+    display: inline-block;
+    background: #dcdcde;
+    color: #1d2327;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 500;
+    text-transform: uppercase;
+    margin-left: 8px;
+    vertical-align: middle;
+}
+
+.vigilante-method-badge.php {
+    background: #8b5cf6;
+    color: #fff;
+}
+
+.vigilante-method-badge.database {
+    background: #3b82f6;
+    color: #fff;
+}
+
+.vigilante-method-badge.htaccess {
+    background: #10b981;
+    color: #fff;
+}
+
+.vigilante-method-badge.filter {
+    background: #f59e0b;
+    color: #fff;
+}
+
+.vigilante-method-badge.rewrite {
+    background: #ec4899;
+    color: #fff;
+}
+
+.vigilante-method-badge.email {
+    background: #06b6d4;
+    color: #fff;
+}
+
+.vigilante-method-badge.config {
+    background: #ea580c;
+    color: #fff;
+}
+
+.vigilante-method-badge.settings {
+    background: #64748b;
+    color: #fff;
+}
+
+.vigilante-method-badge.wpconfig {
+    background: #ea580c;
+    color: #fff;
+}
+
+/* ==========================================================================
+   Force Password Reset Section
+   ========================================================================== */
+
+.vigilante-password-reset-section {
+    margin-top: 30px;
+    padding-top: 20px;
+    border-top: 1px solid #ddd;
+}
+
+.vigilante-password-reset-box {
+    margin-bottom: 15px;
+}
+
+.vigilante-password-reset-box h3 {
+    margin-top: 0;
+    margin-bottom: 10px;
+}
+
+/* User search */
+.vigilante-user-search-wrapper {
+    position: relative;
+    max-width: 400px;
+}
+
+.vigilante-user-search-results {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    background: #fff;
+    border: 1px solid #ddd;
+    border-top: none;
+    max-height: 300px;
+    overflow-y: auto;
+    z-index: 100;
+    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+
+.vigilante-user-search-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.vigilante-user-search-list li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    border-bottom: 1px solid #eee;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.vigilante-user-search-list li:hover {
+    background: #f5f5f5;
+}
+
+.vigilante-user-search-list li.selected {
+    background: #e8f4fd;
+}
+
+.vigilante-user-search-list li:last-child {
+    border-bottom: none;
+}
+
+.vigilante-user-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+}
+
+.vigilante-user-info {
+    flex: 1;
+    line-height: 1.3;
+}
+
+.vigilante-user-roles {
+    color: #666;
+}
+
+.vigilante-no-results {
+    padding: 15px;
+    margin: 0;
+    color: #666;
+    text-align: center;
+}
+
+/* Selected users */
+.vigilante-selected-users {
+    margin-top: 15px;
+    padding: 15px;
+    background: #f9f9f9;
+    border: 1px solid #ddd;
+}
+
+.vigilante-selected-users h4 {
+    margin: 0 0 10px 0;
+}
+
+.vigilante-selected-users-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.vigilante-selected-users-list li {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: #fff;
+    border: 1px solid #ddd;
+    padding: 5px 10px;
+    border-radius: 3px;
+}
+
+.vigilante-selected-users-list .vigilante-remove-user {
+    background: none;
+    border: none;
+    color: #d63638;
+    cursor: pointer;
+    font-size: 16px;
+    line-height: 1;
+    padding: 0 2px;
+}
+
+.vigilante-selected-users-list .vigilante-remove-user:hover {
+    color: #a00;
+}
+
+/* Password reset options */
+.vigilante-password-reset-options {
+    margin-top: 15px;
+}
+
+.vigilante-password-reset-options label {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.vigilante-password-reset-options input[type="checkbox"] {
+    margin-top: 2px;
+}
+
+/* Badge for pending status */
+.vigilante-badge {
+    display: inline-block;
+    padding: 2px 6px;
+    font-size: 10px;
+    font-weight: 600;
+    border-radius: 3px;
+    text-transform: uppercase;
+}
+
+.vigilante-badge-warning {
+    background: #f0ad4e;
+    color: #fff;
+}
+
+/* ==========================================================================
+   Pending Users Section
+   ========================================================================== */
+
+.vigilante-pending-users-section {
+    margin-top: 30px;
+    padding-top: 20px;
+    border-top: 1px solid #ddd;
+}
+
+.vigilante-pending-users-section h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.vigilante-pending-users-table td {
+    vertical-align: middle;
+}
+
+.vigilante-pending-users-table td img {
+    vertical-align: middle;
+    margin-right: 8px;
+    border-radius: 50%;
+}
+
+.vigilante-pending-users-table td strong {
+    vertical-align: middle;
+}
+
+/* ==========================================================================
+   Session Management Section
+   ========================================================================== */
+
+.vigilante-session-management-section {
+    margin-top: 30px;
+    padding-top: 20px;
+    border-top: 1px solid #ddd;
+}
+
+.vigilante-sessions-table td {
+    vertical-align: middle;
+}
+
+.vigilante-sessions-table code {
+    background: #f0f0f1;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-size: 12px;
+}
+
+#vigilante-user-sessions-container {
+    background: #f9f9f9;
+    border: 1px solid #ddd;
+    padding: 15px;
+    border-radius: 4px;
+}
+
+#vigilante-user-sessions-container h4 {
+    margin-top: 0;
+    margin-bottom: 15px;
+}
+
+/* ==========================================================================
+   Tools Section - Actions and utilities
+   ========================================================================== */
+
+.vigilante-tools-section {
+    padding: 20px;
+    border-top: 1px solid #c3c4c7;
+}
+
+.vigilante-tools-header {
+    margin: 0 0 20px 0;
+    padding: 0 0 10px 0;
+    border-bottom: 1px solid #eee;
+    font-size: 16px;
+    font-weight: 600;
+    color: #1d2327;
+}
+
+.vigilante-tool-box {
+    padding: 20px;
+    margin-bottom: 20px;
+    border: 1px solid #dcdcde;
+    background: #f6f7f7;
+}
+
+.vigilante-tool-box:last-child {
+    margin-bottom: 0;
+}
+
+.vigilante-tool-box h3 {
+    margin: 0 0 10px 0;
+    padding: 0;
+    border: none;
+    font-size: 14px;
+    font-weight: 600;
+    color: #1d2327;
+}
+
+.vigilante-tool-box h4 {
+    margin: 20px 0 10px 0;
+    padding: 0;
+    border: none;
+    font-size: 13px;
+    font-weight: 600;
+    color: #1d2327;
+}
+
+.vigilante-tool-box h4:first-child {
+    margin-top: 0;
+}
+
+.vigilante-tool-box > p.description:first-of-type {
+    margin-top: 0;
+    margin-bottom: 15px;
+}
+
+/* Submit buttons inside tool-boxes */
+.vigilante-tool-box .submit {
+    margin: 15px 0 0 0;
+    padding: 0;
+    background: none;
+    border: none;
+}
+
+/* Role checkboxes in compact layout */
+.vigilante-settings-form .form-table td label[style*="display: block"] {
+    margin-bottom: 4px;
+}
+
+/* ==========================================================================
+   Responsive adjustments
+   ========================================================================== */
+
+@media screen and (max-width: 782px) {
+    .vigilante-pending-users-table td,
+    .vigilante-sessions-table td {
+        padding: 8px 10px;
+    }
+
+    .vigilante-pending-users-table .button,
+    .vigilante-sessions-table .button {
+        margin-bottom: 5px;
+    }
+    
+    .vigilante-tools-section {
+        padding: 15px;
+    }
+    
+    .vigilante-tool-box {
+        padding: 15px;
+    }
+}
+
+/* Menu badge colors - override WordPress defaults */
+#adminmenu .vigilante-badge-warning {
+    background-color: #dba617 !important;
+}
+
+/* Menu badge colors - override WordPress defaults */
+#adminmenu .vigilante-badge-warning {
+    background-color: #dba617 !important;
+}
+
+/* Fix badge number centering */
+#adminmenu #toplevel_page_vigilante .update-plugins .pending-count {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}

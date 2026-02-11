@@ -1,0 +1,344 @@
+=== Vigilante ===
+Contributors: fernandot, ayudawp
+Tags: security, firewall, 2fa, login, protection
+Requires at least: 6.2
+Tested up to: 6.9
+Requires PHP: 7.4
+Stable tag: 1.0.0
+License: GPL v2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Premium WordPress security features, 100% free. Firewall, 2FA, security headers, login protection, and file monitoring.
+
+== Description ==
+
+### Premium Security, Zero Cost
+
+Vigilante provides enterprise-level WordPress security features completely free. No premium version, no upsells, no hidden features behind paywalls.
+
+Protect your site with a complete security suite: firewall, two-factor authentication, brute force protection, security headers, file integrity monitoring, user management, and activity logging.
+
+### Instant Protection
+
+Once activated, Vigilante immediately applies essential security measures:
+
+* Firewall rules against common attacks (SQL injection, XSS, file inclusion)
+* Security headers for browser protection
+* Login attempt monitoring
+* XML-RPC blocking
+* WordPress version hiding
+* Sensitive file protection (.htaccess, wp-config.php)
+* Automatic backup of your existing configuration files
+
+### One-Click Security Presets
+
+Choose a preset and get protected instantly:
+
+**Standard** - Balanced security suitable for most websites. Enables all modules with sensible defaults that won't interfere with normal site operation.
+
+**Maximum Security** - Strictest settings for high-security sites. Tighter rate limits, stronger CSP rules, mandatory admin notifications. May require fine-tuning for some setups.
+
+You can always customize individual settings after applying a preset.
+
+### Core Security Features
+
+**Two-Factor Authentication (2FA)**
+
+Add email-based verification to your WordPress login:
+
+* One-time verification codes sent via email
+* Trusted devices feature - skip 2FA on recognized devices for 30 days
+* Role-based enforcement - require 2FA for administrators, editors, or any role
+* Easy code resend functionality
+* Configurable code expiry and attempt limits
+
+**Firewall Protection**
+
+Block malicious requests before they reach WordPress:
+
+* SQL injection blocking
+* XSS (Cross-Site Scripting) attack prevention
+* File inclusion protection (LFI/RFI)
+* Directory traversal blocking
+* Bad bot detection and blocking
+* Rate limiting against DDoS and brute force
+* IP whitelist and blacklist management
+* HTTP method restriction
+
+**Login Security**
+
+Stop unauthorized access attempts:
+
+* Limit login attempts with configurable thresholds
+* Progressive lockouts - longer blocks for repeat offenders
+* Custom login URL - hide wp-login.php from bots
+* Hide login error messages - don't reveal valid usernames
+* XML-RPC disable - block this common attack vector
+* Application passwords control
+* Admin login notifications via email
+* IP whitelist for trusted locations
+
+**User Security**
+
+Comprehensive user account protection:
+
+* Block insecure usernames (admin, test, root, etc.)
+* Force strong passwords with minimum length
+* Password expiration with configurable intervals
+* Password history - prevent reusing old passwords
+* Force password reset for all users (post-hack recovery)
+* Session limits - control concurrent logins per user
+* Session management - view and revoke active sessions
+* Email verification for new registrations
+* Registration approval workflow - manually approve new users
+* Admin account monitoring - alerts for new admins, email changes, privilege escalation
+
+**Security Headers**
+
+Achieve Grade A security ratings:
+
+* Content Security Policy (CSP) with visual builder
+* HSTS (HTTP Strict Transport Security) with preload option
+* X-Frame-Options - prevent clickjacking
+* X-Content-Type-Options - prevent MIME sniffing
+* Referrer Policy control
+* Permissions Policy (camera, microphone, geolocation)
+* Cross-Origin policies (COEP, COOP, CORP)
+* HTTPS enforcer with automatic mixed content fix
+* Built-in header testing tool
+
+**File Integrity Monitoring**
+
+Detect unauthorized changes to your files:
+
+* WordPress core verification against official checksums
+* Plugin file monitoring
+* Theme file checking
+* Uploads directory scanning for PHP files
+* Suspicious code pattern detection (eval, base64_decode, shell_exec)
+* Scheduled automatic scans (hourly, daily, weekly)
+* Email alerts when changes are detected
+* Excluded paths configuration
+
+**Activity Log**
+
+Track everything happening on your site:
+
+* Successful and failed login attempts
+* Two-factor authentication events
+* User account changes (creation, deletion, role changes)
+* Content modifications (posts, pages)
+* Plugin and theme activations/deactivations
+* Security events and blocked threats
+* Configurable retention period
+* Export logs to CSV
+* Filter by event type, user, or date
+
+**WordPress Hardening**
+
+Additional security measures:
+
+* wp-config.php security constants (DISALLOW_FILE_EDIT, etc.)
+* Comment spam protection with honeypot fields
+* Disable pingbacks and trackbacks
+* Close comments on old posts
+* WordPress head cleanup (remove version, RSD, WLW links)
+* Feed management and security
+
+**REST API Security**
+
+Control API access to your site:
+
+* Three access modes: public, authenticated only, or selective
+* Block user enumeration via REST API
+* Protect sensitive endpoints
+* Maintain compatibility with popular plugins (WooCommerce, Contact Form 7, Elementor)
+
+### Security Tools
+
+Utilities included at no extra cost:
+
+* **Export/Import Settings** - Transfer your configuration between sites
+* **Manual Backup** - Create backups of .htaccess and wp-config.php on demand
+* **Reset to Defaults** - Start fresh with one click
+
+### Safe by Design
+
+**Automatic Backup System**
+
+Your existing .htaccess, wp-config.php, and robots.txt are automatically backed up before any modifications. Backups include integrity verification (MD5 checksums) and are stored safely in wp-content/vigilante-backups/, persisting through plugin updates.
+
+**Clean Rollback**
+
+When you deactivate Vigilante, all security rules are automatically removed and your original configuration files are restored. No leftover code, no broken sites.
+
+== Installation ==
+
+1. Upload the plugin files to `/wp-content/plugins/vigilante/` or install directly from the WordPress plugin repository
+2. Activate the plugin through the 'Plugins' menu in WordPress
+3. Go to 'Vigilante' in the admin menu
+4. Apply a security preset or customize individual module settings
+
+**Requirements:**
+
+* WordPress 6.2 or higher
+* PHP 7.4 or higher
+* Apache or LiteSpeed server (for .htaccess features)
+* SSL certificate recommended for HSTS
+
+== Frequently Asked Questions ==
+
+= Will this plugin slow down my site? =
+
+No. Vigilante is optimized for performance. The firewall uses efficient pattern matching, database queries are cached with transients, and .htaccess rules execute at server level before PHP even loads.
+
+= What happens when I activate the plugin? =
+
+Vigilante immediately creates a backup of your existing .htaccess and wp-config.php files, then applies default security settings. All 8 modules are enabled with balanced defaults suitable for most sites.
+
+= What happens when I deactivate the plugin? =
+
+All security modifications are automatically reverted. The .htaccess rules are removed, wp-config.php constants are restored to their original values, and scheduled tasks are cleared. Your site returns to its pre-Vigilante state.
+
+= How does two-factor authentication work? =
+
+After entering your username and password, you receive a 6-digit verification code via email. Enter this code to complete login. You can optionally mark your device as trusted to skip 2FA for 30 days on that browser.
+
+= What if I don't receive the 2FA code? =
+
+Check your spam folder first. You can click "Resend code" on the verification form. Codes expire after 10 minutes by default. If issues persist, an administrator can temporarily disable 2FA from the plugin settings.
+
+= Which user roles require 2FA? =
+
+By default, 2FA is enforced for administrators and editors. You can customize which roles require 2FA in the Login Security settings, or exclude specific users.
+
+= How do I recover if I'm locked out? =
+
+Access your site via FTP/SFTP and either rename the plugin folder to disable it temporarily, or delete the `vigilante_login_attempts` table rows for your IP address in the database.
+
+= Will the firewall block legitimate users? =
+
+The firewall is configured to allow normal WordPress operations, including the block editor, REST API, and popular page builders. If you experience issues, you can whitelist specific IPs or adjust rate limiting thresholds.
+
+= Can I use this with other security plugins? =
+
+While Vigilante works standalone, running multiple security plugins can cause conflicts. We recommend testing in a staging environment first if you need to combine security solutions.
+
+= Does this work with caching plugins? =
+
+Yes. Vigilante is compatible with popular caching plugins. The firewall runs before cache layers, and .htaccess rules don't interfere with caching mechanisms.
+
+= Does this work with WooCommerce? =
+
+Yes. Vigilante includes compatibility settings for WooCommerce. The REST API security module automatically allows WooCommerce endpoints, and the firewall won't block payment gateway connections.
+
+= How do I test my security headers? =
+
+Use the built-in header testing tool in the Security Headers tab, or visit securityheaders.com with your site URL to get a security grade.
+
+= What is password expiration? =
+
+You can require users to change their passwords after a set number of days (30, 60, 90, etc.). Users receive warnings before expiration and are forced to change their password on next login when it expires. Password history prevents reusing recent passwords.
+
+= What is registration approval? =
+
+When enabled, new user registrations require manual approval by an administrator before the account becomes active. Pending users cannot log in until approved. You can configure auto-rejection after a set number of days.
+
+= What does email verification do? =
+
+New users must verify their email address by clicking a link before their account becomes active. This prevents fake registrations and ensures valid contact information.
+
+= How do session limits work? =
+
+You can limit how many concurrent sessions each user can have. When the limit is reached, either the new login is blocked or the oldest session is terminated, depending on your configuration.
+
+= Can I export the activity log? =
+
+Yes. The activity log can be exported to CSV format for external analysis or compliance reporting. You can also filter logs by event type, user, or date range before exporting.
+
+= What files does the integrity scanner check? =
+
+The scanner compares WordPress core files, plugin files, and theme files against official checksums from WordPress.org. It also scans the uploads directory for suspicious PHP files and detects common malware patterns.
+
+= How often does the file integrity scan run? =
+
+You can configure automatic scans to run hourly, daily, or weekly. You can also run manual scans at any time. When changes are detected, you can receive email notifications.
+
+= What is the difference between Standard and Maximum presets? =
+
+Standard applies balanced settings suitable for most sites. Maximum applies stricter rules: lower rate limits, tighter CSP policies, required admin notifications, session limits, and more aggressive hardening. Maximum may require adjustments for sites with complex functionality.
+
+= Where are backups stored? =
+
+Backups are stored in wp-content/vigilante-backups/. This location persists through plugin updates. The directory is protected with .htaccess rules to prevent direct access.
+
+== Screenshots ==
+
+1. Security Dashboard - Security score, module controls, and preset selection
+2. Quick Configuration Presets - Standard and Maximum security with one click
+3. Two-Factor Authentication - Email-based 2FA with trusted devices
+4. Login Security - Brute force protection, lockouts, and custom login URL
+5. User Security - Complete user protection tools and settings
+6. Password Expiration - Force periodic password changes with history
+7. Registration Approval and Session Limits - Control new users and concurrent logins
+8. File Integrity - Scanner settings and verification results
+9. Activity Log - Filterable event viewer with export option
+
+== Changelog ==
+
+= 1.0.0 =
+* Initial release
+* Two-factor authentication via email with trusted device support
+* Role-based 2FA enforcement
+* Advanced PHP-based firewall with SQL injection, XSS, and file inclusion protection
+* Rate limiting with configurable thresholds
+* IP whitelist and blacklist management
+* Complete security headers implementation (CSP, HSTS, X-Frame-Options, Permissions Policy)
+* Built-in security header testing tool
+* HTTPS enforcer with mixed content detection
+* Login security with brute force protection and progressive lockouts
+* Custom login URL support
+* XML-RPC and application passwords control
+* User security with insecure username blocking
+* Strong password enforcement with minimum length
+* Password expiration with history tracking
+* Force password reset for all users
+* Session management and concurrent session limits
+* Email verification for new registrations
+* Registration approval workflow
+* Admin account monitoring and alerts
+* WordPress hardening (wp-config constants, comment security, head cleanup)
+* Feed management and security
+* REST API security with selective endpoint protection
+* User enumeration prevention
+* Activity log with configurable event tracking
+* Log export to CSV and filtering
+* File integrity monitoring against WordPress.org checksums
+* Scheduled scans with email notifications
+* Suspicious code pattern detection
+* Settings export and import
+* Manual backup creation tool
+* Two configuration presets (Standard, Maximum Security)
+* Automatic backup and restoration system
+* Clean rollback on deactivation
+* Full admin interface with tabbed settings
+
+== Upgrade Notice ==
+
+= 1.0.0 =
+Initial release. Please backup your site before installing any security plugin.
+
+== Support ==
+
+Need help or have suggestions?
+
+* [Official website](https://servicios.ayudawp.com/)
+* [WordPress support forum](https://wordpress.org/support/plugin/vigilante/)
+* [YouTube channel](https://www.youtube.com/AyudaWordPressES)
+* [Documentation and tutorials](https://ayudawp.com/)
+
+Love the plugin? Please leave us a 5-star review and help spread the word!
+
+== About AyudaWP ==
+
+We are specialists in WordPress security, SEO, and performance optimization plugins. We create tools that solve real problems for WordPress site owners while maintaining the highest coding standards and accessibility requirements.
