@@ -579,39 +579,41 @@
             results.suspicious = results.suspicious || [];
             results.missing = results.missing || [];
             
-            var html = '<h2>Scan Results</h2>';
+            var strings = vigilanteAdmin.strings;
+            
+            var html = '<h2>' + strings.scanResults + '</h2>';
             html += '<div class="vigilante-scan-summary">';
             html += '<div class="vigilante-scan-stat vigilante-stat-ok">';
             html += '<span class="vigilante-stat-number">' + (results.ok || 0) + '</span>';
-            html += '<span class="vigilante-stat-label">OK</span>';
+            html += '<span class="vigilante-stat-label">' + strings.ok + '</span>';
             html += '</div>';
             html += '<div class="vigilante-scan-stat vigilante-stat-modified">';
             html += '<span class="vigilante-stat-number">' + results.modified.length + '</span>';
-            html += '<span class="vigilante-stat-label">Modified</span>';
+            html += '<span class="vigilante-stat-label">' + strings.modified + '</span>';
             html += '</div>';
             html += '<div class="vigilante-scan-stat vigilante-stat-suspicious">';
             html += '<span class="vigilante-stat-number">' + results.suspicious.length + '</span>';
-            html += '<span class="vigilante-stat-label">Suspicious</span>';
+            html += '<span class="vigilante-stat-label">' + strings.suspicious + '</span>';
             html += '</div>';
             html += '<div class="vigilante-scan-stat">';
             html += '<span class="vigilante-stat-number">' + (results.scanned || 0) + '</span>';
-            html += '<span class="vigilante-stat-label">Total Scanned</span>';
+            html += '<span class="vigilante-stat-label">' + strings.totalScanned + '</span>';
             html += '</div>';
             html += '</div>';
 
             // Suspicious files table
             if (results.suspicious.length > 0) {
                 html += '<div class="vigilante-file-list vigilante-suspicious-files">';
-                html += '<h3 style="color: #d63638;">Suspicious Files</h3>';
-                html += '<p class="description" style="color: #d63638;">These files may contain malicious code or are in unexpected locations. Review immediately!</p>';
+                html += '<h3 style="color: #d63638;">' + strings.suspiciousFiles + '</h3>';
+                html += '<p class="description" style="color: #d63638;">' + strings.suspiciousWarning + '</p>';
                 html += '<table class="wp-list-table widefat fixed striped">';
-                html += '<thead><tr><th>File</th><th style="width: 200px;">Reason</th><th style="width: 120px;">Type</th></tr></thead>';
+                html += '<thead><tr><th>' + strings.file + '</th><th style="width: 200px;">' + strings.reason + '</th><th style="width: 120px;">' + strings.type + '</th></tr></thead>';
                 html += '<tbody>';
                 results.suspicious.forEach(function(file) {
                     html += '<tr>';
                     html += '<td><code style="color: #d63638;">' + file.file + '</code></td>';
-                    html += '<td>' + (file.reason || 'Unknown') + '</td>';
-                    html += '<td>' + (file.type || 'unknown') + '</td>';
+                    html += '<td>' + (file.reason || strings.unknown) + '</td>';
+                    html += '<td>' + (file.type || strings.unknown) + '</td>';
                     html += '</tr>';
                 });
                 html += '</tbody></table>';
@@ -621,15 +623,15 @@
             // Modified files table
             if (results.modified.length > 0) {
                 html += '<div class="vigilante-file-list">';
-                html += '<h3>Modified Files</h3>';
-                html += '<p class="description">These files differ from the original WordPress or plugin versions.</p>';
+                html += '<h3>' + strings.modifiedFiles + '</h3>';
+                html += '<p class="description">' + strings.modifiedDescription + '</p>';
                 html += '<table class="wp-list-table widefat fixed striped">';
-                html += '<thead><tr><th>File</th><th style="width: 100px;">Type</th></tr></thead>';
+                html += '<thead><tr><th>' + strings.file + '</th><th style="width: 100px;">' + strings.type + '</th></tr></thead>';
                 html += '<tbody>';
                 results.modified.forEach(function(file) {
                     html += '<tr>';
                     html += '<td><code>' + file.file + '</code></td>';
-                    html += '<td>' + (file.type || 'unknown') + '</td>';
+                    html += '<td>' + (file.type || strings.unknown) + '</td>';
                     html += '</tr>';
                 });
                 html += '</tbody></table>';
@@ -637,7 +639,7 @@
             }
 
             if (results.modified.length === 0 && results.suspicious.length === 0) {
-                html += '<div class="vigilante-all-clear"><span class="dashicons dashicons-yes-alt"></span> All files verified - no issues found!</div>';
+                html += '<div class="vigilante-all-clear"><span class="dashicons dashicons-yes-alt"></span> ' + strings.allClear + '</div>';
             }
 
             $container.html(html).show();

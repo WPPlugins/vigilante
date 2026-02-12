@@ -62,11 +62,11 @@ class Vigilante_File_Integrity {
     private $scan_start_time = 0;
 
     /**
-     * Maximum scan time in seconds (default 25s to stay under 30s PHP limit)
+     * Maximum scan time in seconds (default 60s for thorough scanning)
      *
      * @var int
      */
-    private $max_scan_time = 25;
+    private $max_scan_time = 60;
 
     /**
      * Constructor
@@ -158,6 +158,13 @@ class Vigilante_File_Integrity {
         // Use settings from options page
         $options = is_array( $this->options ) ? $this->options : array();
 
+        // Scan uploads for suspicious files FIRST (highest security priority)
+        // PHP files in uploads are almost always malware
+        if ( ! empty( $options['scan_uploads'] ) && ! $this->is_time_exceeded() ) {
+            $upload_results = $this->scan_uploads();
+            $results['suspicious'] = array_merge( $results['suspicious'], $upload_results );
+        }
+
         // Scan core files
         if ( ! empty( $options['scan_core'] ) && ! $this->is_time_exceeded() ) {
             $core_results = $this->scan_core_files();
@@ -174,12 +181,6 @@ class Vigilante_File_Integrity {
         if ( ! empty( $options['scan_themes'] ) && ! $this->is_time_exceeded() ) {
             $theme_results = $this->scan_themes();
             $results = $this->merge_results( $results, $theme_results );
-        }
-
-        // Scan uploads for suspicious files
-        if ( ! empty( $options['scan_uploads'] ) && ! $this->is_time_exceeded() ) {
-            $upload_results = $this->scan_uploads();
-            $results['suspicious'] = array_merge( $results['suspicious'], $upload_results );
         }
 
         // Mark as incomplete if time was exceeded
@@ -583,7 +584,7 @@ class Vigilante_File_Integrity {
         $suspicious = array();
         $upload_dir = wp_upload_dir();
         $base_dir = $upload_dir['basedir'];
-        $max_files = 2000; // Limit to prevent timeout
+        $max_files = 10000; // Increased limit for thorough scanning
         $files_checked = 0;
 
         if ( ! is_dir( $base_dir ) ) {

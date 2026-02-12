@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.3
+Stable tag: 1.0.4
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -285,6 +285,13 @@ Backups are stored in wp-content/vigilante-backups/. This location persists thro
 
 == Changelog ==
 
+= 1.0.4 =
+* Fixed: File Integrity scan results are now fully translatable
+* Fixed: File Integrity scanner now reliably detects suspicious files in uploads
+* Improved: Uploads directory is now scanned first for faster malware detection
+* Improved: Scan time limit increased from 25 to 60 seconds for thorough scanning
+* Improved: File limit in uploads scan increased from 2,000 to 10,000 files
+
 = 1.0.3 =
 * Fixed: Security Headers test button and results are now fully translatable
 * Improved: Custom plugin icon now displayed in settings page header
@@ -342,6 +349,9 @@ Backups are stored in wp-content/vigilante-backups/. This location persists thro
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.0.4 =
+File Integrity scanner improvements. Suspicious files in uploads are now detected reliably.
 
 = 1.0.1 =
 Important compatibility fix for plugins using REST API. After updating, go to Vigilante settings and save your Firewall settings to regenerate htaccess rules.
