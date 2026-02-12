@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -285,6 +285,9 @@ Backups are stored in wp-content/vigilante-backups/. This location persists thro
 9. Activity Log - Filterable event viewer with export option
 
 == Changelog ==
+
+= 1.0.2 =
+* Improved: Settings page now uses full available width for better tab display
 
 = 1.0.1 =
 * Fixed: REST API compatibility with plugins using PUT/DELETE methods
