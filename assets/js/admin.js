@@ -758,7 +758,7 @@
             var $btn = $(e.currentTarget);
             var $results = $('#vigilante-headers-result');
 
-            $btn.prop('disabled', true).html(vigilanteAdmin.strings.loading + ' <span class="vigilante-spinner"></span>');
+            $btn.prop('disabled', true).html(vigilanteAdmin.strings.testing + ' <span class="vigilante-spinner"></span>');
 
             $.ajax({
                 url: vigilanteAdmin.ajaxUrl,
@@ -775,7 +775,7 @@
                     }
                 },
                 complete: function() {
-                    $btn.prop('disabled', false).text('Test Headers');
+                    $btn.prop('disabled', false).text(vigilanteAdmin.strings.testHeaders);
                 }
             });
         },
@@ -789,11 +789,11 @@
             html += '<div class="vigilante-score-circle ' + gradeClass + '">';
             html += '<span class="vigilante-grade">' + results.grade + '</span>';
             html += '</div>';
-            html += '<p style="text-align: center;"><strong>Score:</strong> ' + Math.round(results.score) + '%</p>';
+            html += '<p style="text-align: center;"><strong>' + vigilanteAdmin.strings.score + ':</strong> ' + Math.round(results.score) + '%</p>';
             html += '</div>';
 
             if (results.headers.length > 0) {
-                html += '<p><strong>Enabled headers:</strong></p><ul>';
+                html += '<p><strong>' + vigilanteAdmin.strings.enabledHeaders + ':</strong></p><ul>';
                 results.headers.forEach(function(header) {
                     html += '<li class="enabled">&#10003; ' + header + '</li>';
                 });
@@ -801,7 +801,7 @@
             }
 
             if (results.missing.length > 0) {
-                html += '<p><strong>Missing headers:</strong></p><ul>';
+                html += '<p><strong>' + vigilanteAdmin.strings.missingHeaders + ':</strong></p><ul>';
                 results.missing.forEach(function(header) {
                     html += '<li class="missing">&#10007; ' + header + '</li>';
                 });
@@ -809,7 +809,7 @@
             }
 
             if (results.warnings && results.warnings.length > 0) {
-                html += '<p><strong>Warnings:</strong></p><ul>';
+                html += '<p><strong>' + vigilanteAdmin.strings.warnings + ':</strong></p><ul>';
                 results.warnings.forEach(function(warning) {
                     html += '<li class="warning">&#9888; ' + warning + '</li>';
                 });

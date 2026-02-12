@@ -552,6 +552,13 @@ class Vigilante_Admin {
                 'skipped'           => __( 'skipped', 'vigilante' ),
                 'failed'            => __( 'failed', 'vigilante' ),
                 'customConfig'      => __( 'Custom Configuration', 'vigilante' ),
+                // Header tester strings
+                'testHeaders'       => __( 'Test Headers', 'vigilante' ),
+                'testing'           => __( 'Testing...', 'vigilante' ),
+                'score'             => __( 'Score', 'vigilante' ),
+                'enabledHeaders'    => __( 'Enabled headers', 'vigilante' ),
+                'missingHeaders'    => __( 'Missing headers', 'vigilante' ),
+                'warnings'          => __( 'Warnings', 'vigilante' ),
             ),
         ) );
 
@@ -579,8 +586,9 @@ class Vigilante_Admin {
         // Activation notice
         if ( get_transient( 'vigilante_activated' ) ) {
             ?>
-            <div class="notice notice-success is-dismissible">
+            <div class="notice notice-success is-dismissible vigilante-activation-notice">
                 <p>
+                    <span class="dashicons dashicons-shield vigilante-notice-icon"></span>
                     <strong><?php esc_html_e( 'Vigilante activated successfully!', 'vigilante' ); ?></strong>
                     <?php esc_html_e( 'Security protection is now active.', 'vigilante' ); ?>
                     <a href="<?php echo esc_url( admin_url( 'admin.php?page=vigilante' ) ); ?>">
@@ -606,7 +614,7 @@ class Vigilante_Admin {
         ?>
         <div class="wrap vigilante-admin-wrap">
             <h1 class="vigilante-page-title">
-                <span class="dashicons dashicons-shield"></span>
+                <img src="<?php echo esc_url( VIGILANTE_ASSETS_URL . 'images/icon.png' ); ?>" alt="Vigilante" class="vigilante-title-icon">
                 <?php esc_html_e( 'Vigilante', 'vigilante' ); ?>
                 <span class="vigilante-version">v<?php echo esc_html( VIGILANTE_VERSION ); ?></span>
             </h1>
@@ -3566,21 +3574,33 @@ class Vigilante_Admin {
                 $wpconfig->remove_constants();
             }
 
-            // Apply WordPress options for comments
+            // Apply WordPress options for comments/pingbacks
             $hardening_options = $all_options['wp_hardening'] ?? array();
 
             if ( $hardening_enabled ) {
+                // Pingbacks
                 if ( ! empty( $hardening_options['disable_pingbacks'] ) ) {
                     update_option( 'default_pingback_flag', 0 );
-                    update_option( 'default_ping_status', 'closed' );
+                } else {
+                    // Restore default: pingbacks enabled
+                    update_option( 'default_pingback_flag', 1 );
                 }
 
-                if ( ! empty( $hardening_options['disable_trackbacks'] ) ) {
+                // Trackbacks and ping status
+                // Only close if either pingbacks OR trackbacks are disabled
+                if ( ! empty( $hardening_options['disable_pingbacks'] ) || ! empty( $hardening_options['disable_trackbacks'] ) ) {
                     update_option( 'default_ping_status', 'closed' );
+                } else {
+                    // Restore default: pings open
+                    update_option( 'default_ping_status', 'open' );
                 }
 
+                // Comment moderation
                 if ( ! empty( $hardening_options['require_comment_moderation'] ) ) {
                     update_option( 'comment_moderation', 1 );
+                } else {
+                    // Restore default: no moderation required
+                    update_option( 'comment_moderation', 0 );
                 }
             }
         }
@@ -3654,20 +3674,32 @@ class Vigilante_Admin {
         }
 
         // Apply WordPress options for comments/pingbacks
-        if ( $hardening_enabled ) {
-            $hardening_options = $all_options['wp_hardening'] ?? array();
+        $hardening_options = $all_options['wp_hardening'] ?? array();
 
+        if ( $hardening_enabled ) {
+            // Pingbacks
             if ( ! empty( $hardening_options['disable_pingbacks'] ) ) {
                 update_option( 'default_pingback_flag', 0 );
-                update_option( 'default_ping_status', 'closed' );
+            } else {
+                // Restore default: pingbacks enabled
+                update_option( 'default_pingback_flag', 1 );
             }
 
-            if ( ! empty( $hardening_options['disable_trackbacks'] ) ) {
+            // Trackbacks and ping status
+            // Only close if either pingbacks OR trackbacks are disabled
+            if ( ! empty( $hardening_options['disable_pingbacks'] ) || ! empty( $hardening_options['disable_trackbacks'] ) ) {
                 update_option( 'default_ping_status', 'closed' );
+            } else {
+                // Restore default: pings open
+                update_option( 'default_ping_status', 'open' );
             }
 
+            // Comment moderation
             if ( ! empty( $hardening_options['require_comment_moderation'] ) ) {
                 update_option( 'comment_moderation', 1 );
+            } else {
+                // Restore default: no moderation required
+                update_option( 'comment_moderation', 0 );
             }
         }
 

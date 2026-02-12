@@ -1,10 +1,10 @@
-=== Vigilante ===
+=== Vigilante - 100% Free Security Suite: Firewall, 2FA, Login, Headers, Scanner…   ===
 Contributors: fernandot, ayudawp
 Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -275,16 +275,20 @@ Backups are stored in wp-content/vigilante-backups/. This location persists thro
 == Screenshots ==
 
 1. Security Dashboard - Security score, module controls, and preset selection
-2. Quick Configuration Presets - Standard and Maximum security with one click
-3. Two-Factor Authentication - Email-based 2FA with trusted devices
-4. Login Security - Brute force protection, lockouts, and custom login URL
-5. User Security - Complete user protection tools and settings
-6. Password Expiration - Force periodic password changes with history
-7. Registration Approval and Session Limits - Control new users and concurrent logins
-8. File Integrity - Scanner settings and verification results
-9. Activity Log - Filterable event viewer with export option
+2. Two-Factor Authentication - Email-based 2FA with trusted devices
+3. Login Security - Brute force protection, lockouts, and custom login URL
+4. User Security - Complete user protection tools and settings
+5. Password Expiration - Force periodic password changes with history
+6. Registration Approval and Session Limits - Control new users and concurrent logins
+7. File Integrity - Scanner settings and verification results
+8. Activity Log - Filterable event viewer with export option
 
 == Changelog ==
+
+= 1.0.3 =
+* Fixed: Security Headers test button and results are now fully translatable
+* Improved: Custom plugin icon now displayed in settings page header
+* Improved: Activation notice now includes shield dashicon
 
 = 1.0.2 =
 * Improved: Settings page now uses full available width for better tab display
