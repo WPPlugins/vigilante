@@ -541,8 +541,8 @@ class Vigilante_Wpconfig_Security {
         // Find the best place to insert constants
         $inserted = false;
 
-        // Method 1: Before "That's all, stop editing" comment
-        if ( preg_match( "/(\/\*[^*]*That's all, stop editing[^*]*\*\/)/i", $content, $matches ) ) {
+        // Method 1: Before ABSPATH definition (language-independent, most reliable)
+        if ( preg_match( '/(if\s*\(\s*!\s*defined\s*\(\s*[\'"]ABSPATH[\'"]\s*\)\s*\))/i', $content, $matches ) ) {
             $content = str_replace(
                 $matches[1],
                 $constants . "\n" . $matches[1],
@@ -551,7 +551,7 @@ class Vigilante_Wpconfig_Security {
             $inserted = true;
         }
 
-        // Method 2: Before require_once wp-settings.php
+        // Method 2: Before require_once wp-settings.php (language-independent)
         if ( ! $inserted && preg_match( '/(require[_once\s\(]+[\'"]?.*wp-settings\.php[\'"]?\s*\)?;)/i', $content, $matches ) ) {
             $content = str_replace(
                 $matches[1],
@@ -561,8 +561,8 @@ class Vigilante_Wpconfig_Security {
             $inserted = true;
         }
 
-        // Method 3: Before ABSPATH definition
-        if ( ! $inserted && preg_match( '/(if\s*\(\s*!\s*defined\s*\(\s*[\'"]ABSPATH[\'"]\s*\)\s*\))/i', $content, $matches ) ) {
+        // Method 3: Before "That's all, stop editing" comment (English only - fallback)
+        if ( ! $inserted && preg_match( "/(\/\*[^*]*That's all, stop editing[^*]*\*\/)/i", $content, $matches ) ) {
             $content = str_replace(
                 $matches[1],
                 $constants . "\n" . $matches[1],

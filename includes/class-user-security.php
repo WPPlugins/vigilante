@@ -476,7 +476,7 @@ class Vigilante_User_Security {
                     'admin_email_change',
                     sprintf(
                         /* translators: 1: Username, 2: Old email, 3: New email */
-                        __( 'Administrator email changed for user "%1$s": %2$s â†’ %3$s', 'vigilante' ),
+                        __( 'Administrator email changed for user "%1$s": %2$s → %3$s', 'vigilante' ),
                         $user->user_login,
                         $old_user_data->user_email,
                         $user->user_email
@@ -594,7 +594,7 @@ class Vigilante_User_Security {
                 'role_changed',
                 sprintf(
                     /* translators: 1: Username, 2: Old role, 3: New role */
-                    __( 'User role changed for %1$s: %2$s â†’ %3$s', 'vigilante' ),
+                    __( 'User role changed for %1$s: %2$s → %3$s', 'vigilante' ),
                     $user->user_login,
                     implode( ', ', $old_roles ),
                     $new_role
@@ -2042,7 +2042,7 @@ class Vigilante_User_Security {
     public function handle_email_verification() {
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- only checking parameter presence for branching, no data modification.
         if ( empty( $_GET['vigilante_verify'] ) ) {
-            // Check for resend request — user_id is read before wp_verify_nonce()
+            // Check for resend request  -  user_id is read before wp_verify_nonce()
             // because the nonce action is user-specific. Nonce verified immediately after.
             // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- nonce verified below after extracting user_id for the action string.
             if ( ! empty( $_GET['vigilante_resend'] ) && ! empty( $_GET['user_id'] ) ) {
@@ -2070,7 +2070,7 @@ class Vigilante_User_Security {
         }
 
         // Email verification uses a cryptographic token instead of a nonce,
-        // since nonces are session-bound and expire — unsuitable for email links.
+        // since nonces are session-bound and expire  -  unsuitable for email links.
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- token-based verification below.
         $user_id = isset( $_GET['user_id'] ) ? absint( $_GET['user_id'] ) : 0;
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- token-based verification below.

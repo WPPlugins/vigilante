@@ -248,10 +248,13 @@ class Vigilante_Htaccess_Protection {
 
         // Option: limit_http_methods
         // UI: "Limit HTTP Methods" checkbox
+        // Note: REST API excluded - needs PUT, PATCH, DELETE for plugins like SiteGround Optimizer
         if ( ! empty( $this->options['limit_http_methods'] ) ) {
             $rules[] = '# Block suspicious HTTP methods (allow only GET, POST, HEAD)';
+            $rules[] = '# Exception: REST API endpoints need PUT, PATCH, DELETE';
             $rules[] = '<IfModule mod_rewrite.c>';
             $rules[] = '    RewriteEngine On';
+            $rules[] = '    RewriteCond %{REQUEST_URI} !^/wp-json/ [NC]';
             $rules[] = '    RewriteCond %{REQUEST_METHOD} ^(connect|debug|delete|move|put|trace|track) [NC]';
             $rules[] = '    RewriteRule .* - [F,L]';
             $rules[] = '</IfModule>';

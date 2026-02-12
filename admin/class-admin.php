@@ -2994,6 +2994,15 @@ class Vigilante_Admin {
             if ( ! $old_2fa_enabled && $new_2fa_enabled && $notify_on_enable ) {
                 $send_2fa_notification = true;
             }
+            
+            // Auto-enable redirect_wp_login when custom_login_url is set
+            // Having a custom login URL without hiding wp-login.php doesn't make security sense
+            if ( isset( $data['login_security']['custom_login_url'] ) ) {
+                $custom_url = sanitize_text_field( $data['login_security']['custom_login_url'] );
+                if ( ! empty( $custom_url ) ) {
+                    $data['login_security']['redirect_wp_login'] = '1';
+                }
+            }
         }
 
         // Get defaults
@@ -3024,6 +3033,9 @@ class Vigilante_Admin {
                 
                 // Save the processed section
                 $saved_options[ $section ] = $processed;
+                
+                // Clear active preset when any section settings change
+                update_option( 'vigilante_active_preset', '' );
             }
         }
 
@@ -3193,6 +3205,27 @@ class Vigilante_Admin {
                 } else {
                     // String (default)
                     $result[ $key ] = sanitize_text_field( $value );
+                }
+            }
+        }
+        
+        // Handle unchecked checkboxes: HTML forms don't submit unchecked boxes
+        // If a boolean field exists in defaults but NOT in submitted_data, set it to false
+        foreach ( $defaults as $key => $default_value ) {
+            if ( is_bool( $default_value ) && ! array_key_exists( $key, $submitted_data ) ) {
+                $result[ $key ] = false;
+            } elseif ( is_array( $default_value ) && ! isset( $submitted_data[ $key ] ) ) {
+                // Recursively handle nested arrays (like rate_limiting, two_factor, etc.)
+                foreach ( $default_value as $nested_key => $nested_default ) {
+                    if ( is_bool( $nested_default ) && isset( $result[ $key ] ) && is_array( $result[ $key ] ) ) {
+                        // Check if nested key was NOT submitted
+                        $nested_submitted = isset( $submitted_data[ $key ] ) && is_array( $submitted_data[ $key ] ) 
+                            ? $submitted_data[ $key ] 
+                            : array();
+                        if ( ! array_key_exists( $nested_key, $nested_submitted ) ) {
+                            $result[ $key ][ $nested_key ] = false;
+                        }
+                    }
                 }
             }
         }

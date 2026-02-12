@@ -274,7 +274,7 @@ class Vigilante_Settings {
                     'enabled'           => false,
                     'max_sessions'      => 3,
                     'behavior'          => 'block_new',
-                    'exclude_admins'    => true,
+                    'exclude_admins'    => false,
                 ),
 
                 // Password expiration

@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -286,6 +286,17 @@ Backups are stored in wp-content/vigilante-backups/. This location persists thro
 
 == Changelog ==
 
+= 1.0.1 =
+* Fixed: REST API compatibility with plugins using PUT/DELETE methods
+* Fixed: wp-config.php constant insertion now works correctly on non-English WordPress installations
+* Fixed: WP Hardening options now properly apply when unchecking (disabling) settings
+* Fixed: Custom configuration detection now triggers when changing any section settings
+* Fixed: Corrupted UTF-8 characters in activity log messages and CSS
+* Improved: Custom login URL now automatically enables wp-login.php redirect to 404
+* Improved: Session limits no longer exclude administrators by default for better security
+* Improved: Dashboard "Custom Configuration" badge now uses more visible orange color
+* Improved: htaccess HTTP method restrictions now exclude REST API endpoints
+
 = 1.0.0 =
 * Initial release
 * Two-factor authentication via email with trusted device support
@@ -324,6 +335,9 @@ Backups are stored in wp-content/vigilante-backups/. This location persists thro
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.0.1 =
+Important compatibility fix for plugins using REST API. After updating, go to Vigilante settings and save your Firewall settings to regenerate htaccess rules.
 
 = 1.0.0 =
 Initial release. Please backup your site before installing any security plugin.
