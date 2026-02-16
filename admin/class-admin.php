@@ -136,6 +136,11 @@ class Vigilante_Admin {
         add_action( 'wp_ajax_vigilante_get_user_sessions', array( $this, 'ajax_get_user_sessions' ) );
         add_action( 'wp_ajax_vigilante_revoke_session', array( $this, 'ajax_revoke_session' ) );
         add_action( 'wp_ajax_vigilante_revoke_all_sessions', array( $this, 'ajax_revoke_all_sessions' ) );
+
+        // Under Attack mode AJAX handlers
+        add_action( 'wp_ajax_vigilante_activate_under_attack', array( $this, 'ajax_activate_under_attack' ) );
+        add_action( 'wp_ajax_vigilante_deactivate_under_attack', array( $this, 'ajax_deactivate_under_attack' ) );
+        add_action( 'wp_ajax_vigilante_under_attack_status', array( $this, 'ajax_under_attack_status' ) );
     }
 
     /**
@@ -535,6 +540,10 @@ class Vigilante_Admin {
             'nonce'         => wp_create_nonce( 'vigilante_admin_nonce' ),
             'currentUserId' => get_current_user_id(),
             'logoutUrl'     => wp_logout_url( wp_login_url() ),
+            'underAttack'   => array(
+                'active'    => ( new Vigilante_Under_Attack( $this->settings, $this->activity_log ) )->is_active(),
+                'remaining' => ( new Vigilante_Under_Attack( $this->settings, $this->activity_log ) )->get_remaining_time(),
+            ),
             'strings'       => array(
                 'saving'              => __( 'Saving...', 'vigilante' ),
                 'saved'               => __( 'Settings saved', 'vigilante' ),
@@ -574,6 +583,13 @@ class Vigilante_Admin {
                 'modifiedFiles'       => __( 'Modified Files', 'vigilante' ),
                 'modifiedDescription' => __( 'These files (apparently) differ from the original WordPress or plugin versions.', 'vigilante' ),
                 'allClear'            => __( 'All files verified - no issues found!', 'vigilante' ),
+                // Under Attack mode strings
+                'underAttackConfirmActivate'   => __( 'Activate Under Attack mode? All visitors will see a verification page for the next 4 hours.', 'vigilante' ),
+                'underAttackConfirmDeactivate' => __( 'Deactivate Under Attack mode?', 'vigilante' ),
+                'underAttackActivating'        => __( 'Activating...', 'vigilante' ),
+                'underAttackDeactivating'      => __( 'Deactivating...', 'vigilante' ),
+                /* translators: 1: Hours, 2: Minutes */
+                'underAttackRemaining'         => __( '%1$dh %2$dm remaining', 'vigilante' ),
             ),
         ) );
 
@@ -613,6 +629,37 @@ class Vigilante_Admin {
             </div>
             <?php
             delete_transient( 'vigilante_activated' );
+        }
+
+        // Under Attack mode notice (non-dismissible, shown on all admin pages)
+        $ua_status = get_option( Vigilante_Under_Attack::OPTION_NAME, array() );
+        if ( ! empty( $ua_status['active'] ) ) {
+            $ua_remaining = ( $ua_status['activated_at'] + $ua_status['duration'] ) - time();
+            if ( $ua_remaining > 0 ) {
+                $ua_hours = floor( $ua_remaining / 3600 );
+                $ua_mins  = floor( ( $ua_remaining % 3600 ) / 60 );
+                $dashboard_url = admin_url( 'admin.php?page=vigilante' );
+                ?>
+                <div class="notice notice-warning vigilante-ua-notice">
+                    <p>
+                        <span class="dashicons dashicons-shield"></span>
+                        <strong><?php esc_html_e( 'Under Attack mode is active', 'vigilante' ); ?></strong>
+                        &mdash;
+                        <?php
+                        printf(
+                            /* translators: 1: Hours, 2: Minutes */
+                            esc_html__( '%1$dh %2$dm remaining.', 'vigilante' ),
+                            absint( $ua_hours ),
+                            absint( $ua_mins )
+                        );
+                        ?>
+                        <a href="<?php echo esc_url( $dashboard_url ); ?>">
+                            <?php esc_html_e( 'Go to Vigilante dashboard', 'vigilante' ); ?>
+                        </a>
+                    </p>
+                </div>
+                <?php
+            }
         }
     }
 
@@ -858,6 +905,47 @@ class Vigilante_Admin {
                         </button>
                     </div>
                     <?php endforeach; ?>
+
+                    <?php
+                    // Under Attack mode card
+                    $under_attack        = new Vigilante_Under_Attack( $this->settings, $this->activity_log );
+                    $ua_active           = $under_attack->is_active();
+                    $ua_remaining        = $under_attack->get_remaining_time();
+                    $ua_remaining_hours  = floor( $ua_remaining / 3600 );
+                    $ua_remaining_mins   = floor( ( $ua_remaining % 3600 ) / 60 );
+                    ?>
+                    <div class="vigilante-preset-card vigilante-under-attack-card <?php echo $ua_active ? 'vigilante-under-attack-active' : ''; ?>">
+                        <?php if ( $ua_active ) : ?>
+                        <span class="vigilante-active-indicator vigilante-ua-indicator"><?php esc_html_e( 'Active', 'vigilante' ); ?></span>
+                        <?php endif; ?>
+                        <h3>
+                            <span class="dashicons dashicons-shield"></span>
+                            <?php esc_html_e( 'Under Attack', 'vigilante' ); ?>
+                        </h3>
+                        <p><?php esc_html_e( 'Emergency mode. JavaScript challenge for all visitors, aggressive rate limiting, and restricted access. Auto-deactivates after 4 hours.', 'vigilante' ); ?></p>
+                        <?php if ( $ua_active ) : ?>
+                        <div class="vigilante-ua-countdown" data-expires="<?php echo esc_attr( $under_attack->get_status()['activated_at'] + $under_attack->get_status()['duration'] ); ?>">
+                            <span class="dashicons dashicons-clock"></span>
+                            <span class="vigilante-ua-time">
+                                <?php
+                                printf(
+                                    /* translators: 1: Hours, 2: Minutes */
+                                    esc_html__( '%1$dh %2$dm remaining', 'vigilante' ),
+                                    absint( $ua_remaining_hours ),
+                                    absint( $ua_remaining_mins )
+                                );
+                                ?>
+                            </span>
+                        </div>
+                        <button type="button" class="button vigilante-ua-btn vigilante-ua-deactivate">
+                            <?php esc_html_e( 'Deactivate', 'vigilante' ); ?>
+                        </button>
+                        <?php else : ?>
+                        <button type="button" class="button vigilante-ua-btn vigilante-ua-activate">
+                            <?php esc_html_e( 'Activate for 4 hours', 'vigilante' ); ?>
+                        </button>
+                        <?php endif; ?>
+                    </div>
                 </div>
             </div>
         </div>

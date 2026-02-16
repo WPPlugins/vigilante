@@ -73,6 +73,13 @@
             $(document).on('click', '.vigilante-modal-content', function(e) {
                 e.stopPropagation();
             });
+
+            // Under Attack mode
+            $(document).on('click', '.vigilante-ua-activate', this.handleUnderAttackActivate.bind(this));
+            $(document).on('click', '.vigilante-ua-deactivate', this.handleUnderAttackDeactivate.bind(this));
+
+            // Start Under Attack countdown if active
+            this.initUnderAttackCountdown();
         },
 
         /**
@@ -170,9 +177,11 @@
         updateConfigBadge: function(preset) {
             var $badge = $('.vigilante-config-status .vigilante-preset-badge');
             if ($badge.length) {
-                $badge.removeClass('vigilante-preset-standard vigilante-preset-maximum vigilante-preset-custom');
+                $badge.removeClass('vigilante-preset-standard vigilante-preset-maximum vigilante-preset-custom vigilante-preset-under-attack');
                 
-                if (preset === 'standard') {
+                if (vigilanteAdmin.underAttack && vigilanteAdmin.underAttack.active) {
+                    $badge.addClass('vigilante-preset-under-attack').text('Under Attack');
+                } else if (preset === 'standard') {
                     $badge.addClass('vigilante-preset-standard').text('Standard');
                 } else if (preset === 'maximum') {
                     $badge.addClass('vigilante-preset-maximum').text('Maximum Security');
@@ -344,6 +353,119 @@
                     Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
                 }
             });
+        },
+
+        /**
+         * Handle Under Attack mode activation
+         */
+        handleUnderAttackActivate: function(e) {
+            e.preventDefault();
+
+            if (!confirm(vigilanteAdmin.strings.underAttackConfirmActivate)) {
+                return;
+            }
+
+            var $btn = $(e.currentTarget);
+            $btn.prop('disabled', true).text(vigilanteAdmin.strings.underAttackActivating);
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_activate_under_attack',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        Vigilante_Admin.showNotice('success', response.data.message);
+                        setTimeout(function() {
+                            location.reload();
+                        }, 1000);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                        $btn.prop('disabled', false).text(vigilanteAdmin.strings.underAttackActivate || 'Activate for 4 hours');
+                    }
+                },
+                error: function() {
+                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
+                    $btn.prop('disabled', false).text(vigilanteAdmin.strings.underAttackActivate || 'Activate for 4 hours');
+                }
+            });
+        },
+
+        /**
+         * Handle Under Attack mode deactivation
+         */
+        handleUnderAttackDeactivate: function(e) {
+            e.preventDefault();
+
+            if (!confirm(vigilanteAdmin.strings.underAttackConfirmDeactivate)) {
+                return;
+            }
+
+            var $btn = $(e.currentTarget);
+            $btn.prop('disabled', true).text(vigilanteAdmin.strings.underAttackDeactivating);
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_deactivate_under_attack',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        Vigilante_Admin.showNotice('success', response.data);
+                        setTimeout(function() {
+                            location.reload();
+                        }, 1000);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                        $btn.prop('disabled', false).text('Deactivate');
+                    }
+                },
+                error: function() {
+                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
+                    $btn.prop('disabled', false).text('Deactivate');
+                }
+            });
+        },
+
+        /**
+         * Initialize Under Attack countdown timer
+         */
+        initUnderAttackCountdown: function() {
+            var $countdown = $('.vigilante-ua-countdown');
+            if (!$countdown.length) {
+                return;
+            }
+
+            var expiresAt = parseInt($countdown.data('expires'), 10);
+            if (!expiresAt) {
+                return;
+            }
+
+            var $timeEl = $countdown.find('.vigilante-ua-time');
+
+            var updateCountdown = function() {
+                var now = Math.floor(Date.now() / 1000);
+                var remaining = expiresAt - now;
+
+                if (remaining <= 0) {
+                    location.reload();
+                    return;
+                }
+
+                var hours = Math.floor(remaining / 3600);
+                var mins = Math.floor((remaining % 3600) / 60);
+
+                var text = vigilanteAdmin.strings.underAttackRemaining || '%1$dh %2$dm remaining';
+                text = text.replace('%1$d', hours).replace('%2$d', mins);
+                $timeEl.text(text);
+            };
+
+            // Update every minute
+            setInterval(updateCountdown, 60000);
         },
 
         /**

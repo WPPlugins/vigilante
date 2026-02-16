@@ -994,4 +994,76 @@ trait Vigilante_Admin_Ajax {
         ) );
     }
 
+    /**
+     * AJAX: Activate Under Attack mode
+     */
+    public function ajax_activate_under_attack() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $under_attack = new Vigilante_Under_Attack( $this->settings, $this->activity_log );
+
+        if ( $under_attack->is_active() ) {
+            wp_send_json_error( __( 'Under Attack mode is already active.', 'vigilante' ) );
+        }
+
+        $result = $under_attack->activate();
+
+        if ( $result ) {
+            wp_send_json_success( array(
+                'message'   => __( 'Under Attack mode activated.', 'vigilante' ),
+                'remaining' => $under_attack->get_remaining_time(),
+                'expires'   => $under_attack->get_status()['activated_at'] + $under_attack->get_status()['duration'],
+            ) );
+        } else {
+            wp_send_json_error( __( 'Failed to activate Under Attack mode.', 'vigilante' ) );
+        }
+    }
+
+    /**
+     * AJAX: Deactivate Under Attack mode
+     */
+    public function ajax_deactivate_under_attack() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $under_attack = new Vigilante_Under_Attack( $this->settings, $this->activity_log );
+
+        if ( ! $under_attack->is_active() ) {
+            wp_send_json_error( __( 'Under Attack mode is not active.', 'vigilante' ) );
+        }
+
+        $result = $under_attack->deactivate( 'manual' );
+
+        if ( $result ) {
+            wp_send_json_success( __( 'Under Attack mode deactivated.', 'vigilante' ) );
+        } else {
+            wp_send_json_error( __( 'Failed to deactivate Under Attack mode.', 'vigilante' ) );
+        }
+    }
+
+    /**
+     * AJAX: Get Under Attack mode status
+     */
+    public function ajax_under_attack_status() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $under_attack = new Vigilante_Under_Attack( $this->settings, $this->activity_log );
+
+        wp_send_json_success( array(
+            'active'    => $under_attack->is_active(),
+            'remaining' => $under_attack->get_remaining_time(),
+        ) );
+    }
+
 }

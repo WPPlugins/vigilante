@@ -4,11 +4,11 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.4
+Stable tag: 1.1.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Premium WordPress security features, 100% free. Firewall, 2FA, security headers, login protection, and file monitoring.
+Premium WordPress security features, 100% free. Firewall, 2FA, security headers, login protection, file monitoring, activity log and under attack mode
 
 == Description ==
 
@@ -16,7 +16,7 @@ Premium WordPress security features, 100% free. Firewall, 2FA, security headers,
 
 Vigilante provides enterprise-level WordPress security features completely free. No premium version, no upsells, no hidden features behind paywalls.
 
-Protect your site with a complete security suite: firewall, two-factor authentication, brute force protection, security headers, file integrity monitoring, user management, and activity logging.
+Protect your site with a complete security suite: firewall, two-factor authentication, brute force protection, security headers, file integrity monitoring, user management, activity logging, under attack mode and much more.
 
 ### Instant Protection
 
@@ -39,6 +39,22 @@ Choose a preset and get protected instantly:
 **Maximum Security** - Strictest settings for high-security sites. Tighter rate limits, stronger CSP rules, mandatory admin notifications. May require fine-tuning for some setups.
 
 You can always customize individual settings after applying a preset.
+
+### Under Attack Mode
+
+Is your site under active attack? Activate Under Attack mode with one click and stop malicious traffic instantly:
+
+* **JavaScript challenge** - Every visitor must pass an automatic browser verification before accessing your site. Real browsers solve it in seconds, bots get blocked completely
+* **Aggressive rate limiting** - Requests limited to 30 per minute with 15-minute blocks for offenders
+* **HTTP method restriction** - Only GET, POST, and HEAD allowed. PUT, DELETE, PATCH, OPTIONS, and TRACE are blocked
+* **Empty user agent blocking** - Requests without a user agent header are rejected
+* **Full XML-RPC lockdown** - All XML-RPC access is blocked during the attack
+* **REST API restriction** - Only authenticated users can access the REST API
+* **Auto-deactivation** - Mode automatically turns off after 4 hours so you never forget it's on
+* **Email notifications** - Get notified when the mode is activated and deactivated
+* **HMAC-signed cookies** - Verified visitors receive a cryptographically signed cookie so they only see the challenge once
+
+Under Attack mode works independently from your preset configuration. Your regular security settings are preserved and restored when the mode deactivates.
 
 ### Core Security Features
 
@@ -194,7 +210,7 @@ No. Vigilante is optimized for performance. The firewall uses efficient pattern 
 
 = What happens when I activate the plugin? =
 
-Vigilante immediately creates a backup of your existing .htaccess and wp-config.php files, then applies default security settings. All 8 modules are enabled with balanced defaults suitable for most sites.
+Vigilante immediately creates a backup of your existing .htaccess and wp-config.php files, then applies default security settings. All modules are enabled with balanced defaults suitable for most sites.
 
 = What happens when I deactivate the plugin? =
 
@@ -272,6 +288,22 @@ Standard applies balanced settings suitable for most sites. Maximum applies stri
 
 Backups are stored in wp-content/vigilante-backups/. This location persists through plugin updates. The directory is protected with .htaccess rules to prevent direct access.
 
+= What is Under Attack mode? =
+
+Under Attack mode is an emergency feature you can activate when your site is experiencing an active attack. It adds a JavaScript challenge that real browsers solve automatically in a few seconds, while bots and automated scripts are blocked completely. It also applies aggressive rate limiting, blocks restricted HTTP methods, and restricts API access.
+
+= Will Under Attack mode affect my logged-in users? =
+
+No. Logged-in users, admin pages, cron jobs, AJAX requests, and the login page are all excluded from the JavaScript challenge. Only unauthenticated frontend visitors see the verification page.
+
+= What if I forget to turn off Under Attack mode? =
+
+It automatically deactivates after 4 hours. You will also receive an email notification when it activates and deactivates.
+
+= Does Under Attack mode change my regular security settings? =
+
+No. It operates independently from your preset configuration (Standard or Maximum). Your regular settings are untouched and continue working normally after Under Attack mode deactivates.
+
 == Screenshots ==
 
 1. Security Dashboard - Security score, module controls, and preset selection
@@ -284,6 +316,15 @@ Backups are stored in wp-content/vigilante-backups/. This location persists thro
 8. Activity Log - Filterable event viewer with export option
 
 == Changelog ==
+
+= 1.1.0 =
+* New: Under Attack mode - Emergency JavaScript challenge protection with one-click activation
+* New: Automatic browser verification with proof-of-work challenge for frontend visitors
+* New: HMAC-signed verification cookies to prevent cookie forgery
+* New: Aggressive rate limiting (30 req/min) and HTTP method restriction during attacks
+* New: Auto-deactivation after 4 hours with email notifications
+* New: REST API and XML-RPC lockdown during Under Attack mode
+* New: Non-dismissible admin notice with link to dashboard while mode is active
 
 = 1.0.4 =
 * Fixed: File Integrity scan results are now fully translatable
@@ -349,6 +390,9 @@ Backups are stored in wp-content/vigilante-backups/. This location persists thro
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.1.0 =
+New Under Attack mode: One-click emergency protection with JavaScript challenge verification. Activate it from the Vigilante dashboard when your site is under attack.
 
 = 1.0.4 =
 File Integrity scanner improvements. Suspicious files in uploads are now detected reliably.

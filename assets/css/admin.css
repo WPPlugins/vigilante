@@ -249,6 +249,17 @@
     color: #e65100;
 }
 
+.vigilante-preset-badge.vigilante-preset-under-attack {
+    background: #fce4ec;
+    color: #c62828;
+    animation: vigilante-ua-pulse 2s ease-in-out infinite;
+}
+
+@keyframes vigilante-ua-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.7; }
+}
+
 /* Recommendations List */
 .vigilante-recommendations {
     margin-top: 20px;
@@ -508,9 +519,15 @@
 /* Presets */
 .vigilante-presets-grid {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     gap: 15px;
     margin-top: 15px;
+}
+
+@media screen and (max-width: 960px) {
+    .vigilante-presets-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
 }
 
 @media screen and (max-width: 600px) {
@@ -557,6 +574,101 @@
     flex: 1;
     padding: 12px 20px !important;
     height: auto !important;
+}
+
+/* Under Attack card */
+.vigilante-under-attack-card {
+    border: 2px dashed #e8a317;
+    background: #fffcf5;
+}
+
+.vigilante-under-attack-card h3 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.vigilante-under-attack-card h3 .dashicons {
+    color: #e8a317;
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+}
+
+.vigilante-under-attack-active {
+    border-style: solid;
+    border-color: #d63638;
+    background: #fef7f7;
+}
+
+.vigilante-under-attack-active h3 .dashicons {
+    color: #d63638;
+}
+
+.vigilante-ua-indicator {
+    background: #d63638 !important;
+    color: #fff !important;
+}
+
+.vigilante-ua-countdown {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 12px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #8b6914;
+}
+
+.vigilante-under-attack-active .vigilante-ua-countdown {
+    color: #b32d2e;
+}
+
+.vigilante-ua-countdown .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+}
+
+.vigilante-ua-btn {
+    width: 100%;
+    margin-top: auto;
+    flex: none;
+    padding: 10px 20px !important;
+    height: auto !important;
+}
+
+.vigilante-ua-activate {
+    border-color: #e8a317 !important;
+    color: #8b6914 !important;
+    background: #fff !important;
+}
+
+.vigilante-ua-activate:hover {
+    background: #fef8ee !important;
+    border-color: #d09912 !important;
+}
+
+.vigilante-ua-deactivate {
+    border-color: #d63638 !important;
+    color: #d63638 !important;
+    background: #fff !important;
+}
+
+.vigilante-ua-deactivate:hover {
+    background: #d63638 !important;
+    color: #fff !important;
+}
+
+/* Under Attack admin notice */
+.vigilante-ua-notice {
+    border-left-color: #e8a317;
+}
+
+.vigilante-ua-notice .dashicons {
+    color: #e8a317;
+    margin-right: 4px;
+    vertical-align: middle;
 }
 
 /* Sidebar */
@@ -1092,7 +1204,7 @@
 }
 
 .vigilante-lockout-info-box li::before {
-    content: "Ã¢â‚¬Â¢";
+    content: "ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢";
     position: absolute;
     left: 6px;
     color: #2271b1;

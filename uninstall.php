@@ -50,6 +50,8 @@ function vigilante_uninstall() {
         'vigilante_last_integrity_scan',
         'vigilante_last_integrity_results',
         'vigilante_dismissed_notices',
+        'vigilante_under_attack_mode',
+        'vigilante_active_preset',
     );
 
     foreach ( $options_to_delete as $option ) {
