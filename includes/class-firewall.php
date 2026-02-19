@@ -695,6 +695,14 @@ class Vigilante_Firewall {
             return;
         }
 
+        // Skip for WordPress REST API requests
+        // The REST API uses PUT, DELETE, PATCH for legitimate operations and has its own
+        // authentication and authorization layer — no need to filter methods here
+        $rest_prefix = rest_get_url_prefix(); // Typically 'wp-json'
+        if ( false !== strpos( $this->request_data['uri'], '/' . $rest_prefix . '/' ) ) {
+            return;
+        }
+
         $method = strtoupper( $this->request_data['method'] );
         $allowed_methods = isset( $this->options['allowed_http_methods'] ) 
             ? $this->options['allowed_http_methods'] 

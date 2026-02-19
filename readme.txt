@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -316,6 +316,9 @@ No. It operates independently from your preset configuration (Standard or Maximu
 8. Activity Log - Filterable event viewer with export option
 
 == Changelog ==
+
+= 1.1.1 =
+* Fix: HTTP method restriction no longer blocks PUT and DELETE, allowing REST API requests from plugins like SiteGround Optimizer to work correctly.
 
 = 1.1.0 =
 * New: Under Attack mode - Emergency JavaScript challenge protection with one-click activation

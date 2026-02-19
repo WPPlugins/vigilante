@@ -255,7 +255,7 @@ class Vigilante_Htaccess_Protection {
             $rules[] = '<IfModule mod_rewrite.c>';
             $rules[] = '    RewriteEngine On';
             $rules[] = '    RewriteCond %{REQUEST_URI} !^/wp-json/ [NC]';
-            $rules[] = '    RewriteCond %{REQUEST_METHOD} ^(connect|debug|delete|move|put|trace|track) [NC]';
+            $rules[] = '    RewriteCond %{REQUEST_METHOD} ^(connect|debug|move|trace|track) [NC]';
             $rules[] = '    RewriteRule .* - [F,L]';
             $rules[] = '</IfModule>';
             $rules[] = '';
