@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.2.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -329,10 +329,12 @@ WordPress uses wp_ as default table prefix. Changing it to a random prefix adds 
 
 == Changelog ==
 
+= 1.2.1 =
+* Improved: wp-config.php constant insertion now correctly placed before "That's all, stop editing" comment, with support for translated wp-config files
+
 = 1.2.0 =
 * New: Database backup download tool with table selection (Tools tab)
 * New: Database prefix change with random secure prefix generation (WP Hardening tab)
-* Improved: wp-config.php constant insertion now correctly placed before "That's all, stop editing" comment, with support for translated wp-config files
 
 = 1.1.1 =
 * Fix: HTTP method restriction no longer blocks PUT and DELETE, allowing REST API requests from plugins like SiteGround Optimizer to work correctly.
@@ -410,6 +412,9 @@ WordPress uses wp_ as default table prefix. Changing it to a random prefix adds 
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.2.1 =
+Better wp-config.php constants insertion.
 
 = 1.2.0 =
 New database tools: download database backups and change the default wp_ prefix for better security.

@@ -541,37 +541,63 @@ class Vigilante_Wpconfig_Security {
         // Find the best place to insert constants
         $inserted = false;
 
-        // Method 1: Before ABSPATH definition (language-independent, most reliable)
-        if ( preg_match( '/(if\s*\(\s*!\s*defined\s*\(\s*[\'"]ABSPATH[\'"]\s*\)\s*\))/i', $content, $matches ) ) {
+        // Method 1: Before "That's all, stop editing" comment
+        // This comment may be translated in localized wp-config files, so we use a broad pattern
+        // that matches the block comment immediately before the ABSPATH section.
+        // Known variants: "That's all, stop editing!", "C'est tout, ne touchez plus à ce qui suit",
+        // "Das war's, Schluss mit dem Editieren!", "Ya está. ¡Deja de editar!", etc.
+        $stop_editing_patterns = array(
+            // English (default)
+            "/(\/\*[^*]*That's all,?\s*stop editing[^*]*\*\/)/i",
+            // Broad match: any block comment on its own line(s) immediately before "Absolute path"
+            // This catches translated versions without needing every language
+            '/(\n\/\*[^\n*]{5,80}\*\/)\s*\n+\s*\/\*\*\s*Absolute path/i',
+        );
+
+        foreach ( $stop_editing_patterns as $pattern ) {
+            if ( preg_match( $pattern, $content, $matches ) ) {
+                $content = str_replace(
+                    $matches[1],
+                    $constants . "\n\n" . $matches[1],
+                    $content
+                );
+                $inserted = true;
+                break;
+            }
+        }
+
+        // Method 2: Before "/** Absolute path to the WordPress directory" PHPDoc comment
+        // This is a code comment in wp-config-sample.php and is NOT translatable
+        if ( ! $inserted && preg_match( '/(\/\*\*\s*Absolute path to the WordPress directory)/i', $content, $matches ) ) {
             $content = str_replace(
                 $matches[1],
-                $constants . "\n" . $matches[1],
+                $constants . "\n\n" . $matches[1],
                 $content
             );
             $inserted = true;
         }
 
-        // Method 2: Before require_once wp-settings.php (language-independent)
+        // Method 3: Before ABSPATH definition (language-independent)
+        if ( ! $inserted && preg_match( '/(if\s*\(\s*!\s*defined\s*\(\s*[\'"]ABSPATH[\'"]\s*\)\s*\))/i', $content, $matches ) ) {
+            $content = str_replace(
+                $matches[1],
+                $constants . "\n\n" . $matches[1],
+                $content
+            );
+            $inserted = true;
+        }
+
+        // Method 4: Before require_once wp-settings.php (language-independent)
         if ( ! $inserted && preg_match( '/(require[_once\s\(]+[\'"]?.*wp-settings\.php[\'"]?\s*\)?;)/i', $content, $matches ) ) {
             $content = str_replace(
                 $matches[1],
-                $constants . "\n" . $matches[1],
+                $constants . "\n\n" . $matches[1],
                 $content
             );
             $inserted = true;
         }
 
-        // Method 3: Before "That's all, stop editing" comment (English only - fallback)
-        if ( ! $inserted && preg_match( "/(\/\*[^*]*That's all, stop editing[^*]*\*\/)/i", $content, $matches ) ) {
-            $content = str_replace(
-                $matches[1],
-                $constants . "\n" . $matches[1],
-                $content
-            );
-            $inserted = true;
-        }
-
-        // Method 4: After $table_prefix (safest fallback)
+        // Method 5: After $table_prefix (safest fallback)
         if ( ! $inserted && preg_match( '/(\$table_prefix\s*=\s*[\'"][^\'"]+[\'"]\s*;)/i', $content, $matches ) ) {
             $content = str_replace(
                 $matches[1],
