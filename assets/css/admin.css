@@ -1204,7 +1204,7 @@
 }
 
 .vigilante-lockout-info-box li::before {
-    content: "ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¢";
+    content: "ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€šÃ‚Â¢";
     position: absolute;
     left: 6px;
     color: #2271b1;
@@ -1678,4 +1678,207 @@
     display: flex;
     align-items: center;
     justify-content: center;
+}
+
+/* ==========================================================================
+   DATABASE BACKUP - Tools tab
+   ========================================================================== */
+
+/* Wide tool card spans full grid width */
+.vigilante-tool-card-wide {
+    grid-column: 1 / -1;
+}
+
+.vigilante-db-backup-panel {
+    margin-top: 15px;
+    padding-top: 15px;
+    border-top: 1px solid #e5e5e5;
+}
+
+.vigilante-db-tables-loading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0;
+    color: #666;
+}
+
+.vigilante-db-tables-loading .spinner {
+    float: none;
+    margin: 0;
+}
+
+.vigilante-db-tables-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #f0f0f0;
+}
+
+.vigilante-db-tables-info {
+    color: #999;
+    font-size: 13px;
+}
+
+.vigilante-db-tables-group {
+    margin-bottom: 15px;
+}
+
+.vigilante-db-tables-group h4 {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: #555;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.vigilante-db-tables-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 4px;
+}
+
+.vigilante-db-table-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 3px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: background-color 0.15s;
+}
+
+.vigilante-db-table-label:hover {
+    background: #f6f7f7;
+}
+
+.vigilante-db-table-name {
+    font-family: Consolas, Monaco, monospace;
+    font-size: 12px;
+}
+
+.vigilante-db-table-meta {
+    color: #999;
+    font-size: 11px;
+    margin-left: auto;
+    white-space: nowrap;
+}
+
+.vigilante-db-backup-actions {
+    margin-top: 15px;
+    padding-top: 15px;
+    border-top: 1px solid #f0f0f0;
+}
+
+/* ==========================================================================
+   DATABASE PREFIX - WP Hardening tab
+   ========================================================================== */
+
+.vigilante-db-current-prefix,
+.vigilante-db-new-prefix {
+    display: inline-block;
+    padding: 4px 10px;
+    font-size: 14px;
+    font-family: Consolas, Monaco, monospace;
+    background: #f6f7f7;
+    border: 1px solid #ddd;
+    border-radius: 3px;
+}
+
+.vigilante-db-prefix-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.vigilante-db-regenerate-prefix {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    min-width: 30px;
+    height: 30px;
+    padding: 0 !important;
+}
+
+.vigilante-db-regenerate-prefix .dashicons {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+    line-height: 1;
+}
+
+.vigilante-db-prefix-confirm {
+    margin-bottom: 12px;
+    padding: 12px 15px;
+    background: #fff8e5;
+    border: 1px solid #ffcc00;
+    border-left: 4px solid #dba617;
+    border-radius: 3px;
+}
+
+.vigilante-db-prefix-confirm label {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.vigilante-db-prefix-confirm .description {
+    margin-top: 6px;
+    margin-left: 22px;
+}
+
+.vigilante-inline-warning {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: #d63638;
+    font-size: 13px;
+    margin-left: 8px;
+}
+
+.vigilante-inline-warning .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    color: #dba617;
+}
+
+.vigilante-inline-ok {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: #00a32a;
+    font-size: 13px;
+    margin-left: 8px;
+}
+
+.vigilante-inline-ok .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+}
+
+/* Responsive adjustments */
+@media (max-width: 782px) {
+    .vigilante-db-tables-list {
+        grid-template-columns: 1fr;
+    }
+
+    .vigilante-db-tables-controls {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+    }
+
+    .vigilante-inline-warning,
+    .vigilante-inline-ok {
+        display: flex;
+        margin-left: 0;
+        margin-top: 6px;
+    }
 }

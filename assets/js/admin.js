@@ -78,6 +78,17 @@
             $(document).on('click', '.vigilante-ua-activate', this.handleUnderAttackActivate.bind(this));
             $(document).on('click', '.vigilante-ua-deactivate', this.handleUnderAttackDeactivate.bind(this));
 
+            // Database backup
+            $(document).on('click', '.vigilante-db-backup-toggle', this.handleDbBackupToggle.bind(this));
+            $(document).on('click', '.vigilante-db-backup-download', this.handleDbBackupDownload.bind(this));
+            $(document).on('change', '#vigilante-db-select-all', this.handleDbSelectAll.bind(this));
+            $(document).on('change', '.vigilante-db-table-check', this.handleDbTableCheck.bind(this));
+
+            // Database prefix
+            $(document).on('click', '.vigilante-db-regenerate-prefix', this.handleDbRegeneratePrefix.bind(this));
+            $(document).on('change', '#vigilante-prefix-backup-confirm', this.handleDbPrefixConfirmToggle.bind(this));
+            $(document).on('click', '.vigilante-db-change-prefix', this.handleDbChangePrefix.bind(this));
+
             // Start Under Attack countdown if active
             this.initUnderAttackCountdown();
         },
@@ -1093,6 +1104,238 @@
                 },
                 complete: function() {
                     $btn.prop('disabled', false).text('Create Backup Now');
+                }
+            });
+        },
+
+        // =================================================================
+        // DATABASE BACKUP HANDLERS
+        // =================================================================
+
+        /**
+         * Toggle database backup panel and load tables
+         */
+        handleDbBackupToggle: function(e) {
+            e.preventDefault();
+
+            var $panel = $('.vigilante-db-backup-panel');
+            var $btn = $(e.currentTarget);
+
+            if ($panel.is(':visible')) {
+                $panel.slideUp(200);
+                return;
+            }
+
+            $panel.slideDown(200);
+
+            // Load tables if not already loaded
+            if ($panel.find('.vigilante-db-tables-content').is(':hidden')) {
+                this.loadDbTables();
+            }
+        },
+
+        /**
+         * Load database tables via AJAX
+         */
+        loadDbTables: function() {
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_get_db_tables',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (!response.success) {
+                        Vigilante_Admin.showNotice('error', response.data);
+                        return;
+                    }
+
+                    var data = response.data;
+                    var coreHtml = '';
+                    var otherHtml = '';
+                    var totalSize = 0;
+                    var totalTables = 0;
+
+                    // Build core tables checkboxes
+                    if (data.core && data.core.length) {
+                        $.each(data.core, function(i, table) {
+                            coreHtml += '<label class="vigilante-db-table-label">';
+                            coreHtml += '<input type="checkbox" class="vigilante-db-table-check" value="' + table.name + '" checked>';
+                            coreHtml += '<span class="vigilante-db-table-name">' + table.short + '</span>';
+                            coreHtml += '<span class="vigilante-db-table-meta">' + table.rows + ' rows &middot; ' + table.size + '</span>';
+                            coreHtml += '</label>';
+                            totalSize += table.bytes;
+                            totalTables++;
+                        });
+                    }
+
+                    // Build other tables checkboxes
+                    if (data.other && data.other.length) {
+                        $.each(data.other, function(i, table) {
+                            otherHtml += '<label class="vigilante-db-table-label">';
+                            otherHtml += '<input type="checkbox" class="vigilante-db-table-check" value="' + table.name + '" checked>';
+                            otherHtml += '<span class="vigilante-db-table-name">' + table.short + '</span>';
+                            otherHtml += '<span class="vigilante-db-table-meta">' + table.rows + ' rows &middot; ' + table.size + '</span>';
+                            otherHtml += '</label>';
+                            totalSize += table.bytes;
+                            totalTables++;
+                        });
+                        $('#vigilante-db-other-group').show();
+                    }
+
+                    $('#vigilante-db-core-tables').html(coreHtml);
+                    $('#vigilante-db-other-tables').html(otherHtml);
+                    $('.vigilante-db-tables-info').text(totalTables + ' tables');
+
+                    $('.vigilante-db-tables-loading').hide();
+                    $('.vigilante-db-tables-content').show();
+                }
+            });
+        },
+
+        /**
+         * Select/deselect all tables
+         */
+        handleDbSelectAll: function(e) {
+            var checked = $(e.currentTarget).prop('checked');
+            $('.vigilante-db-table-check').prop('checked', checked);
+        },
+
+        /**
+         * Update select-all state when individual checkbox changes
+         */
+        handleDbTableCheck: function() {
+            var total = $('.vigilante-db-table-check').length;
+            var checked = $('.vigilante-db-table-check:checked').length;
+            $('#vigilante-db-select-all').prop('checked', total === checked);
+        },
+
+        /**
+         * Download database backup
+         */
+        handleDbBackupDownload: function(e) {
+            e.preventDefault();
+
+            var tables = [];
+            $('.vigilante-db-table-check:checked').each(function() {
+                tables.push($(this).val());
+            });
+
+            if (tables.length === 0) {
+                Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.dbBackupNoTables);
+                return;
+            }
+
+            var $btn = $(e.currentTarget);
+            $btn.prop('disabled', true).html(vigilanteAdmin.strings.dbBackupDownloading + ' <span class="vigilante-spinner"></span>');
+
+            // Submit via hidden form for direct file download
+            var $form = $('<form>', {
+                method: 'POST',
+                action: vigilanteAdmin.ajaxUrl
+            });
+
+            $form.append($('<input>', { type: 'hidden', name: 'action', value: 'vigilante_download_db_backup' }));
+            $form.append($('<input>', { type: 'hidden', name: 'nonce', value: vigilanteAdmin.nonce }));
+            $form.append($('<input>', { type: 'hidden', name: 'tables', value: tables.join(',') }));
+
+            $('body').append($form);
+            $form.submit();
+            $form.remove();
+
+            // Re-enable button after a delay (download starts in background)
+            setTimeout(function() {
+                $btn.prop('disabled', false).text($btn.data('original-text') || 'Download Backup (.zip)');
+                Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.dbBackupSuccess);
+            }, 3000);
+        },
+
+        // =================================================================
+        // DATABASE PREFIX HANDLERS
+        // =================================================================
+
+        /**
+         * Regenerate random prefix
+         */
+        handleDbRegeneratePrefix: function(e) {
+            e.preventDefault();
+
+            var $btn = $(e.currentTarget);
+            $btn.prop('disabled', true);
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_generate_prefix',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        $('#vigilante-new-prefix').text(response.data.prefix);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                    }
+                },
+                complete: function() {
+                    $btn.prop('disabled', false);
+                }
+            });
+        },
+
+        /**
+         * Toggle the change prefix button based on checkbox
+         */
+        handleDbPrefixConfirmToggle: function(e) {
+            var checked = $(e.currentTarget).prop('checked');
+            $('.vigilante-db-change-prefix').prop('disabled', !checked);
+        },
+
+        /**
+         * Change database prefix
+         */
+        handleDbChangePrefix: function(e) {
+            e.preventDefault();
+
+            // Verify checkbox is checked
+            if (!$('#vigilante-prefix-backup-confirm').prop('checked')) {
+                Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.dbPrefixCheckbox);
+                return;
+            }
+
+            var newPrefix = $('#vigilante-new-prefix').text().trim();
+
+            if (!confirm(vigilanteAdmin.strings.dbPrefixConfirm)) {
+                return;
+            }
+
+            var $btn = $(e.currentTarget);
+            $btn.prop('disabled', true).html(vigilanteAdmin.strings.dbPrefixChanging + ' <span class="vigilante-spinner"></span>');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_change_prefix',
+                    nonce: vigilanteAdmin.nonce,
+                    prefix: newPrefix
+                },
+                success: function(response) {
+                    if (response.success) {
+                        Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.dbPrefixSuccess);
+                        // Reload page after prefix change (session will still work)
+                        setTimeout(function() {
+                            location.reload();
+                        }, 2000);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data);
+                        $btn.prop('disabled', false).text($btn.data('original-text'));
+                    }
+                },
+                error: function() {
+                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
+                    $btn.prop('disabled', false).text($btn.data('original-text'));
                 }
             });
         },

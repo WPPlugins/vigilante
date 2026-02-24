@@ -1066,4 +1066,169 @@ trait Vigilante_Admin_Ajax {
         ) );
     }
 
+    // =========================================================================
+    // DATABASE BACKUP AJAX HANDLERS
+    // =========================================================================
+
+    /**
+     * AJAX: Get database tables list
+     */
+    public function ajax_get_db_tables() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $backup = new Vigilante_Database_Backup();
+        $tables = $backup->get_tables();
+
+        wp_send_json_success( $tables );
+    }
+
+    /**
+     * AJAX: Download database backup
+     *
+     * Streams a ZIP file directly to the browser
+     */
+    public function ajax_download_db_backup() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_die( esc_html__( 'Permission denied.', 'vigilante' ), 403 );
+        }
+
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+        $tables_raw = isset( $_POST['tables'] ) ? wp_unslash( $_POST['tables'] ) : '';
+
+        if ( empty( $tables_raw ) ) {
+            wp_die( esc_html__( 'No tables selected.', 'vigilante' ), 400 );
+        }
+
+        // Sanitize table names
+        $tables = array_map( 'sanitize_key', explode( ',', $tables_raw ) );
+        $tables = array_filter( $tables );
+
+        if ( empty( $tables ) ) {
+            wp_die( esc_html__( 'No valid tables selected.', 'vigilante' ), 400 );
+        }
+
+        $backup = new Vigilante_Database_Backup();
+
+        // Generate SQL dump
+        $sql = $backup->generate_sql_dump( $tables );
+        if ( is_wp_error( $sql ) ) {
+            wp_die( esc_html( $sql->get_error_message() ), 500 );
+        }
+
+        // Create ZIP
+        $zip_path = $backup->create_zip( $sql );
+        if ( is_wp_error( $zip_path ) ) {
+            wp_die( esc_html( $zip_path->get_error_message() ), 500 );
+        }
+
+        // Log the backup
+        if ( $this->activity_log ) {
+            $this->activity_log->log(
+                'system',
+                'database_backup',
+                sprintf(
+                    /* translators: %d: Number of tables */
+                    __( 'Database backup created (%d tables)', 'vigilante' ),
+                    count( $tables )
+                ),
+                array( 'tables' => $tables ),
+                'info'
+            );
+        }
+
+        // Stream download
+        $backup->stream_download( $zip_path );
+    }
+
+    // =========================================================================
+    // DATABASE PREFIX AJAX HANDLERS
+    // =========================================================================
+
+    /**
+     * AJAX: Generate a new random prefix
+     */
+    public function ajax_generate_prefix() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $db_prefix = new Vigilante_Database_Prefix();
+        $prefix = $db_prefix->generate_prefix();
+
+        wp_send_json_success( array( 'prefix' => $prefix ) );
+    }
+
+    /**
+     * AJAX: Change the database prefix
+     */
+    public function ajax_change_prefix() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $new_prefix = isset( $_POST['prefix'] ) ? sanitize_key( $_POST['prefix'] ) : '';
+
+        // Restore the underscore that sanitize_key might not strip but ensure it ends with one
+        if ( ! empty( $new_prefix ) && substr( $new_prefix, -1 ) !== '_' ) {
+            $new_prefix .= '_';
+        }
+
+        if ( empty( $new_prefix ) ) {
+            wp_send_json_error( __( 'Invalid prefix provided.', 'vigilante' ) );
+        }
+
+        $db_prefix = new Vigilante_Database_Prefix();
+
+        // Validate first
+        $valid = $db_prefix->validate_prefix( $new_prefix );
+        if ( is_wp_error( $valid ) ) {
+            wp_send_json_error( $valid->get_error_message() );
+        }
+
+        // Log before changing (since after change, the log table will have new prefix)
+        $old_prefix = $db_prefix->get_current_prefix();
+
+        // Execute the change
+        $result = $db_prefix->change_prefix( $new_prefix );
+
+        if ( is_wp_error( $result ) ) {
+            wp_send_json_error( $result->get_error_message() );
+        }
+
+        // Log success (table has already been renamed, but the activity log object may still work for this request)
+        if ( $this->activity_log ) {
+            $this->activity_log->log(
+                'system',
+                'prefix_changed',
+                sprintf(
+                    /* translators: 1: Old prefix, 2: New prefix */
+                    __( 'Database prefix changed from %1$s to %2$s', 'vigilante' ),
+                    $old_prefix,
+                    $new_prefix
+                ),
+                array(
+                    'old_prefix' => $old_prefix,
+                    'new_prefix' => $new_prefix,
+                ),
+                'warning'
+            );
+        }
+
+        wp_send_json_success( array(
+            'message'    => __( 'Database prefix changed successfully.', 'vigilante' ),
+            'old_prefix' => $old_prefix,
+            'new_prefix' => $new_prefix,
+        ) );
+    }
+
 }

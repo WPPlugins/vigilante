@@ -4,11 +4,11 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 1.2.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Premium WordPress security features, 100% free. Firewall, 2FA, security headers, login protection, file monitoring, activity log and under attack mode
+Premium WordPress Security features, 100% FREE. Firewall, 2FA, Security Headers, Login Protection, File Monitor, Activity Log, Under Attack and more
 
 == Description ==
 
@@ -155,6 +155,7 @@ Track everything happening on your site:
 Additional security measures:
 
 * wp-config.php security constants (DISALLOW_FILE_EDIT, etc.)
+* Database prefix security check and one-click change tool
 * Comment spam protection with honeypot fields
 * Disable pingbacks and trackbacks
 * Close comments on old posts
@@ -172,8 +173,10 @@ Control API access to your site:
 
 ### Security Tools
 
-Utilities included at no extra cost:
+Utilities included:
 
+* **Database Backup** - Download a full or partial database backup as ZIP with table selection
+* **Database Prefix Change** - Change the default wp_ prefix to a random secure prefix
 * **Export/Import Settings** - Transfer your configuration between sites
 * **Manual Backup** - Create backups of .htaccess and wp-config.php on demand
 * **Reset to Defaults** - Start fresh with one click
@@ -304,6 +307,14 @@ It automatically deactivates after 4 hours. You will also receive an email notif
 
 No. It operates independently from your preset configuration (Standard or Maximum). Your regular settings are untouched and continue working normally after Under Attack mode deactivates.
 
+= How does the database backup work? =
+
+Go to Vigilante > Tools > Database Backup. Select which tables to include (or leave all selected), then click Download. The backup is generated as a ZIP file containing a SQL dump. No files are stored on the server.
+
+= What does changing the database prefix do? =
+
+WordPress uses wp_ as default table prefix. Changing it to a random prefix adds a layer of protection against SQL injection attacks that target default table names. Go to Vigilante > WP Hardening > Database Hardening. Always create a backup before changing the prefix.
+
 == Screenshots ==
 
 1. Security Dashboard - Security score, module controls, and preset selection
@@ -314,8 +325,14 @@ No. It operates independently from your preset configuration (Standard or Maximu
 6. Registration Approval and Session Limits - Control new users and concurrent logins
 7. File Integrity - Scanner settings and verification results
 8. Activity Log - Filterable event viewer with export option
+9. Database Backup - Download full or partial database backups with table selection
 
 == Changelog ==
+
+= 1.2.0 =
+* New: Database backup download tool with table selection (Tools tab)
+* New: Database prefix change with random secure prefix generation (WP Hardening tab)
+* Improved: wp-config.php constant insertion now correctly placed before "That's all, stop editing" comment, with support for translated wp-config files
 
 = 1.1.1 =
 * Fix: HTTP method restriction no longer blocks PUT and DELETE, allowing REST API requests from plugins like SiteGround Optimizer to work correctly.
@@ -393,6 +410,9 @@ No. It operates independently from your preset configuration (Standard or Maximu
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.2.0 =
+New database tools: download database backups and change the default wp_ prefix for better security.
 
 = 1.1.0 =
 New Under Attack mode: One-click emergency protection with JavaScript challenge verification. Activate it from the Vigilante dashboard when your site is under attack.

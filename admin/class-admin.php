@@ -141,6 +141,14 @@ class Vigilante_Admin {
         add_action( 'wp_ajax_vigilante_activate_under_attack', array( $this, 'ajax_activate_under_attack' ) );
         add_action( 'wp_ajax_vigilante_deactivate_under_attack', array( $this, 'ajax_deactivate_under_attack' ) );
         add_action( 'wp_ajax_vigilante_under_attack_status', array( $this, 'ajax_under_attack_status' ) );
+
+        // Database backup AJAX handlers
+        add_action( 'wp_ajax_vigilante_get_db_tables', array( $this, 'ajax_get_db_tables' ) );
+        add_action( 'wp_ajax_vigilante_download_db_backup', array( $this, 'ajax_download_db_backup' ) );
+
+        // Database prefix AJAX handlers
+        add_action( 'wp_ajax_vigilante_generate_prefix', array( $this, 'ajax_generate_prefix' ) );
+        add_action( 'wp_ajax_vigilante_change_prefix', array( $this, 'ajax_change_prefix' ) );
     }
 
     /**
@@ -588,6 +596,15 @@ class Vigilante_Admin {
                 'underAttackConfirmDeactivate' => __( 'Deactivate Under Attack mode?', 'vigilante' ),
                 'underAttackActivating'        => __( 'Activating...', 'vigilante' ),
                 'underAttackDeactivating'      => __( 'Deactivating...', 'vigilante' ),
+                // Database backup strings
+                'dbBackupDownloading'          => __( 'Generating backup...', 'vigilante' ),
+                'dbBackupNoTables'             => __( 'Please select at least one table.', 'vigilante' ),
+                'dbBackupSuccess'              => __( 'Database backup downloaded successfully.', 'vigilante' ),
+                // Database prefix strings
+                'dbPrefixConfirm'              => __( 'This operation will change your database prefix. It is irreversible. Make sure you have a current database backup before proceeding.', 'vigilante' ),
+                'dbPrefixChanging'             => __( 'Changing prefix...', 'vigilante' ),
+                'dbPrefixSuccess'              => __( 'Database prefix changed successfully. The page will reload now.', 'vigilante' ),
+                'dbPrefixCheckbox'             => __( 'You must confirm that you have a database backup.', 'vigilante' ),
                 /* translators: 1: Hours, 2: Minutes */
                 'underAttackRemaining'         => __( '%1$dh %2$dm remaining', 'vigilante' ),
             ),
@@ -989,6 +1006,47 @@ class Vigilante_Admin {
                 <button type="button" class="button vigilante-create-backup">
                     <?php esc_html_e( 'Create Backup Now', 'vigilante' ); ?>
                 </button>
+            </div>
+
+            <div class="vigilante-tool-card vigilante-tool-card-wide">
+                <h3><?php esc_html_e( 'Database Backup', 'vigilante' ); ?></h3>
+                <p><?php esc_html_e( 'Download a backup of your database as a ZIP file. Select which tables to include.', 'vigilante' ); ?></p>
+                <button type="button" class="button vigilante-db-backup-toggle">
+                    <?php esc_html_e( 'Download Database Backup', 'vigilante' ); ?>
+                </button>
+
+                <div class="vigilante-db-backup-panel" style="display: none;">
+                    <div class="vigilante-db-tables-loading">
+                        <span class="spinner is-active"></span>
+                        <?php esc_html_e( 'Loading tables...', 'vigilante' ); ?>
+                    </div>
+
+                    <div class="vigilante-db-tables-content" style="display: none;">
+                        <div class="vigilante-db-tables-controls">
+                            <label>
+                                <input type="checkbox" id="vigilante-db-select-all" checked>
+                                <strong><?php esc_html_e( 'Select / deselect all', 'vigilante' ); ?></strong>
+                            </label>
+                            <span class="vigilante-db-tables-info"></span>
+                        </div>
+
+                        <div class="vigilante-db-tables-group">
+                            <h4><?php esc_html_e( 'WordPress core tables', 'vigilante' ); ?></h4>
+                            <div class="vigilante-db-tables-list" id="vigilante-db-core-tables"></div>
+                        </div>
+
+                        <div class="vigilante-db-tables-group" id="vigilante-db-other-group" style="display: none;">
+                            <h4><?php esc_html_e( 'Plugin and custom tables', 'vigilante' ); ?></h4>
+                            <div class="vigilante-db-tables-list" id="vigilante-db-other-tables"></div>
+                        </div>
+
+                        <div class="vigilante-db-backup-actions">
+                            <button type="button" class="button button-primary vigilante-db-backup-download">
+                                <?php esc_html_e( 'Download Backup (.zip)', 'vigilante' ); ?>
+                            </button>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
         <?php
@@ -2407,6 +2465,76 @@ class Vigilante_Admin {
         $options = $this->settings->get_section( 'wp_hardening' );
         ?>
         <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="wp_hardening" <?php echo $is_disabled ? 'inert' : ''; ?>>
+            <!-- Database Hardening (outside form save flow - uses its own AJAX action) -->
+            <div class="vigilante-settings-section">
+                <h2>
+                    <?php esc_html_e( 'Database Hardening', 'vigilante' ); ?>
+                    <span class="vigilante-method-badge database"><?php esc_html_e( 'Database', 'vigilante' ); ?></span>
+                    <span class="vigilante-method-badge config"><?php esc_html_e( 'WP-CONFIG', 'vigilante' ); ?></span>
+                </h2>
+                <p><?php esc_html_e( 'Change the database table prefix to prevent SQL injection attacks that target default WordPress tables.', 'vigilante' ); ?></p>
+
+                <?php
+                $db_prefix = new Vigilante_Database_Prefix();
+                $current_prefix = $db_prefix->get_current_prefix();
+                $is_default = $db_prefix->is_default_prefix();
+                ?>
+
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Current prefix', 'vigilante' ); ?></th>
+                        <td>
+                            <code class="vigilante-db-current-prefix"><?php echo esc_html( $current_prefix ); ?></code>
+                            <?php if ( $is_default ) : ?>
+                                <span class="vigilante-inline-warning">
+                                    <span class="dashicons dashicons-warning"></span>
+                                    <?php esc_html_e( 'Default prefix detected. Changing it adds a layer of protection against automated SQL injection attacks.', 'vigilante' ); ?>
+                                </span>
+                            <?php else : ?>
+                                <span class="vigilante-inline-ok">
+                                    <span class="dashicons dashicons-yes-alt"></span>
+                                    <?php esc_html_e( 'Custom prefix in use.', 'vigilante' ); ?>
+                                </span>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'New prefix', 'vigilante' ); ?></th>
+                        <td>
+                            <div class="vigilante-db-prefix-row">
+                                <code class="vigilante-db-new-prefix" id="vigilante-new-prefix"><?php echo esc_html( $db_prefix->generate_prefix() ); ?></code>
+                                <button type="button" class="button button-small vigilante-db-regenerate-prefix" title="<?php esc_attr_e( 'Generate new prefix', 'vigilante' ); ?>">
+                                    <span class="dashicons dashicons-update"></span>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"></th>
+                        <td>
+                            <div class="vigilante-db-prefix-confirm">
+                                <label>
+                                    <input type="checkbox" id="vigilante-prefix-backup-confirm">
+                                    <?php esc_html_e( 'I understand this operation is irreversible and I have a current database backup', 'vigilante' ); ?>
+                                </label>
+                                <p class="description">
+                                    <?php
+                                    printf(
+                                        /* translators: %s: Link to tools tab */
+                                        esc_html__( 'Need a backup? %s first.', 'vigilante' ),
+                                        '<a href="' . esc_url( admin_url( 'admin.php?page=vigilante&tab=tools' ) ) . '">' . esc_html__( 'Download a database backup', 'vigilante' ) . '</a>'
+                                    );
+                                    ?>
+                                </p>
+                            </div>
+                            <button type="button" class="button button-primary vigilante-db-change-prefix" disabled data-original-text="<?php esc_attr_e( 'Change Database Prefix', 'vigilante' ); ?>">
+                                <?php esc_html_e( 'Change Database Prefix', 'vigilante' ); ?>
+                            </button>
+                        </td>
+                    </tr>
+                </table>
+            </div>
+
             <!-- wp-config Security -->
             <div class="vigilante-settings-section">
                 <h2>
