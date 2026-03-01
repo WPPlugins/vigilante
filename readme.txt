@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -328,6 +328,9 @@ WordPress uses wp_ as default table prefix. Changing it to a random prefix adds 
 9. Database Backup - Download full or partial database backups with table selection
 
 == Changelog ==
+
+= 1.2.2 =
+* Improved: New plugin suggestion added.
 
 = 1.2.1 =
 * Improved: wp-config.php constant insertion now correctly placed before "That's all, stop editing" comment, with support for translated wp-config files

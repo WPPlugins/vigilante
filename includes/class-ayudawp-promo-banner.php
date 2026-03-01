@@ -169,6 +169,12 @@ class AyudaWP_Promo_Banner {
                 'description' => __( 'Clean up WordPress admin for Store Managers. Hide unnecessary menus, keep only orders, products, and customers.', 'vigilante' ),
                 'button'      => __( 'Install Easy Store', 'vigilante' ),
             ),
+            'scheduled-posts-showcase' => array(
+            'icon'        => 'dashicons-clock',
+            'title'       => __( 'Show visitors what is coming up next', 'textdomain' ),
+            'description' => __( 'Display your scheduled and future posts on the frontend to gain and retain visits.', 'textdomain' ),
+            'button'      => __( 'Install Scheduled Posts Showcase', 'textdomain' ),
+            ),
             'lightbox-images-for-divi' => array(
                 'icon'        => 'dashicons-format-gallery',
                 'title'       => __( 'Lightbox for Divi', 'vigilante' ),
