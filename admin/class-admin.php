@@ -149,6 +149,59 @@ class Vigilante_Admin {
         // Database prefix AJAX handlers
         add_action( 'wp_ajax_vigilante_generate_prefix', array( $this, 'ajax_generate_prefix' ) );
         add_action( 'wp_ajax_vigilante_change_prefix', array( $this, 'ajax_change_prefix' ) );
+
+        // Run migrations on admin load
+        add_action( 'admin_init', array( $this, 'run_migrations' ) );
+    }
+
+    /**
+     * Run database migrations based on stored version
+     */
+    public function run_migrations() {
+        $db_version = get_option( 'vigilante_db_version', '0' );
+
+        // 1.2.3: Fix IP lists corrupted by sanitize_text_field stripping newlines
+        if ( version_compare( $db_version, '1.2.3', '<' ) ) {
+            $this->migrate_fix_ip_lists();
+            update_option( 'vigilante_db_version', '1.2.3' );
+        }
+    }
+
+    /**
+     * Migration: Fix IP whitelist/blacklist entries merged into single line
+     *
+     * Prior to 1.2.3, sanitize_text_field() stripped newlines from textarea data,
+     * causing multiple IPs to be stored as a single space-separated string.
+     */
+    private function migrate_fix_ip_lists() {
+        $options = get_option( Vigilante_Settings::OPTION_NAME, array() );
+        $fixed   = false;
+
+        foreach ( array( 'ip_whitelist', 'ip_blacklist' ) as $key ) {
+            if ( ! empty( $options['firewall'][ $key ] ) && is_array( $options['firewall'][ $key ] ) ) {
+                $new_list = array();
+                foreach ( $options['firewall'][ $key ] as $entry ) {
+                    // Split entries that were joined by spaces
+                    $parts = preg_split( '/\s+/', trim( $entry ) );
+                    foreach ( $parts as $part ) {
+                        $part = trim( $part );
+                        if ( '' !== $part ) {
+                            $new_list[] = $part;
+                        }
+                    }
+                }
+                if ( count( $new_list ) !== count( $options['firewall'][ $key ] ) ) {
+                    $options['firewall'][ $key ] = array_unique( $new_list );
+                    $fixed = true;
+                }
+            }
+        }
+
+        if ( $fixed ) {
+            update_option( Vigilante_Settings::OPTION_NAME, $options );
+            // Clear settings cache so changes take effect immediately
+            $this->settings->clear_cache();
+        }
     }
 
     /**
@@ -3201,7 +3254,7 @@ class Vigilante_Admin {
             // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
             $raw_data = wp_unslash( $_POST['data'] );
             parse_str( $raw_data, $data );
-            $data = map_deep( $data, 'sanitize_text_field' );
+            $data = map_deep( $data, 'sanitize_textarea_field' );
         } else {
             $data = array();
         }

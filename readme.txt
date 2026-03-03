@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.2
+Stable tag: 1.2.3
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -329,6 +329,10 @@ WordPress uses wp_ as default table prefix. Changing it to a random prefix adds 
 
 == Changelog ==
 
+= 1.2.3 =
+* Fix: IP whitelist and blacklist entries were merged into a single line after page reload, preventing exclusions from working correctly
+* Fix: Automatic migration repairs previously corrupted IP lists on update
+
 = 1.2.2 =
 * Improved: New plugin suggestion added.
 
@@ -415,6 +419,9 @@ WordPress uses wp_ as default table prefix. Changing it to a random prefix adds 
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.2.3 =
+Fixes a bug where firewall IP whitelist/blacklist entries were not saved correctly, causing exclusions to fail. Existing corrupted IP lists are automatically repaired on update.
 
 = 1.2.1 =
 Better wp-config.php constants insertion.
