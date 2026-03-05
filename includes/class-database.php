@@ -24,7 +24,7 @@ class Vigilante_Database {
     /**
      * Database version for migrations
      */
-    const DB_VERSION = '1.1.0';
+    const DB_VERSION = '1.3.0';
 
     /**
      * Option name for storing DB version
@@ -183,6 +183,7 @@ class Vigilante_Database {
             user_login varchar(60) DEFAULT '',
             ip_address varchar(45) DEFAULT '',
             user_agent text,
+            request_method varchar(10) DEFAULT '',
             object_type varchar(50) DEFAULT '',
             object_id bigint(20) unsigned DEFAULT 0,
             object_name varchar(255) DEFAULT '',
@@ -195,6 +196,7 @@ class Vigilante_Database {
             KEY user_id (user_id),
             KEY ip_address (ip_address),
             KEY severity (severity),
+            KEY request_method (request_method),
             KEY created_at (created_at)
         ) $charset_collate;";
 
@@ -303,6 +305,53 @@ class Vigilante_Database {
     }
 
     /**
+     * Run database migrations
+     *
+     * Handles schema changes between versions.
+     */
+    public function run_migrations() {
+        $current_version = get_option( self::DB_VERSION_OPTION, '0' );
+
+        // v1.3.0: Add request_method column to activity log
+        if ( version_compare( $current_version, '1.3.0', '<' ) ) {
+            $table = $this->get_activity_log_table();
+
+            // Check if column already exists
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+            $column_exists = $this->wpdb->get_results(
+                $this->wpdb->prepare(
+                    'SHOW COLUMNS FROM %i LIKE %s',
+                    $table,
+                    'request_method'
+                )
+            );
+
+            if ( empty( $column_exists ) ) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+                $this->wpdb->query(
+                    $this->wpdb->prepare(
+                        'ALTER TABLE %i ADD COLUMN request_method varchar(10) DEFAULT %s AFTER user_agent',
+                        $table,
+                        ''
+                    )
+                );
+
+                // Add index
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared
+                $this->wpdb->query(
+                    $this->wpdb->prepare(
+                        'ALTER TABLE %i ADD KEY request_method (request_method)',
+                        $table
+                    )
+                );
+            }
+        }
+
+        // Update stored version
+        update_option( self::DB_VERSION_OPTION, self::DB_VERSION );
+    }
+
+    /**
      * Drop all plugin tables
      *
      * @return bool
@@ -357,19 +406,20 @@ class Vigilante_Database {
         }
 
         $defaults = array(
-            'event_type'    => 'general',
-            'event_action'  => '',
-            'event_message' => '',
-            'user_id'       => get_current_user_id(),
-            'user_login'    => '',
-            'ip_address'    => $this->get_client_ip(),
-            'user_agent'    => isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '',
-            'object_type'   => '',
-            'object_id'     => 0,
-            'object_name'   => '',
-            'severity'      => 'info',
-            'extra_data'    => '',
-            'created_at'    => current_time( 'mysql' ),
+            'event_type'     => 'general',
+            'event_action'   => '',
+            'event_message'  => '',
+            'user_id'        => get_current_user_id(),
+            'user_login'     => '',
+            'ip_address'     => $this->get_client_ip(),
+            'user_agent'     => isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '',
+            'request_method' => isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '',
+            'object_type'    => '',
+            'object_id'      => 0,
+            'object_name'    => '',
+            'severity'       => 'info',
+            'extra_data'     => '',
+            'created_at'     => current_time( 'mysql' ),
         );
 
         $data = wp_parse_args( $data, $defaults );
@@ -389,25 +439,26 @@ class Vigilante_Database {
 
         // Sanitize data
         $data = array(
-            'event_type'    => sanitize_key( $data['event_type'] ),
-            'event_action'  => sanitize_text_field( $data['event_action'] ),
-            'event_message' => sanitize_textarea_field( $data['event_message'] ),
-            'user_id'       => absint( $data['user_id'] ),
-            'user_login'    => sanitize_user( $data['user_login'] ),
-            'ip_address'    => sanitize_text_field( $data['ip_address'] ),
-            'user_agent'    => sanitize_textarea_field( substr( $data['user_agent'], 0, 500 ) ),
-            'object_type'   => sanitize_key( $data['object_type'] ),
-            'object_id'     => absint( $data['object_id'] ),
-            'object_name'   => sanitize_text_field( $data['object_name'] ),
-            'severity'      => sanitize_key( $data['severity'] ),
-            'extra_data'    => $data['extra_data'],
-            'created_at'    => $data['created_at'],
+            'event_type'     => sanitize_key( $data['event_type'] ),
+            'event_action'   => sanitize_text_field( $data['event_action'] ),
+            'event_message'  => sanitize_textarea_field( $data['event_message'] ),
+            'user_id'        => absint( $data['user_id'] ),
+            'user_login'     => sanitize_user( $data['user_login'] ),
+            'ip_address'     => sanitize_text_field( $data['ip_address'] ),
+            'user_agent'     => sanitize_textarea_field( substr( $data['user_agent'], 0, 500 ) ),
+            'request_method' => sanitize_text_field( strtoupper( substr( $data['request_method'], 0, 10 ) ) ),
+            'object_type'    => sanitize_key( $data['object_type'] ),
+            'object_id'      => absint( $data['object_id'] ),
+            'object_name'    => sanitize_text_field( $data['object_name'] ),
+            'severity'       => sanitize_key( $data['severity'] ),
+            'extra_data'     => $data['extra_data'],
+            'created_at'     => $data['created_at'],
         );
 
         $result = $this->wpdb->insert(
             $this->get_activity_log_table(),
             $data,
-            array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s' )
+            array( '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s', '%s', '%d', '%s', '%s', '%s', '%s' )
         );
 
         return $result ? $this->wpdb->insert_id : false;
@@ -421,20 +472,22 @@ class Vigilante_Database {
      */
     public function get_activity_logs( $args = array() ) {
         $defaults = array(
-            'per_page'   => 50,
-            'page'       => 1,
-            'event_type' => '',
-            'severity'   => '',
-            'date_from'  => '',
-            'date_to'    => '',
+            'per_page'       => 50,
+            'page'           => 1,
+            'event_type'     => '',
+            'severity'       => '',
+            'request_method' => '',
+            'date_from'      => '',
+            'date_to'        => '',
         );
 
         $args = wp_parse_args( $args, $defaults );
         $table = $this->get_activity_log_table();
 
         // Sanitize inputs
-        $event_type = sanitize_key( $args['event_type'] );
-        $severity   = sanitize_key( $args['severity'] );
+        $event_type     = sanitize_key( $args['event_type'] );
+        $severity       = sanitize_key( $args['severity'] );
+        $request_method = sanitize_text_field( $args['request_method'] );
         
         // Use default dates for empty values (MySQL requires valid DATETIME)
         $date_from = ! empty( $args['date_from'] ) ? sanitize_text_field( $args['date_from'] ) : '1970-01-01 00:00:00';
@@ -445,7 +498,7 @@ class Vigilante_Database {
         $offset   = ( absint( $args['page'] ) - 1 ) * $per_page;
 
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-        $results = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i WHERE (event_type = %s OR %s = '') AND (severity = %s OR %s = '') AND created_at >= %s AND created_at <= %s ORDER BY created_at DESC LIMIT %d OFFSET %d", $table, $event_type, $event_type, $severity, $severity, $date_from, $date_to, $per_page, $offset ) );
+        $results = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i WHERE (event_type = %s OR %s = '') AND (severity = %s OR %s = '') AND (request_method = %s OR %s = '') AND created_at >= %s AND created_at <= %s ORDER BY created_at DESC LIMIT %d OFFSET %d", $table, $event_type, $event_type, $severity, $severity, $request_method, $request_method, $date_from, $date_to, $per_page, $offset ) );
 
         return $results ? $results : array();
     }
@@ -460,15 +513,16 @@ class Vigilante_Database {
         $table = $this->get_activity_log_table();
 
         // Sanitize inputs
-        $event_type = isset( $args['event_type'] ) ? sanitize_key( $args['event_type'] ) : '';
-        $severity   = isset( $args['severity'] ) ? sanitize_key( $args['severity'] ) : '';
+        $event_type     = isset( $args['event_type'] ) ? sanitize_key( $args['event_type'] ) : '';
+        $severity       = isset( $args['severity'] ) ? sanitize_key( $args['severity'] ) : '';
+        $request_method = isset( $args['request_method'] ) ? sanitize_text_field( $args['request_method'] ) : '';
         
         // Use default dates for empty values (MySQL requires valid DATETIME)
         $date_from = ! empty( $args['date_from'] ) ? sanitize_text_field( $args['date_from'] ) : '1970-01-01 00:00:00';
         $date_to   = ! empty( $args['date_to'] ) ? sanitize_text_field( $args['date_to'] ) : '9999-12-31 23:59:59';
 
         // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-        $count = $this->wpdb->get_var( $this->wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE (event_type = %s OR %s = '') AND (severity = %s OR %s = '') AND created_at >= %s AND created_at <= %s", $table, $event_type, $event_type, $severity, $severity, $date_from, $date_to ) );
+        $count = $this->wpdb->get_var( $this->wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE (event_type = %s OR %s = '') AND (severity = %s OR %s = '') AND (request_method = %s OR %s = '') AND created_at >= %s AND created_at <= %s", $table, $event_type, $event_type, $severity, $severity, $request_method, $request_method, $date_from, $date_to ) );
 
         return absint( $count );
     }

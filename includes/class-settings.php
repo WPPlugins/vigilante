@@ -88,6 +88,10 @@ class Vigilante_Settings {
                 // IP management
                 'ip_whitelist'              => array(),
                 'ip_blacklist'              => array(),
+                
+                // User-Agent management
+                'ua_whitelist'              => array(),
+                'ua_blacklist'              => array(),
                 'country_blocking'          => array(
                     'enabled'   => false,
                     'mode'      => 'blacklist',

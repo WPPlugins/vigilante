@@ -215,6 +215,10 @@ trait Vigilante_Admin_Ajax {
             $args['severity'] = sanitize_key( $_POST['severity'] );
         }
 
+        if ( ! empty( $_POST['request_method'] ) ) {
+            $args['request_method'] = sanitize_text_field( wp_unslash( $_POST['request_method'] ) );
+        }
+
         if ( ! $this->activity_log ) {
             wp_send_json_error( 'Activity log not initialized' );
         }
@@ -226,6 +230,110 @@ trait Vigilante_Admin_Ajax {
             'logs'  => $logs,
             'total' => $total,
         ) );
+    }
+
+    /**
+     * AJAX: Add IP or User-Agent to firewall whitelist/blacklist
+     */
+    public function ajax_add_to_firewall_list() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $value     = isset( $_POST['value'] ) ? sanitize_text_field( wp_unslash( $_POST['value'] ) ) : '';
+        $list_type = isset( $_POST['list_type'] ) ? sanitize_key( $_POST['list_type'] ) : '';
+        $item_type = isset( $_POST['item_type'] ) ? sanitize_key( $_POST['item_type'] ) : '';
+
+        if ( empty( $value ) || empty( $list_type ) || empty( $item_type ) ) {
+            wp_send_json_error( __( 'Missing parameters.', 'vigilante' ) );
+        }
+
+        // Validate list_type and item_type
+        $valid_lists = array( 'whitelist', 'blacklist' );
+        $valid_items = array( 'ip', 'ua' );
+
+        if ( ! in_array( $list_type, $valid_lists, true ) || ! in_array( $item_type, $valid_items, true ) ) {
+            wp_send_json_error( __( 'Invalid parameters.', 'vigilante' ) );
+        }
+
+        // Validate IP if item_type is ip
+        if ( 'ip' === $item_type && ! filter_var( $value, FILTER_VALIDATE_IP ) ) {
+            wp_send_json_error( __( 'Invalid IP address.', 'vigilante' ) );
+        }
+
+        $option_key = $item_type . '_' . $list_type; // ip_whitelist, ip_blacklist, ua_whitelist, ua_blacklist
+        $options    = $this->settings->get_section( 'firewall' );
+        $list       = isset( $options[ $option_key ] ) ? (array) $options[ $option_key ] : array();
+
+        // Check if already in list
+        if ( in_array( $value, $list, true ) ) {
+            wp_send_json_error(
+                sprintf(
+                    /* translators: %s: the value being added */
+                    __( '%s is already in this list.', 'vigilante' ),
+                    $value
+                )
+            );
+        }
+
+        // Add to list
+        $list[] = $value;
+
+        // Check opposite list and remove if present
+        $opposite_type = ( 'whitelist' === $list_type ) ? 'blacklist' : 'whitelist';
+        $opposite_key  = $item_type . '_' . $opposite_type;
+        $removed_from_opposite = false;
+
+        // Save
+        $all_options = get_option( Vigilante_Settings::OPTION_NAME, array() );
+        if ( ! isset( $all_options['firewall'] ) ) {
+            $all_options['firewall'] = array();
+        }
+        $all_options['firewall'][ $option_key ] = $list;
+
+        // Remove from opposite list if found
+        if ( ! empty( $all_options['firewall'][ $opposite_key ] ) && is_array( $all_options['firewall'][ $opposite_key ] ) ) {
+            $opposite_list = $all_options['firewall'][ $opposite_key ];
+            $filtered = array_values( array_filter( $opposite_list, function( $item ) use ( $value ) {
+                return $item !== $value;
+            } ) );
+
+            if ( count( $filtered ) < count( $opposite_list ) ) {
+                $all_options['firewall'][ $opposite_key ] = $filtered;
+                $removed_from_opposite = true;
+            }
+        }
+
+        wp_cache_delete( Vigilante_Settings::OPTION_NAME, 'options' );
+        update_option( Vigilante_Settings::OPTION_NAME, $all_options );
+        $this->settings->clear_cache();
+
+        $list_label = ( 'whitelist' === $list_type )
+            ? __( 'whitelist', 'vigilante' )
+            : __( 'blacklist', 'vigilante' );
+
+        $message = sprintf(
+            /* translators: 1: the value added, 2: list name */
+            __( '%1$s added to %2$s.', 'vigilante' ),
+            $value,
+            $list_label
+        );
+
+        if ( $removed_from_opposite ) {
+            $opposite_label = ( 'whitelist' === $opposite_type )
+                ? __( 'whitelist', 'vigilante' )
+                : __( 'blacklist', 'vigilante' );
+
+            $message .= ' ' . sprintf(
+                /* translators: %s: opposite list name */
+                __( 'Automatically removed from %s.', 'vigilante' ),
+                $opposite_label
+            );
+        }
+
+        wp_send_json_success( $message );
     }
 
     /**
@@ -416,6 +524,8 @@ trait Vigilante_Admin_Ajax {
             ),
             'ip_whitelist'              => $this->sanitize_ip_list( $firewall['ip_whitelist'] ?? '' ),
             'ip_blacklist'              => $this->sanitize_ip_list( $firewall['ip_blacklist'] ?? '' ),
+            'ua_whitelist'              => $this->sanitize_ua_list( $firewall['ua_whitelist'] ?? '' ),
+            'ua_blacklist'              => $this->sanitize_ua_list( $firewall['ua_blacklist'] ?? '' ),
         );
     }
 
@@ -555,6 +665,29 @@ trait Vigilante_Admin_Ajax {
         }
 
         return $sanitized;
+    }
+
+    /**
+     * Sanitize User-Agent list
+     *
+     * @param string|array $uas User-Agent strings (newline-separated or array).
+     * @return array
+     */
+    private function sanitize_ua_list( $uas ) {
+        if ( is_string( $uas ) ) {
+            $uas = array_filter( array_map( 'trim', explode( "\n", $uas ) ) );
+        }
+
+        $sanitized = array();
+
+        foreach ( (array) $uas as $ua ) {
+            $ua = sanitize_text_field( trim( $ua ) );
+            if ( ! empty( $ua ) ) {
+                $sanitized[] = $ua;
+            }
+        }
+
+        return array_unique( $sanitized );
     }
 
     /**

@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.2.3
+Stable tag: 1.3.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -79,6 +79,7 @@ Block malicious requests before they reach WordPress:
 * Bad bot detection and blocking
 * Rate limiting against DDoS and brute force
 * IP whitelist and blacklist management
+* User-Agent whitelist and blacklist with partial matching
 * HTTP method restriction
 
 **Login Security**
@@ -146,9 +147,13 @@ Track everything happening on your site:
 * Content modifications (posts, pages)
 * Plugin and theme activations/deactivations
 * Security events and blocked threats
+* HTTP request method tracking and filtering (GET, POST, PUT, DELETE)
+* Enhanced log detail popup with grouped sections and quick actions
+* One-click add IP or User-Agent to firewall whitelist/blacklist from log entries
+* Direct IP lookup links to AbuseIPDB
 * Configurable retention period
 * Export logs to CSV
-* Filter by event type, user, or date
+* Filter by event type, severity, request method, or date
 
 **WordPress Hardening**
 
@@ -315,6 +320,10 @@ Go to Vigilante > Tools > Database Backup. Select which tables to include (or le
 
 WordPress uses wp_ as default table prefix. Changing it to a random prefix adds a layer of protection against SQL injection attacks that target default table names. Go to Vigilante > WP Hardening > Database Hardening. Always create a backup before changing the prefix.
 
+= How do I exclude management services like ManageWP from the firewall? =
+
+Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., ManageWP, MainWP, UptimeRobot) to the User-Agent Whitelist. Partial matching is used, so entering "ManageWP" will match any User-Agent string containing that keyword.
+
 == Screenshots ==
 
 1. Security Dashboard - Security score, module controls, and preset selection
@@ -328,6 +337,16 @@ WordPress uses wp_ as default table prefix. Changing it to a random prefix adds 
 9. Database Backup - Download full or partial database backups with table selection
 
 == Changelog ==
+
+= 1.3.0 =
+* New: User-Agent whitelist - exclude services like ManageWP, MainWP, UptimeRobot from firewall checks
+* New: User-Agent blacklist - block requests by User-Agent string with partial matching
+* New: HTTP request method column in activity log (GET, POST, PUT, DELETE, etc.)
+* New: Request method filter in activity log
+* New: Quick action buttons in log detail popup to add IPs or User-Agents to firewall lists
+* New: IP lookup links to AbuseIPDB directly from log entries
+* Improved: Log detail popup redesigned with grouped sections (Request, Client, Extra Data)
+* Improved: CSV export now includes request method column
 
 = 1.2.3 =
 * Fix: IP whitelist and blacklist entries were merged into a single line after page reload, preventing exclusions from working correctly
@@ -419,6 +438,9 @@ WordPress uses wp_ as default table prefix. Changing it to a random prefix adds 
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.3.0 =
+Firewall User-Agent whitelist/blacklist for service exclusions. Activity log now tracks HTTP methods with filtering and improved detail popup with quick firewall actions.
 
 = 1.2.3 =
 Fixes a bug where firewall IP whitelist/blacklist entries were not saved correctly, causing exclusions to fail. Existing corrupted IP lists are automatically repaired on update.

@@ -171,9 +171,9 @@ class AyudaWP_Promo_Banner {
             ),
             'scheduled-posts-showcase' => array(
             'icon'        => 'dashicons-clock',
-            'title'       => __( 'Show visitors what is coming up next', 'textdomain' ),
-            'description' => __( 'Display your scheduled and future posts on the frontend to gain and retain visits.', 'textdomain' ),
-            'button'      => __( 'Install Scheduled Posts Showcase', 'textdomain' ),
+            'title'       => __( 'Show visitors what is coming up next', 'vigilante' ),
+            'description' => __( 'Display your scheduled and future posts on the frontend to gain and retain visits.', 'vigilante' ),
+            'button'      => __( 'Install Scheduled Posts Showcase', 'vigilante' ),
             ),
             'lightbox-images-for-divi' => array(
                 'icon'        => 'dashicons-format-gallery',

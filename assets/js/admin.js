@@ -58,7 +58,7 @@
             $(document).on('click', '.vigilante-test-headers', this.handleTestHeaders.bind(this));
 
             // Activity log filters
-            $(document).on('change', '#vigilante-log-type-filter, #vigilante-log-severity-filter', this.handleLogFilter.bind(this));
+            $(document).on('change', '#vigilante-log-type-filter, #vigilante-log-severity-filter, #vigilante-log-method-filter', this.handleLogFilter.bind(this));
             $(document).on('click', '#vigilante-log-refresh', this.handleLogFilter.bind(this));
 
             // Export logs
@@ -70,6 +70,7 @@
             // View log details modal
             $(document).on('click', '.vigilante-view-log-details', this.handleViewLogDetails.bind(this));
             $(document).on('click', '.vigilante-modal-close, .vigilante-modal', this.handleCloseModal.bind(this));
+            $(document).on('click', '.vigilante-add-to-list', this.handleAddToFirewallList.bind(this));
             $(document).on('click', '.vigilante-modal-content', function(e) {
                 e.stopPropagation();
             });
@@ -960,16 +961,23 @@
         handleLogFilter: function() {
             var type = $('#vigilante-log-type-filter').val();
             var severity = $('#vigilante-log-severity-filter').val();
+            var method = $('#vigilante-log-method-filter').val();
+
+            var data = {
+                action: 'vigilante_get_logs',
+                nonce: vigilanteAdmin.nonce,
+                type: type,
+                severity: severity
+            };
+
+            if (method) {
+                data.request_method = method;
+            }
 
             $.ajax({
                 url: vigilanteAdmin.ajaxUrl,
                 type: 'POST',
-                data: {
-                    action: 'vigilante_get_logs',
-                    nonce: vigilanteAdmin.nonce,
-                    type: type,
-                    severity: severity
-                },
+                data: data,
                 success: function(response) {
                     if (response.success) {
                         Vigilante_Admin.renderLogTable(response.data.logs);
@@ -986,18 +994,45 @@
             $tbody.empty();
 
             if (logs.length === 0) {
-                $tbody.append('<tr><td colspan="6">No log entries found.</td></tr>');
+                $tbody.append('<tr><td colspan="8">No log entries found.</td></tr>');
                 return;
             }
 
+            var self = this;
             logs.forEach(function(log) {
-                var row = '<tr class="vigilante-severity-' + log.severity + '">';
-                row += '<td>' + log.created_at + '</td>';
-                row += '<td>' + log.event_type + '</td>';
-                row += '<td><span class="vigilante-badge vigilante-badge-' + log.severity + '">' + log.severity + '</span></td>';
-                row += '<td>' + log.event_message + '</td>';
-                row += '<td>' + (log.user_login || '-') + '</td>';
-                row += '<td><code>' + log.ip_address + '</code></td>';
+                var extraData = {};
+                if (log.extra_data) {
+                    try { extraData = typeof log.extra_data === 'string' ? JSON.parse(log.extra_data) : log.extra_data; } catch(e) { extraData = {}; }
+                }
+
+                var details = {
+                    id: log.id,
+                    type: log.event_type || '',
+                    action: log.event_action || '',
+                    message: log.event_message || '',
+                    user: log.user_login || '',
+                    ip: log.ip_address || '',
+                    user_agent: log.user_agent || '',
+                    request_method: log.request_method || '',
+                    date: log.created_at || '',
+                    severity: log.severity || 'info',
+                    extra: extraData
+                };
+
+                var methodHtml = '-';
+                if (log.request_method) {
+                    methodHtml = '<span class="vigilante-method-label vigilante-method-' + self.escapeHtml(log.request_method.toLowerCase()) + '">' + self.escapeHtml(log.request_method) + '</span>';
+                }
+
+                var row = '<tr class="vigilante-severity-' + self.escapeHtml(log.severity) + '">';
+                row += '<td>' + self.escapeHtml(log.created_at) + '</td>';
+                row += '<td>' + self.escapeHtml(log.event_type) + '</td>';
+                row += '<td>' + methodHtml + '</td>';
+                row += '<td><span class="vigilante-badge vigilante-badge-' + self.escapeHtml(log.severity) + '">' + self.escapeHtml(log.severity) + '</span></td>';
+                row += '<td>' + self.escapeHtml(log.event_message) + '</td>';
+                row += '<td>' + self.escapeHtml(log.user_login || '-') + '</td>';
+                row += '<td><code>' + self.escapeHtml(log.ip_address) + '</code></td>';
+                row += '<td><button type="button" class="button button-small vigilante-view-log-details" data-details=\'' + self.escapeHtml(JSON.stringify(details)) + '\'>View</button></td>';
                 row += '</tr>';
                 $tbody.append(row);
             });
@@ -1012,6 +1047,7 @@
             var $btn = $(e.currentTarget);
             var type = $('#vigilante-log-type-filter').val();
             var severity = $('#vigilante-log-severity-filter').val();
+            var method = $('#vigilante-log-method-filter').val();
 
             var data = {
                 action: 'vigilante_get_logs',
@@ -1025,6 +1061,9 @@
             }
             if (severity && severity !== '') {
                 data.severity = severity;
+            }
+            if (method && method !== '') {
+                data.request_method = method;
             }
 
             $btn.prop('disabled', true).text('Exporting...');
@@ -1054,11 +1093,12 @@
          * Download logs as CSV
          */
         downloadCSV: function(logs) {
-            var csv = 'Date,Type,Severity,Message,User,IP\n';
+            var csv = 'Date,Type,Method,Severity,Message,User,IP\n';
             
             logs.forEach(function(log) {
                 csv += '"' + log.created_at + '",';
                 csv += '"' + log.event_type + '",';
+                csv += '"' + (log.request_method || '') + '",';
                 csv += '"' + log.severity + '",';
                 csv += '"' + (log.event_message || '').replace(/"/g, '""') + '",';
                 csv += '"' + (log.user_login || '') + '",';
@@ -1383,23 +1423,119 @@
                 return;
             }
 
-            var html = '<table class="vigilante-details-table">';
-            html += '<tr><th>' + this.escapeHtml('ID') + '</th><td>' + this.escapeHtml(details.id) + '</td></tr>';
+            var html = '';
+
+            // -- Section: Request --
+            html += '<div class="vigilante-popup-section">';
+            html += '<h4 class="vigilante-popup-section-title">' + this.escapeHtml('Request') + '</h4>';
+            html += '<table class="vigilante-details-table">';
             html += '<tr><th>' + this.escapeHtml('Date') + '</th><td>' + this.escapeHtml(details.date) + '</td></tr>';
+            if (details.request_method) {
+                html += '<tr><th>' + this.escapeHtml('Method') + '</th><td><span class="vigilante-method-label vigilante-method-' + this.escapeHtml(details.request_method.toLowerCase()) + '">' + this.escapeHtml(details.request_method) + '</span></td></tr>';
+            }
             html += '<tr><th>' + this.escapeHtml('Type') + '</th><td>' + this.escapeHtml(details.type) + '</td></tr>';
             html += '<tr><th>' + this.escapeHtml('Action') + '</th><td>' + this.escapeHtml(details.action || '-') + '</td></tr>';
+            html += '<tr><th>' + this.escapeHtml('Severity') + '</th><td><span class="vigilante-badge vigilante-badge-' + this.escapeHtml(details.severity || 'info') + '">' + this.escapeHtml(details.severity || 'info') + '</span></td></tr>';
             html += '<tr><th>' + this.escapeHtml('Message') + '</th><td>' + this.escapeHtml(details.message) + '</td></tr>';
+            html += '</table>';
+            html += '</div>';
+
+            // -- Section: Client --
+            html += '<div class="vigilante-popup-section">';
+            html += '<h4 class="vigilante-popup-section-title">' + this.escapeHtml('Client') + '</h4>';
+            html += '<table class="vigilante-details-table">';
             html += '<tr><th>' + this.escapeHtml('User') + '</th><td>' + this.escapeHtml(details.user || '-') + '</td></tr>';
-            html += '<tr><th>' + this.escapeHtml('IP Address') + '</th><td><code>' + this.escapeHtml(details.ip) + '</code></td></tr>';
-            
-            if (details.user_agent) {
-                html += '<tr><th>' + this.escapeHtml('User Agent') + '</th><td style="word-break: break-all;"><code>' + this.escapeHtml(details.user_agent) + '</code></td></tr>';
+
+            // IP with lookup link
+            if (details.ip && details.ip !== '0.0.0.0') {
+                var ipEscaped = this.escapeHtml(details.ip);
+                html += '<tr><th>' + this.escapeHtml('IP Address') + '</th><td>';
+                html += '<code>' + ipEscaped + '</code> ';
+                html += '<a href="https://abuseipdb.com/check/' + encodeURIComponent(details.ip) + '" target="_blank" rel="noopener noreferrer" class="vigilante-ip-lookup" title="Lookup IP">';
+                html += '<span class="dashicons dashicons-search"></span></a>';
+                html += '</td></tr>';
+            } else {
+                html += '<tr><th>' + this.escapeHtml('IP Address') + '</th><td><code>' + this.escapeHtml(details.ip) + '</code></td></tr>';
             }
             
+            if (details.user_agent) {
+                html += '<tr><th>' + this.escapeHtml('User Agent') + '</th><td class="vigilante-ua-cell"><code>' + this.escapeHtml(details.user_agent) + '</code></td></tr>';
+            }
             html += '</table>';
+
+            // Action buttons for IP and UA
+            html += '<div class="vigilante-popup-actions">';
+            if (details.ip && details.ip !== '0.0.0.0') {
+                html += '<span class="vigilante-popup-actions-label">' + this.escapeHtml('IP:') + '</span>';
+                html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ip" data-list-type="whitelist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-yes-alt"></span> Whitelist</button> ';
+                html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ip" data-list-type="blacklist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-dismiss"></span> Blacklist</button> ';
+            }
+            if (details.user_agent) {
+                html += '<span class="vigilante-popup-actions-label">' + this.escapeHtml('UA:') + '</span>';
+                html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ua" data-list-type="whitelist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-yes-alt"></span> Whitelist</button> ';
+                html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ua" data-list-type="blacklist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-dismiss"></span> Blacklist</button>';
+            }
+            html += '</div>';
+            html += '<div class="vigilante-popup-feedback" style="display:none;"></div>';
+            html += '</div>';
+            if (details.extra && Object.keys(details.extra).length > 0) {
+                html += '<div class="vigilante-popup-section">';
+                html += '<h4 class="vigilante-popup-section-title">' + this.escapeHtml('Extra Data') + '</h4>';
+                html += '<pre>' + this.escapeHtml(JSON.stringify(details.extra, null, 2)) + '</pre>';
+                html += '</div>';
+            }
+
+            // Event ID for reference
+            html += '<div class="vigilante-popup-footer">';
+            html += '<span class="vigilante-popup-id">ID: ' + this.escapeHtml(details.id) + '</span>';
+            html += '</div>';
 
             $('#vigilante-log-details-content').html(html);
             $('#vigilante-log-details-modal').fadeIn(200);
+        },
+
+        /**
+         * Handle adding IP or UA to firewall whitelist/blacklist
+         */
+        handleAddToFirewallList: function(e) {
+            e.preventDefault();
+            var $btn = $(e.currentTarget);
+            var itemType = $btn.data('item-type');
+            var listType = $btn.data('list-type');
+            var value = $btn.data('value');
+
+            if (!itemType || !listType || !value) {
+                return;
+            }
+
+            $btn.prop('disabled', true);
+
+            var self = this;
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_add_to_firewall_list',
+                    nonce: vigilanteAdmin.nonce,
+                    item_type: itemType,
+                    list_type: listType,
+                    value: value
+                },
+                success: function(response) {
+                    var $feedback = $('.vigilante-popup-feedback');
+                    if (response.success) {
+                        $btn.text('Added!').addClass('vigilante-btn-added');
+                        $feedback.html('<span class="vigilante-popup-msg vigilante-popup-msg-success">' + response.data + '</span>').slideDown(150);
+                    } else {
+                        $btn.prop('disabled', false);
+                        $feedback.html('<span class="vigilante-popup-msg vigilante-popup-msg-warning">' + (response.data || 'Error adding to list') + '</span>').slideDown(150);
+                    }
+                },
+                error: function() {
+                    $btn.prop('disabled', false);
+                    $('.vigilante-popup-feedback').html('<span class="vigilante-popup-msg vigilante-popup-msg-error">Request failed</span>').slideDown(150);
+                }
+            });
         },
 
         /**

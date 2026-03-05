@@ -150,6 +150,9 @@ class Vigilante_Admin {
         add_action( 'wp_ajax_vigilante_generate_prefix', array( $this, 'ajax_generate_prefix' ) );
         add_action( 'wp_ajax_vigilante_change_prefix', array( $this, 'ajax_change_prefix' ) );
 
+        // Firewall list management from activity log popup
+        add_action( 'wp_ajax_vigilante_add_to_firewall_list', array( $this, 'ajax_add_to_firewall_list' ) );
+
         // Run migrations on admin load
         add_action( 'admin_init', array( $this, 'run_migrations' ) );
     }
@@ -164,6 +167,11 @@ class Vigilante_Admin {
         if ( version_compare( $db_version, '1.2.3', '<' ) ) {
             $this->migrate_fix_ip_lists();
             update_option( 'vigilante_db_version', '1.2.3' );
+        }
+
+        // 1.3.0: Add request_method column to activity log table
+        if ( version_compare( $db_version, '1.3.0', '<' ) ) {
+            $this->database->run_migrations();
         }
     }
 
@@ -1216,6 +1224,25 @@ class Vigilante_Admin {
                         <td>
                             <textarea name="firewall[ip_blacklist]" rows="4" class="large-text code"><?php echo esc_textarea( implode( "\n", $options['ip_blacklist'] ?? array() ) ); ?></textarea>
                             <p class="description"><?php esc_html_e( 'One IP per line. These IPs will be blocked immediately.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                </table>
+
+                <h3><?php esc_html_e( 'User-Agent Lists', 'vigilante' ); ?></h3>
+                <p><?php esc_html_e( 'Partial matching: enter a keyword and any User-Agent containing it will be matched.', 'vigilante' ); ?></p>
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'User-Agent Whitelist', 'vigilante' ); ?></th>
+                        <td>
+                            <textarea name="firewall[ua_whitelist]" rows="4" class="large-text code"><?php echo esc_textarea( implode( "\n", $options['ua_whitelist'] ?? array() ) ); ?></textarea>
+                            <p class="description"><?php esc_html_e( 'One User-Agent per line. These will bypass all firewall checks. Example: ManageWP, MainWP, UptimeRobot.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'User-Agent Blacklist', 'vigilante' ); ?></th>
+                        <td>
+                            <textarea name="firewall[ua_blacklist]" rows="4" class="large-text code"><?php echo esc_textarea( implode( "\n", $options['ua_blacklist'] ?? array() ) ); ?></textarea>
+                            <p class="description"><?php esc_html_e( 'One User-Agent per line. These will be blocked immediately.', 'vigilante' ); ?></p>
                         </td>
                     </tr>
                 </table>
@@ -2906,6 +2933,16 @@ class Vigilante_Admin {
                     <option value="warning"><?php esc_html_e( 'Warning', 'vigilante' ); ?></option>
                     <option value="critical"><?php esc_html_e( 'Critical', 'vigilante' ); ?></option>
                 </select>
+                <select id="vigilante-log-method-filter">
+                    <option value=""><?php esc_html_e( 'All Methods', 'vigilante' ); ?></option>
+                    <option value="GET">GET</option>
+                    <option value="POST">POST</option>
+                    <option value="PUT">PUT</option>
+                    <option value="DELETE">DELETE</option>
+                    <option value="PATCH">PATCH</option>
+                    <option value="OPTIONS">OPTIONS</option>
+                    <option value="HEAD">HEAD</option>
+                </select>
                 <button type="button" id="vigilante-log-refresh" class="button"><?php esc_html_e( 'Refresh', 'vigilante' ); ?></button>
             </div>
 
@@ -2914,6 +2951,7 @@ class Vigilante_Admin {
                     <tr>
                         <th style="width: 140px;"><?php esc_html_e( 'Date', 'vigilante' ); ?></th>
                         <th style="width: 80px;"><?php esc_html_e( 'Type', 'vigilante' ); ?></th>
+                        <th style="width: 55px;"><?php esc_html_e( 'Method', 'vigilante' ); ?></th>
                         <th style="width: 70px;"><?php esc_html_e( 'Severity', 'vigilante' ); ?></th>
                         <th><?php esc_html_e( 'Message', 'vigilante' ); ?></th>
                         <th style="width: 100px;"><?php esc_html_e( 'User', 'vigilante' ); ?></th>
@@ -2926,29 +2964,33 @@ class Vigilante_Admin {
                     $logs = $this->activity_log->get_logs( array( 'per_page' => 50 ) );
                     if ( empty( $logs ) ) :
                         ?>
-                        <tr><td colspan="7"><?php esc_html_e( 'No log entries found.', 'vigilante' ); ?></td></tr>
+                        <tr><td colspan="8"><?php esc_html_e( 'No log entries found.', 'vigilante' ); ?></td></tr>
                     <?php else : ?>
                         <?php foreach ( $logs as $log ) : 
                             $extra_data = ! empty( $log->extra_data ) ? json_decode( $log->extra_data, true ) : array();
                             if ( ! is_array( $extra_data ) ) {
                                 $extra_data = array();
                             }
+                            $request_method = isset( $log->request_method ) ? $log->request_method : '';
                             // Prepare details as a simple object
                             $details = array(
-                                'id'         => (int) $log->id,
-                                'type'       => (string) ( $log->event_type ?? '' ),
-                                'action'     => (string) ( $log->event_action ?? '' ),
-                                'message'    => (string) ( $log->event_message ?? '' ),
-                                'user'       => (string) ( $log->user_login ?? '' ),
-                                'ip'         => (string) ( $log->ip_address ?? '' ),
-                                'user_agent' => (string) ( $log->user_agent ?? '' ),
-                                'date'       => (string) ( $log->created_at ?? '' ),
-                                'extra'      => $extra_data,
+                                'id'             => (int) $log->id,
+                                'type'           => (string) ( $log->event_type ?? '' ),
+                                'action'         => (string) ( $log->event_action ?? '' ),
+                                'message'        => (string) ( $log->event_message ?? '' ),
+                                'user'           => (string) ( $log->user_login ?? '' ),
+                                'ip'             => (string) ( $log->ip_address ?? '' ),
+                                'user_agent'     => (string) ( $log->user_agent ?? '' ),
+                                'request_method' => (string) $request_method,
+                                'date'           => (string) ( $log->created_at ?? '' ),
+                                'severity'       => (string) ( $log->severity ?? 'info' ),
+                                'extra'          => $extra_data,
                             );
                             ?>
                         <tr class="vigilante-severity-<?php echo esc_attr( $log->severity ); ?>">
                             <td><?php echo esc_html( $log->created_at ); ?></td>
                             <td><?php echo esc_html( $log->event_type ); ?></td>
+                            <td><?php if ( ! empty( $request_method ) ) : ?><span class="vigilante-method-label vigilante-method-<?php echo esc_attr( strtolower( $request_method ) ); ?>"><?php echo esc_html( $request_method ); ?></span><?php else : ?>-<?php endif; ?></td>
                             <td><span class="vigilante-badge vigilante-badge-<?php echo esc_attr( $log->severity ); ?>"><?php echo esc_html( $log->severity ); ?></span></td>
                             <td><?php echo esc_html( $log->event_message ); ?></td>
                             <td><?php echo esc_html( $log->user_login ?? '-' ); ?></td>

@@ -76,6 +76,11 @@ class Vigilante_Firewall {
             return;
         }
 
+        // Skip for whitelisted User-Agents (ManageWP, MainWP, etc.)
+        if ( $this->is_ua_whitelisted() ) {
+            return;
+        }
+
         // Check if IP is blacklisted
         if ( $this->is_ip_blacklisted() ) {
             $this->block_request( 'ip_blacklisted', 'IP address is blacklisted' );
@@ -83,6 +88,11 @@ class Vigilante_Firewall {
 
         // Gather request data
         $this->gather_request_data();
+
+        // Check if User-Agent is blacklisted (after gathering request data)
+        if ( $this->is_ua_blacklisted() ) {
+            $this->block_request( 'ua_blacklisted', 'User-Agent is blacklisted' );
+        }
 
         // Run security checks
         // NOTE: These are PHP-based checks that complement htaccess rules
@@ -904,6 +914,71 @@ class Vigilante_Firewall {
             $pattern = str_replace( '.', '\.', $pattern );
             $pattern = str_replace( '*', '.*', $pattern );
             return (bool) preg_match( '/^' . $pattern . '$/', $ip );
+        }
+
+        return false;
+    }
+
+    /**
+     * Check if current User-Agent is whitelisted
+     *
+     * Partial matching: if the request UA contains any whitelisted string,
+     * it bypasses all firewall checks. Useful for services like ManageWP, MainWP, etc.
+     *
+     * @return bool
+     */
+    private function is_ua_whitelisted() {
+        $whitelist = $this->options['ua_whitelist'] ?? array();
+
+        if ( empty( $whitelist ) ) {
+            return false;
+        }
+
+        $user_agent = isset( $_SERVER['HTTP_USER_AGENT'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '';
+
+        if ( empty( $user_agent ) ) {
+            return false;
+        }
+
+        $ua_lower = strtolower( $user_agent );
+
+        foreach ( $whitelist as $allowed ) {
+            $allowed = trim( $allowed );
+            if ( ! empty( $allowed ) && false !== strpos( $ua_lower, strtolower( $allowed ) ) ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Check if current User-Agent is blacklisted
+     *
+     * Partial matching: if the request UA contains any blacklisted string, block it.
+     *
+     * @return bool
+     */
+    private function is_ua_blacklisted() {
+        $blacklist = $this->options['ua_blacklist'] ?? array();
+
+        if ( empty( $blacklist ) ) {
+            return false;
+        }
+
+        $user_agent = $this->request_data['user_agent'] ?? '';
+
+        if ( empty( $user_agent ) ) {
+            return false;
+        }
+
+        $ua_lower = strtolower( $user_agent );
+
+        foreach ( $blacklist as $blocked ) {
+            $blocked = trim( $blocked );
+            if ( ! empty( $blocked ) && false !== strpos( $ua_lower, strtolower( $blocked ) ) ) {
+                return true;
+            }
         }
 
         return false;
