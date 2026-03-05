@@ -668,6 +668,112 @@ class Vigilante_Admin {
                 'dbPrefixCheckbox'             => __( 'You must confirm that you have a database backup.', 'vigilante' ),
                 /* translators: 1: Hours, 2: Minutes */
                 'underAttackRemaining'         => __( '%1$dh %2$dm remaining', 'vigilante' ),
+                'underAttackLabel'             => __( 'Under Attack', 'vigilante' ),
+                'standardLabel'                => __( 'Standard', 'vigilante' ),
+                'maximumLabel'                 => __( 'Maximum Security', 'vigilante' ),
+                'deactivate'                   => __( 'Deactivate', 'vigilante' ),
+                'underAttackActivate'          => __( 'Activate for 4 hours', 'vigilante' ),
+                // Settings strings
+                'saveSettings'                 => __( 'Save Settings', 'vigilante' ),
+                'settingsResetDefaults'        => __( 'Settings reset to defaults.', 'vigilante' ),
+                'confirmOverwrite'             => __( 'This will overwrite your current settings.', 'vigilante' ),
+                'confirmResetAll'              => __( 'This will reset ALL settings to defaults.', 'vigilante' ),
+                'couldNotDetermineSection'     => __( 'Could not determine section.', 'vigilante' ),
+                'confirmResetSection'          => __( 'Reset this section to default values? This cannot be undone.', 'vigilante' ),
+                'sectionResetDefaults'         => __( 'Section reset to defaults.', 'vigilante' ),
+                /* translators: %s: preset name */
+                'confirmApplyPreset'           => __( 'Apply the "%s" preset?', 'vigilante' ),
+                // Scan strings
+                'scanFailed'                   => __( 'Scan failed', 'vigilante' ),
+                /* translators: %s: error message */
+                'scanError'                    => __( 'Scan error: %s', 'vigilante' ),
+                'runScanNow'                   => __( 'Run Scan Now', 'vigilante' ),
+                'confirmClearScan'             => __( 'Are you sure you want to clear all scan results?', 'vigilante' ),
+                'clearing'                     => __( 'Clearing...', 'vigilante' ),
+                'scanResultsCleared'           => __( 'Scan results cleared. Page will reload...', 'vigilante' ),
+                'failedClearResults'           => __( 'Failed to clear results', 'vigilante' ),
+                /* translators: %s: error message */
+                'ajaxError'                    => __( 'AJAX Error: %s', 'vigilante' ),
+                // Activity log popup strings
+                'logRequest'                   => __( 'Request', 'vigilante' ),
+                'logDate'                      => __( 'Date', 'vigilante' ),
+                'logMethod'                    => __( 'Method', 'vigilante' ),
+                'logType'                      => __( 'Type', 'vigilante' ),
+                'logAction'                    => __( 'Action', 'vigilante' ),
+                'logSeverity'                  => __( 'Severity', 'vigilante' ),
+                'logMessage'                   => __( 'Message', 'vigilante' ),
+                'logClient'                    => __( 'Client', 'vigilante' ),
+                'logUser'                      => __( 'User', 'vigilante' ),
+                'logIpAddress'                 => __( 'IP Address', 'vigilante' ),
+                'logUserAgent'                 => __( 'User Agent', 'vigilante' ),
+                'logIpLabel'                   => __( 'IP:', 'vigilante' ),
+                'logUaLabel'                   => __( 'UA:', 'vigilante' ),
+                'logWhitelist'                 => __( 'Whitelist', 'vigilante' ),
+                'logBlacklist'                 => __( 'Blacklist', 'vigilante' ),
+                'logExtraData'                 => __( 'Extra Data', 'vigilante' ),
+                'logAdded'                     => __( 'Added!', 'vigilante' ),
+                'logErrorAddingToList'         => __( 'Error adding to list', 'vigilante' ),
+                'logRequestFailed'             => __( 'Request failed', 'vigilante' ),
+                // Activity log table strings
+                'noLogEntries'                 => __( 'No log entries found.', 'vigilante' ),
+                'view'                         => __( 'View', 'vigilante' ),
+                'confirmClearLogs'             => __( 'This will delete all activity logs.', 'vigilante' ),
+                // Export logs strings
+                'exporting'                    => __( 'Exporting...', 'vigilante' ),
+                /* translators: %d: number of entries */
+                'logsExported'                 => __( 'Logs exported (%d entries)', 'vigilante' ),
+                'noLogsToExport'               => __( 'No logs to export', 'vigilante' ),
+                'exportFailed'                 => __( 'Export failed', 'vigilante' ),
+                'exportLogs'                   => __( 'Export Logs', 'vigilante' ),
+                // Backup strings
+                'backupCreated'                => __( 'Backup created successfully.', 'vigilante' ),
+                'createBackupNow'              => __( 'Create Backup Now', 'vigilante' ),
+                'downloadBackup'               => __( 'Download Backup (.zip)', 'vigilante' ),
+                /* translators: %d: number of tables */
+                'tablesCount'                  => __( '%d tables', 'vigilante' ),
+                // Modules string
+                /* translators: 1: enabled count, 2: total count */
+                'modulesEnabled'               => __( '%1$d / %2$d modules enabled', 'vigilante' ),
+                // Password reset strings
+                'noUsersFoundSearch'           => __( 'No users found', 'vigilante' ),
+                /* translators: %d: number of users */
+                'confirmForceReset'            => __( 'Force password reset for %d user(s)? A password reset email will be sent to each user.', 'vigilante' ),
+                'warningResettingSelf'         => __( 'WARNING: You are including yourself. Your session will end and you will need to set a new password.', 'vigilante' ),
+                'processing'                   => __( 'Processing...', 'vigilante' ),
+                'anErrorOccurred'              => __( 'An error occurred', 'vigilante' ),
+                'forceResetSelected'           => __( 'Force Reset for Selected Users', 'vigilante' ),
+                'confirmForceResetAll'         => __( 'This will force ALL users to reset their password. All users will receive a password reset email. Are you sure you want to continue?', 'vigilante' ),
+                'warningResettingSelfAll'      => __( 'WARNING: You are including yourself. Your session will end immediately.', 'vigilante' ),
+                'forceResetAll'                => __( 'Force Reset for ALL Users', 'vigilante' ),
+                // User approval strings
+                'confirmApprove'               => __( 'Approve this user?', 'vigilante' ),
+                'approve'                      => __( 'Approve', 'vigilante' ),
+                'rejectReason'                 => __( 'Enter rejection reason (optional):', 'vigilante' ),
+                'reject'                       => __( 'Reject', 'vigilante' ),
+                'noPending'                    => __( 'No pending registrations.', 'vigilante' ),
+                // Session management strings
+                'confirmRevoke'                => __( 'Revoke this session?', 'vigilante' ),
+                'confirmRevokeAll'             => __( 'Revoke all other sessions?', 'vigilante' ),
+                'revokeOthers'                 => __( 'Revoke All Other Sessions', 'vigilante' ),
+                'confirmRevokeAllUser'         => __( 'Revoke ALL sessions for this user? They will be logged out everywhere.', 'vigilante' ),
+                'sessionsFor'                  => __( 'Sessions for:', 'vigilante' ),
+                'noSessions'                   => __( 'No active sessions', 'vigilante' ),
+                'revoke'                       => __( 'Revoke', 'vigilante' ),
+                'noUsers'                      => __( 'No users found', 'vigilante' ),
+                // Time ago strings
+                'timeYear'                     => __( 'year', 'vigilante' ),
+                'timeYears'                    => __( 'years', 'vigilante' ),
+                'timeMonth'                    => __( 'month', 'vigilante' ),
+                'timeMonths'                   => __( 'months', 'vigilante' ),
+                'timeDay'                      => __( 'day', 'vigilante' ),
+                'timeDays'                     => __( 'days', 'vigilante' ),
+                'timeHour'                     => __( 'hour', 'vigilante' ),
+                'timeHours'                    => __( 'hours', 'vigilante' ),
+                'timeMinute'                   => __( 'minute', 'vigilante' ),
+                'timeMinutes'                  => __( 'minutes', 'vigilante' ),
+                /* translators: %1$d: count, %2$s: time unit */
+                'timeAgo'                      => __( '%1$d %2$s ago', 'vigilante' ),
+                'justNow'                      => __( 'Just now', 'vigilante' ),
             ),
         ) );
 

@@ -345,7 +345,7 @@ class Vigilante_Settings {
                 'scan_uploads'            => true,
                 'auto_scan'               => true,
                 'scan_frequency'          => 'daily',
-                'notify_on_changes'       => false,
+                'notify_on_changes'       => true,
                 'notify_email'            => '',
                 'excluded_paths'          => array(
                     'wp-content/cache',

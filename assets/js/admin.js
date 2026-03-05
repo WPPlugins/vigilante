@@ -179,7 +179,8 @@
             // Update modules count text - use fixed string to prevent text accumulation
             var $countText = $('.vigilante-security-score p');
             if ($countText.length) {
-                $countText.text(enabled + ' / ' + total + ' modules enabled');
+                var modulesText = (vigilanteAdmin.strings.modulesEnabled || '%1$d / %2$d modules enabled').replace('%1$d', enabled).replace('%2$d', total);
+                $countText.text(modulesText);
             }
         },
 
@@ -192,11 +193,11 @@
                 $badge.removeClass('vigilante-preset-standard vigilante-preset-maximum vigilante-preset-custom vigilante-preset-under-attack');
                 
                 if (vigilanteAdmin.underAttack && vigilanteAdmin.underAttack.active) {
-                    $badge.addClass('vigilante-preset-under-attack').text('Under Attack');
+                    $badge.addClass('vigilante-preset-under-attack').text(vigilanteAdmin.strings.underAttackLabel || 'Under Attack');
                 } else if (preset === 'standard') {
-                    $badge.addClass('vigilante-preset-standard').text('Standard');
+                    $badge.addClass('vigilante-preset-standard').text(vigilanteAdmin.strings.standardLabel || 'Standard');
                 } else if (preset === 'maximum') {
-                    $badge.addClass('vigilante-preset-maximum').text('Maximum Security');
+                    $badge.addClass('vigilante-preset-maximum').text(vigilanteAdmin.strings.maximumLabel || 'Maximum Security');
                 } else {
                     $badge.addClass('vigilante-preset-custom').text(vigilanteAdmin.strings.customConfig || 'Custom Configuration');
                 }
@@ -245,7 +246,7 @@
 
                     // Reset button text after delay
                     setTimeout(function() {
-                        $btn.text($btn.data('original-text') || 'Save Settings');
+                        $btn.text($btn.data('original-text') || vigilanteAdmin.strings.saveSettings || 'Save Settings');
                     }, 2000);
                 }
             });
@@ -339,7 +340,7 @@
 
             var preset = $(e.currentTarget).data('preset');
 
-            if (!confirm(vigilanteAdmin.strings.confirm + ' Apply the "' + preset + '" preset?')) {
+            if (!confirm(vigilanteAdmin.strings.confirm + ' ' + (vigilanteAdmin.strings.confirmApplyPreset || 'Apply the "%s" preset?').replace('%s', preset))) {
                 return;
             }
 
@@ -433,12 +434,12 @@
                         }, 1000);
                     } else {
                         Vigilante_Admin.showNotice('error', response.data);
-                        $btn.prop('disabled', false).text('Deactivate');
+                        $btn.prop('disabled', false).text(vigilanteAdmin.strings.deactivate || 'Deactivate');
                     }
                 },
                 error: function() {
                     Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
-                    $btn.prop('disabled', false).text('Deactivate');
+                    $btn.prop('disabled', false).text(vigilanteAdmin.strings.deactivate || 'Deactivate');
                 }
             });
         },
@@ -491,11 +492,11 @@
             var section = $form.data('section');
 
             if (!section) {
-                Vigilante_Admin.showNotice('error', 'Could not determine section.');
+                Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.couldNotDetermineSection || 'Could not determine section.');
                 return;
             }
 
-            if (!confirm('Reset this section to default values? This cannot be undone.')) {
+            if (!confirm(vigilanteAdmin.strings.confirmResetSection || 'Reset this section to default values? This cannot be undone.')) {
                 return;
             }
 
@@ -512,7 +513,7 @@
                 },
                 success: function(response) {
                     if (response.success) {
-                        Vigilante_Admin.showNotice('success', response.data.message || 'Section reset to defaults.');
+                        Vigilante_Admin.showNotice('success', response.data.message || vigilanteAdmin.strings.sectionResetDefaults || 'Section reset to defaults.');
                         setTimeout(function() {
                             location.reload();
                         }, 1000);
@@ -591,7 +592,7 @@
         handleClearLogs: function(e) {
             e.preventDefault();
 
-            if (!confirm(vigilanteAdmin.strings.confirm + ' This will delete all activity logs.')) {
+            if (!confirm(vigilanteAdmin.strings.confirm + ' ' + (vigilanteAdmin.strings.confirmClearLogs || 'This will delete all activity logs.'))) {
                 return;
             }
 
@@ -645,14 +646,14 @@
                         $results.show();
                         Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.scanComplete);
                     } else {
-                        Vigilante_Admin.showNotice('error', response.data || 'Scan failed');
+                        Vigilante_Admin.showNotice('error', response.data || vigilanteAdmin.strings.scanFailed || 'Scan failed');
                     }
                 },
                 error: function(xhr, status, error) {
-                    Vigilante_Admin.showNotice('error', 'Scan error: ' + error);
+                    Vigilante_Admin.showNotice('error', (vigilanteAdmin.strings.scanError || 'Scan error: %s').replace('%s', error));
                 },
                 complete: function() {
-                    $btn.prop('disabled', false).text('Run Scan Now');
+                    $btn.prop('disabled', false).text(vigilanteAdmin.strings.runScanNow || 'Run Scan Now');
                 }
             });
         },
@@ -664,13 +665,13 @@
             e.preventDefault();
             e.stopPropagation();
             
-            if (!confirm('Are you sure you want to clear all scan results?')) {
+            if (!confirm(vigilanteAdmin.strings.confirmClearScan || 'Are you sure you want to clear all scan results?')) {
                 return;
             }
 
             var $btn = $(e.currentTarget);
             var originalText = $btn.text();
-            $btn.prop('disabled', true).text('Clearing...');
+            $btn.prop('disabled', true).text(vigilanteAdmin.strings.clearing || 'Clearing...');
 
             $.ajax({
                 url: vigilanteAdmin.ajaxUrl,
@@ -684,18 +685,18 @@
                         // Hide all scan results
                         $('#vigilante-scan-results').empty().hide();
                         $('#vigilante-last-scan-results').closest('.vigilante-settings-section').fadeOut();
-                        Vigilante_Admin.showNotice('success', 'Scan results cleared. Page will reload...');
+                        Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.scanResultsCleared || 'Scan results cleared. Page will reload...');
                         // Reload page to reflect changes
                         setTimeout(function() {
                             location.reload();
                         }, 1000);
                     } else {
-                        Vigilante_Admin.showNotice('error', response.data || 'Failed to clear results');
+                        Vigilante_Admin.showNotice('error', response.data || vigilanteAdmin.strings.failedClearResults || 'Failed to clear results');
                         $btn.prop('disabled', false).text(originalText);
                     }
                 },
                 error: function(xhr, status, error) {
-                    Vigilante_Admin.showNotice('error', 'AJAX Error: ' + error);
+                    Vigilante_Admin.showNotice('error', (vigilanteAdmin.strings.ajaxError || 'AJAX Error: %s').replace('%s', error));
                     $btn.prop('disabled', false).text(originalText);
                 },
                 complete: function() {
@@ -827,7 +828,7 @@
 
             var reader = new FileReader();
             reader.onload = function(e) {
-                if (!confirm(vigilanteAdmin.strings.confirm + ' This will overwrite your current settings.')) {
+                if (!confirm(vigilanteAdmin.strings.confirm + ' ' + (vigilanteAdmin.strings.confirmOverwrite || 'This will overwrite your current settings.'))) {
                     return;
                 }
 
@@ -860,7 +861,7 @@
         handleResetSettings: function(e) {
             e.preventDefault();
 
-            if (!confirm(vigilanteAdmin.strings.confirm + ' This will reset ALL settings to defaults.')) {
+            if (!confirm(vigilanteAdmin.strings.confirm + ' ' + (vigilanteAdmin.strings.confirmResetAll || 'This will reset ALL settings to defaults.'))) {
                 return;
             }
 
@@ -874,7 +875,7 @@
                 },
                 success: function(response) {
                     if (response.success) {
-                        Vigilante_Admin.showNotice('success', 'Settings reset to defaults.');
+                        Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.settingsResetDefaults || 'Settings reset to defaults.');
                         setTimeout(function() {
                             location.reload();
                         }, 1000);
@@ -994,7 +995,7 @@
             $tbody.empty();
 
             if (logs.length === 0) {
-                $tbody.append('<tr><td colspan="8">No log entries found.</td></tr>');
+                $tbody.append('<tr><td colspan="8">' + (vigilanteAdmin.strings.noLogEntries || 'No log entries found.') + '</td></tr>');
                 return;
             }
 
@@ -1032,7 +1033,7 @@
                 row += '<td>' + self.escapeHtml(log.event_message) + '</td>';
                 row += '<td>' + self.escapeHtml(log.user_login || '-') + '</td>';
                 row += '<td><code>' + self.escapeHtml(log.ip_address) + '</code></td>';
-                row += '<td><button type="button" class="button button-small vigilante-view-log-details" data-details=\'' + self.escapeHtml(JSON.stringify(details)) + '\'>View</button></td>';
+                row += '<td><button type="button" class="button button-small vigilante-view-log-details" data-details=\'' + self.escapeHtml(JSON.stringify(details)) + '\'>' + (vigilanteAdmin.strings.view || 'View') + '</button></td>';
                 row += '</tr>';
                 $tbody.append(row);
             });
@@ -1066,7 +1067,7 @@
                 data.request_method = method;
             }
 
-            $btn.prop('disabled', true).text('Exporting...');
+            $btn.prop('disabled', true).text(vigilanteAdmin.strings.exporting || 'Exporting...');
 
             $.ajax({
                 url: vigilanteAdmin.ajaxUrl,
@@ -1075,16 +1076,16 @@
                 success: function(response) {
                     if (response.success && response.data.logs && response.data.logs.length > 0) {
                         Vigilante_Admin.downloadCSV(response.data.logs);
-                        Vigilante_Admin.showNotice('success', 'Logs exported (' + response.data.logs.length + ' entries)');
+                        Vigilante_Admin.showNotice('success', (vigilanteAdmin.strings.logsExported || 'Logs exported (%d entries)').replace('%d', response.data.logs.length));
                     } else {
-                        Vigilante_Admin.showNotice('warning', 'No logs to export');
+                        Vigilante_Admin.showNotice('warning', vigilanteAdmin.strings.noLogsToExport || 'No logs to export');
                     }
                 },
                 error: function() {
-                    Vigilante_Admin.showNotice('error', 'Export failed');
+                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.exportFailed || 'Export failed');
                 },
                 complete: function() {
-                    $btn.prop('disabled', false).text('Export Logs');
+                    $btn.prop('disabled', false).text(vigilanteAdmin.strings.exportLogs || 'Export Logs');
                 }
             });
         },
@@ -1134,7 +1135,7 @@
                 },
                 success: function(response) {
                     if (response.success) {
-                        Vigilante_Admin.showNotice('success', 'Backup created successfully.');
+                        Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.backupCreated || 'Backup created successfully.');
                         setTimeout(function() {
                             location.reload();
                         }, 1000);
@@ -1143,7 +1144,7 @@
                     }
                 },
                 complete: function() {
-                    $btn.prop('disabled', false).text('Create Backup Now');
+                    $btn.prop('disabled', false).text(vigilanteAdmin.strings.createBackupNow || 'Create Backup Now');
                 }
             });
         },
@@ -1226,7 +1227,7 @@
 
                     $('#vigilante-db-core-tables').html(coreHtml);
                     $('#vigilante-db-other-tables').html(otherHtml);
-                    $('.vigilante-db-tables-info').text(totalTables + ' tables');
+                    $('.vigilante-db-tables-info').text((vigilanteAdmin.strings.tablesCount || '%d tables').replace('%d', totalTables));
 
                     $('.vigilante-db-tables-loading').hide();
                     $('.vigilante-db-tables-content').show();
@@ -1286,7 +1287,7 @@
 
             // Re-enable button after a delay (download starts in background)
             setTimeout(function() {
-                $btn.prop('disabled', false).text($btn.data('original-text') || 'Download Backup (.zip)');
+                $btn.prop('disabled', false).text($btn.data('original-text') || vigilanteAdmin.strings.downloadBackup || 'Download Backup (.zip)');
                 Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.dbBackupSuccess);
             }, 3000);
         },
@@ -1425,62 +1426,64 @@
 
             var html = '';
 
+            var s = vigilanteAdmin.strings;
+
             // -- Section: Request --
             html += '<div class="vigilante-popup-section">';
-            html += '<h4 class="vigilante-popup-section-title">' + this.escapeHtml('Request') + '</h4>';
+            html += '<h4 class="vigilante-popup-section-title">' + this.escapeHtml(s.logRequest || 'Request') + '</h4>';
             html += '<table class="vigilante-details-table">';
-            html += '<tr><th>' + this.escapeHtml('Date') + '</th><td>' + this.escapeHtml(details.date) + '</td></tr>';
+            html += '<tr><th>' + this.escapeHtml(s.logDate || 'Date') + '</th><td>' + this.escapeHtml(details.date) + '</td></tr>';
             if (details.request_method) {
-                html += '<tr><th>' + this.escapeHtml('Method') + '</th><td><span class="vigilante-method-label vigilante-method-' + this.escapeHtml(details.request_method.toLowerCase()) + '">' + this.escapeHtml(details.request_method) + '</span></td></tr>';
+                html += '<tr><th>' + this.escapeHtml(s.logMethod || 'Method') + '</th><td><span class="vigilante-method-label vigilante-method-' + this.escapeHtml(details.request_method.toLowerCase()) + '">' + this.escapeHtml(details.request_method) + '</span></td></tr>';
             }
-            html += '<tr><th>' + this.escapeHtml('Type') + '</th><td>' + this.escapeHtml(details.type) + '</td></tr>';
-            html += '<tr><th>' + this.escapeHtml('Action') + '</th><td>' + this.escapeHtml(details.action || '-') + '</td></tr>';
-            html += '<tr><th>' + this.escapeHtml('Severity') + '</th><td><span class="vigilante-badge vigilante-badge-' + this.escapeHtml(details.severity || 'info') + '">' + this.escapeHtml(details.severity || 'info') + '</span></td></tr>';
-            html += '<tr><th>' + this.escapeHtml('Message') + '</th><td>' + this.escapeHtml(details.message) + '</td></tr>';
+            html += '<tr><th>' + this.escapeHtml(s.logType || 'Type') + '</th><td>' + this.escapeHtml(details.type) + '</td></tr>';
+            html += '<tr><th>' + this.escapeHtml(s.logAction || 'Action') + '</th><td>' + this.escapeHtml(details.action || '-') + '</td></tr>';
+            html += '<tr><th>' + this.escapeHtml(s.logSeverity || 'Severity') + '</th><td><span class="vigilante-badge vigilante-badge-' + this.escapeHtml(details.severity || 'info') + '">' + this.escapeHtml(details.severity || 'info') + '</span></td></tr>';
+            html += '<tr><th>' + this.escapeHtml(s.logMessage || 'Message') + '</th><td>' + this.escapeHtml(details.message) + '</td></tr>';
             html += '</table>';
             html += '</div>';
 
             // -- Section: Client --
             html += '<div class="vigilante-popup-section">';
-            html += '<h4 class="vigilante-popup-section-title">' + this.escapeHtml('Client') + '</h4>';
+            html += '<h4 class="vigilante-popup-section-title">' + this.escapeHtml(s.logClient || 'Client') + '</h4>';
             html += '<table class="vigilante-details-table">';
-            html += '<tr><th>' + this.escapeHtml('User') + '</th><td>' + this.escapeHtml(details.user || '-') + '</td></tr>';
+            html += '<tr><th>' + this.escapeHtml(s.logUser || 'User') + '</th><td>' + this.escapeHtml(details.user || '-') + '</td></tr>';
 
             // IP with lookup link
             if (details.ip && details.ip !== '0.0.0.0') {
                 var ipEscaped = this.escapeHtml(details.ip);
-                html += '<tr><th>' + this.escapeHtml('IP Address') + '</th><td>';
+                html += '<tr><th>' + this.escapeHtml(s.logIpAddress || 'IP Address') + '</th><td>';
                 html += '<code>' + ipEscaped + '</code> ';
                 html += '<a href="https://abuseipdb.com/check/' + encodeURIComponent(details.ip) + '" target="_blank" rel="noopener noreferrer" class="vigilante-ip-lookup" title="Lookup IP">';
                 html += '<span class="dashicons dashicons-search"></span></a>';
                 html += '</td></tr>';
             } else {
-                html += '<tr><th>' + this.escapeHtml('IP Address') + '</th><td><code>' + this.escapeHtml(details.ip) + '</code></td></tr>';
+                html += '<tr><th>' + this.escapeHtml(s.logIpAddress || 'IP Address') + '</th><td><code>' + this.escapeHtml(details.ip) + '</code></td></tr>';
             }
             
             if (details.user_agent) {
-                html += '<tr><th>' + this.escapeHtml('User Agent') + '</th><td class="vigilante-ua-cell"><code>' + this.escapeHtml(details.user_agent) + '</code></td></tr>';
+                html += '<tr><th>' + this.escapeHtml(s.logUserAgent || 'User Agent') + '</th><td class="vigilante-ua-cell"><code>' + this.escapeHtml(details.user_agent) + '</code></td></tr>';
             }
             html += '</table>';
 
             // Action buttons for IP and UA
             html += '<div class="vigilante-popup-actions">';
             if (details.ip && details.ip !== '0.0.0.0') {
-                html += '<span class="vigilante-popup-actions-label">' + this.escapeHtml('IP:') + '</span>';
-                html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ip" data-list-type="whitelist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-yes-alt"></span> Whitelist</button> ';
-                html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ip" data-list-type="blacklist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-dismiss"></span> Blacklist</button> ';
+                html += '<span class="vigilante-popup-actions-label">' + this.escapeHtml(s.logIpLabel || 'IP:') + '</span>';
+                html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ip" data-list-type="whitelist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logWhitelist || 'Whitelist') + '</button> ';
+                html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ip" data-list-type="blacklist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logBlacklist || 'Blacklist') + '</button> ';
             }
             if (details.user_agent) {
-                html += '<span class="vigilante-popup-actions-label">' + this.escapeHtml('UA:') + '</span>';
-                html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ua" data-list-type="whitelist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-yes-alt"></span> Whitelist</button> ';
-                html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ua" data-list-type="blacklist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-dismiss"></span> Blacklist</button>';
+                html += '<span class="vigilante-popup-actions-label">' + this.escapeHtml(s.logUaLabel || 'UA:') + '</span>';
+                html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ua" data-list-type="whitelist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logWhitelist || 'Whitelist') + '</button> ';
+                html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ua" data-list-type="blacklist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logBlacklist || 'Blacklist') + '</button>';
             }
             html += '</div>';
             html += '<div class="vigilante-popup-feedback" style="display:none;"></div>';
             html += '</div>';
             if (details.extra && Object.keys(details.extra).length > 0) {
                 html += '<div class="vigilante-popup-section">';
-                html += '<h4 class="vigilante-popup-section-title">' + this.escapeHtml('Extra Data') + '</h4>';
+                html += '<h4 class="vigilante-popup-section-title">' + this.escapeHtml(s.logExtraData || 'Extra Data') + '</h4>';
                 html += '<pre>' + this.escapeHtml(JSON.stringify(details.extra, null, 2)) + '</pre>';
                 html += '</div>';
             }
@@ -1524,16 +1527,16 @@
                 success: function(response) {
                     var $feedback = $('.vigilante-popup-feedback');
                     if (response.success) {
-                        $btn.text('Added!').addClass('vigilante-btn-added');
+                        $btn.text(vigilanteAdmin.strings.logAdded || 'Added!').addClass('vigilante-btn-added');
                         $feedback.html('<span class="vigilante-popup-msg vigilante-popup-msg-success">' + response.data + '</span>').slideDown(150);
                     } else {
                         $btn.prop('disabled', false);
-                        $feedback.html('<span class="vigilante-popup-msg vigilante-popup-msg-warning">' + (response.data || 'Error adding to list') + '</span>').slideDown(150);
+                        $feedback.html('<span class="vigilante-popup-msg vigilante-popup-msg-warning">' + (response.data || vigilanteAdmin.strings.logErrorAddingToList || 'Error adding to list') + '</span>').slideDown(150);
                     }
                 },
                 error: function() {
                     $btn.prop('disabled', false);
-                    $('.vigilante-popup-feedback').html('<span class="vigilante-popup-msg vigilante-popup-msg-error">Request failed</span>').slideDown(150);
+                    $('.vigilante-popup-feedback').html('<span class="vigilante-popup-msg vigilante-popup-msg-error">' + (vigilanteAdmin.strings.logRequestFailed || 'Request failed') + '</span>').slideDown(150);
                 }
             });
         },
@@ -1666,7 +1669,7 @@
                             $(this).toggleClass('selected');
                         });
                     } else {
-                        $results.html('<p class="vigilante-no-results">No users found</p>').show();
+                        $results.html('<p class="vigilante-no-results">' + (vigilanteAdmin.strings.noUsersFoundSearch || 'No users found') + '</p>').show();
                     }
                 }
             });
@@ -1735,9 +1738,9 @@
             var currentUserId = parseInt(vigilanteAdmin.currentUserId || 0);
             var resettingSelf = this.selectedPasswordResetUsers.indexOf(currentUserId) !== -1;
 
-            var confirmMsg = 'Force password reset for ' + this.selectedPasswordResetUsers.length + ' user(s)?\n\nA password reset email will be sent to each user.';
+            var confirmMsg = (vigilanteAdmin.strings.confirmForceReset || 'Force password reset for %d user(s)? A password reset email will be sent to each user.').replace('%d', this.selectedPasswordResetUsers.length);
             if (resettingSelf) {
-                confirmMsg += '\n\nWARNING: You are including yourself. Your session will end and you will need to set a new password.';
+                confirmMsg += '\n\n' + (vigilanteAdmin.strings.warningResettingSelf || 'WARNING: You are including yourself. Your session will end and you will need to set a new password.');
             }
 
             if (!confirm(confirmMsg)) {
@@ -1745,7 +1748,7 @@
             }
 
             var $btn = $('#vigilante-reset-selected-users');
-            $btn.prop('disabled', true).text('Processing...');
+            $btn.prop('disabled', true).text(vigilanteAdmin.strings.processing || 'Processing...');
 
             $.ajax({
                 url: vigilanteAdmin.ajaxUrl,
@@ -1780,10 +1783,10 @@
                     }
                 },
                 error: function() {
-                    self.showNotice('error', 'An error occurred');
+                    self.showNotice('error', vigilanteAdmin.strings.anErrorOccurred || 'An error occurred');
                 },
                 complete: function() {
-                    $btn.prop('disabled', false).text('Force Reset for Selected Users');
+                    $btn.prop('disabled', false).text(vigilanteAdmin.strings.forceResetSelected || 'Force Reset for Selected Users');
                 }
             });
         },
@@ -1795,9 +1798,9 @@
             var self = this;
             var includeSelf = $('#vigilante-reset-all-include-self').is(':checked');
 
-            var confirmMsg = 'This will force ALL users to reset their password.\n\nAll users will receive a password reset email.\n\nAre you sure you want to continue?';
+            var confirmMsg = vigilanteAdmin.strings.confirmForceResetAll || 'This will force ALL users to reset their password. All users will receive a password reset email. Are you sure you want to continue?';
             if (includeSelf) {
-                confirmMsg += '\n\nWARNING: You are including yourself. Your session will end immediately.';
+                confirmMsg += '\n\n' + (vigilanteAdmin.strings.warningResettingSelfAll || 'WARNING: You are including yourself. Your session will end immediately.');
             }
 
             if (!confirm(confirmMsg)) {
@@ -1805,7 +1808,7 @@
             }
 
             var $btn = $('#vigilante-reset-all-users');
-            $btn.prop('disabled', true).text('Processing...');
+            $btn.prop('disabled', true).text(vigilanteAdmin.strings.processing || 'Processing...');
 
             $.ajax({
                 url: vigilanteAdmin.ajaxUrl,
@@ -1834,10 +1837,10 @@
                     }
                 },
                 error: function() {
-                    self.showNotice('error', 'An error occurred');
+                    self.showNotice('error', vigilanteAdmin.strings.anErrorOccurred || 'An error occurred');
                 },
                 complete: function() {
-                    $btn.prop('disabled', false).text('Force Reset for ALL Users');
+                    $btn.prop('disabled', false).text(vigilanteAdmin.strings.forceResetAll || 'Force Reset for ALL Users');
                 }
             });
         },
@@ -2172,7 +2175,7 @@
 
                         var html = '';
                         $.each(sessions, function(i, session) {
-                            var loginTime = session.login ? self.timeAgo(session.login) : 'Unknown';
+                            var loginTime = session.login ? self.timeAgo(session.login) : (vigilanteAdmin.strings.unknown || 'Unknown');
                             html += '<tr data-token="' + session.token_hash + '">' +
                                 '<td>' + self.escapeHtml(session.browser) + '</td>' +
                                 '<td><code>' + self.escapeHtml(session.ip) + '</code></td>' +
@@ -2201,21 +2204,23 @@
          */
         timeAgo: function(timestamp) {
             var seconds = Math.floor((Date.now() / 1000) - timestamp);
+            var s = vigilanteAdmin.strings;
             var intervals = [
-                { label: 'year', seconds: 31536000 },
-                { label: 'month', seconds: 2592000 },
-                { label: 'day', seconds: 86400 },
-                { label: 'hour', seconds: 3600 },
-                { label: 'minute', seconds: 60 }
+                { label: s.timeYear || 'year', labelPlural: s.timeYears || 'years', seconds: 31536000 },
+                { label: s.timeMonth || 'month', labelPlural: s.timeMonths || 'months', seconds: 2592000 },
+                { label: s.timeDay || 'day', labelPlural: s.timeDays || 'days', seconds: 86400 },
+                { label: s.timeHour || 'hour', labelPlural: s.timeHours || 'hours', seconds: 3600 },
+                { label: s.timeMinute || 'minute', labelPlural: s.timeMinutes || 'minutes', seconds: 60 }
             ];
 
             for (var i = 0; i < intervals.length; i++) {
                 var count = Math.floor(seconds / intervals[i].seconds);
                 if (count >= 1) {
-                    return count + ' ' + intervals[i].label + (count > 1 ? 's' : '') + ' ago';
+                    var unit = count > 1 ? intervals[i].labelPlural : intervals[i].label;
+                    return (s.timeAgo || '%1$d %2$s ago').replace('%1$d', count).replace('%2$s', unit);
                 }
             }
-            return 'Just now';
+            return s.justNow || 'Just now';
         }
     };
 

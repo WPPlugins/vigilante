@@ -118,17 +118,6 @@ class Vigilante_File_Integrity {
     public function run_scheduled_scan() {
         $results = $this->run_scan();
 
-        // Check for issues
-        $issues = array_merge(
-            $results['modified'] ?? array(),
-            $results['missing'] ?? array(),
-            $results['suspicious'] ?? array()
-        );
-
-        if ( ! empty( $issues ) && ! empty( $this->options['notify_on_changes'] ) ) {
-            $this->send_notification( $results );
-        }
-
         // Store last scan time
         update_option( 'vigilante_last_integrity_scan', time() );
         update_option( 'vigilante_last_integrity_results', $results );
@@ -214,6 +203,18 @@ class Vigilante_File_Integrity {
                 ),
                 $severity
             );
+        }
+
+        // Send email notification if enabled and issues found
+        if ( ! empty( $this->options['notify_on_changes'] ) ) {
+            $issues = array_merge(
+                $results['modified'],
+                $results['suspicious']
+            );
+
+            if ( ! empty( $issues ) ) {
+                $this->send_notification( $results );
+            }
         }
 
         return $results;

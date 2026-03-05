@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -338,6 +338,12 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 
 == Changelog ==
 
+= 1.3.1 =
+* Fix: All admin JavaScript strings are now fully translatable (activity log popup, scan results, password reset, session management, user approval, preset badges, and more)
+* Fix: File integrity email notifications now work for both manual and scheduled scans
+* Fix: Duplicate scheduled file integrity scans removed (respects configured frequency)
+* Improved: Email notification on file changes is now enabled by default
+
 = 1.3.0 =
 * New: User-Agent whitelist - exclude services like ManageWP, MainWP, UptimeRobot from firewall checks
 * New: User-Agent blacklist - block requests by User-Agent string with partial matching
@@ -438,6 +444,9 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.3.1 =
+Full translation support for all admin interface strings. File integrity email notifications now work correctly for both manual and scheduled scans.
 
 = 1.3.0 =
 Firewall User-Agent whitelist/blacklist for service exclusions. Activity log now tracks HTTP methods with filtering and improved detail popup with quick firewall actions.

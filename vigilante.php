@@ -3,7 +3,7 @@
  * Plugin Name: Vigilante
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Complete security solution for WordPress. Firewall, 2FA, security headers, login protection, file integrity monitoring, activity logging and more.
- * Version: 1.3.0
+ * Version: 1.3.1
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * Text Domain: vigilante
@@ -24,7 +24,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants
  */
-define( 'VIGILANTE_VERSION', '1.3.0' );
+define( 'VIGILANTE_VERSION', '1.3.1' );
 define( 'VIGILANTE_PLUGIN_FILE', __FILE__ );
 define( 'VIGILANTE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'VIGILANTE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -336,13 +336,8 @@ final class Vigilante_Main {
      * Hourly checks
      */
     public function hourly_checks() {
-        $options = $this->settings->get_all_options();
-
-        // File integrity check if enabled and scheduled
-        if ( ! empty( $options['file_integrity']['auto_scan'] ) ) {
-            $scanner = new Vigilante_File_Integrity( $this->settings, $this->database, $this->activity_log );
-            $scanner->run_scheduled_scan();
-        }
+        // File integrity scans are handled by the File_Integrity class own cron schedule
+        // based on the configured scan_frequency (daily/weekly).
     }
 
     /**
