@@ -693,7 +693,7 @@ class Vigilante_File_Integrity {
      * @param array $results Scan results.
      */
     private function send_notification( $results ) {
-        $to = $this->options['notify_email'] ?? get_option( 'admin_email' );
+        $to = ! empty( $this->options['notify_email'] ) ? $this->options['notify_email'] : get_option( 'admin_email' );
         $site_name = get_bloginfo( 'name' );
 
         $subject = sprintf(
