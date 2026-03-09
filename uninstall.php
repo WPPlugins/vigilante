@@ -49,6 +49,7 @@ function vigilante_uninstall() {
         'vigilante_backup_timestamp',
         'vigilante_last_integrity_scan',
         'vigilante_last_integrity_results',
+        'vigilante_ignored_files',
         'vigilante_dismissed_notices',
         'vigilante_under_attack_mode',
         'vigilante_active_preset',

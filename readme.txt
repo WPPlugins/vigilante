@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.3.2
+Stable tag: 1.4.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -129,13 +129,17 @@ Achieve Grade A security ratings:
 Detect unauthorized changes to your files:
 
 * WordPress core verification against official checksums
-* Plugin file monitoring
-* Theme file checking
-* Uploads directory scanning for PHP files
-* Suspicious code pattern detection (eval, base64_decode, shell_exec)
-* Scheduled automatic scans (hourly, daily, weekly)
-* Email alerts when changes are detected
-* Excluded paths configuration
+* Plugin and theme file monitoring with WordPress.org checksums
+* Suspicious code scanning for plugins and themes without checksums
+* Extra file detection in plugins and themes (files not in original distribution)
+* Two-level detection: strict obfuscation combos for plugins, broad patterns for uploads
+* Uploads directory scanning for PHP files, double extensions, and .htaccess
+* String concatenation obfuscation detection
+* Configurable notification levels (all issues, suspicious only, or disabled)
+* Ignore list to dismiss known files from results
+* Excluded paths and file extensions
+* Scheduled automatic scans (daily, weekly)
+* HTML formatted email alerts with severity sections
 
 **Activity Log**
 
@@ -282,11 +286,11 @@ Yes. The activity log can be exported to CSV format for external analysis or com
 
 = What files does the integrity scanner check? =
 
-The scanner compares WordPress core files, plugin files, and theme files against official checksums from WordPress.org. It also scans the uploads directory for suspicious PHP files and detects common malware patterns.
+The scanner compares WordPress core files, plugin files, and theme files against official checksums from WordPress.org. Plugins and themes without available checksums are also scanned using strict obfuscation pattern detection. The uploads directory is scanned for PHP files, double extensions, and .htaccess files. Extra PHP files not present in original distributions are detected and, if they contain suspicious code, automatically flagged as suspicious.
 
 = How often does the file integrity scan run? =
 
-You can configure automatic scans to run hourly, daily, or weekly. You can also run manual scans at any time. When changes are detected, you can receive email notifications.
+You can configure automatic scans to run daily or weekly. You can also run manual scans at any time. Email notifications support three levels: all issues, suspicious files only, or disabled.
 
 = What is the difference between Standard and Maximum presets? =
 
@@ -338,8 +342,27 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 
 == Changelog ==
 
+= 1.4.0 =
+* New: Email notification levels - choose between all issues, suspicious only, or disabled
+* New: Excluded file extensions setting to reduce false positives (e.g., .log, .pot, .po, .mo)
+* New: Excluded paths UI - configure which directories to skip during scans
+* New: Ignore list - dismiss individual files from scan results and email notifications
+* New: Extra file detection in plugins and themes (PHP files not in official WordPress.org packages)
+* New: Plugins and themes without checksums are now scanned for suspicious code patterns
+* New: Two-level detection system - strict mode for plugins (obfuscation combos only), standard mode for uploads (broad pattern matching)
+* New: Extra files with suspicious code automatically escalate to the Suspicious category
+* New: String concatenation obfuscation detection (e.g., building dangerous function names from split strings)
+* New: Double extension detection in uploads directory (e.g., file.php.jpg)
+* New: .htaccess detection in uploads directory
+* New: HTML formatted email notifications with severity sections and summary stats
+* New: Enhanced suspicious code pattern detection (hex2bin, create_function, hex-encoded strings, chr() obfuscation, eval+decode combos)
+* Fix: Missing Scan Themes checkbox in settings UI
+* Fix: Plugins without available checksums were completely skipped, including suspicious file detection
+* Improved: Scan results tables now include Ignore buttons for each file
+* Improved: Scan scope checkboxes grouped in a single fieldset for clarity
+
 = 1.3.2 =
-* Fixed: Email notifications about detected changes in file integrity were not being sent
+* Fixed: File integrity email notifications failing with "No recipient forward path" error when notification email field was empty
 
 = 1.3.1 =
 * Fix: All admin JavaScript strings are now fully translatable (activity log popup, scan results, password reset, session management, user approval, preset badges, and more)
@@ -437,8 +460,9 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 * Activity log with configurable event tracking
 * Log export to CSV and filtering
 * File integrity monitoring against WordPress.org checksums
-* Scheduled scans with email notifications
-* Suspicious code pattern detection
+* Two-level suspicious code detection (strict for plugins, broad for uploads)
+* Extra file and obfuscation detection in plugins and themes
+* Scheduled scans with HTML email notifications and severity levels
 * Settings export and import
 * Manual backup creation tool
 * Two configuration presets (Standard, Maximum Security)
@@ -448,8 +472,11 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 
 == Upgrade Notice ==
 
+= 1.4.0 =
+Major file integrity overhaul: two-level suspicious code detection, plugins without checksums are now scanned, HTML email notifications with severity levels (all/suspicious/disabled), extra file detection in plugins and themes, ignore list, excluded paths and extensions, double extension and .htaccess detection in uploads, and string concatenation obfuscation detection.
+
 = 1.3.2 =
-* Fixed: Email notifications about detected changes in file integrity were not being sent
+Fixed file integrity email notifications not being sent when the notification email field was left empty.
 
 = 1.3.1 =
 Full translation support for all admin interface strings. File integrity email notifications now work correctly for both manual and scheduled scans.

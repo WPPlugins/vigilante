@@ -175,6 +175,12 @@ class AyudaWP_Promo_Banner {
             'description' => __( 'Display your scheduled and future posts on the frontend to gain and retain visits.', 'vigilante' ),
             'button'      => __( 'Install Scheduled Posts Showcase', 'vigilante' ),
             ),
+            'periscopio' => array(
+                'icon'        => 'dashicons-rss',
+                'title'       => __( 'Custom Dashboard News', 'vigilante' ),
+                'description' => __( 'Add your own custom feeds and links to the news and events dashboard widget and replace WordPress default one.', 'vigilante' ),
+                'button'      => __( 'Install Periscopio', 'vigilante' ),
+            ),
             'lightbox-images-for-divi' => array(
                 'icon'        => 'dashicons-format-gallery',
                 'title'       => __( 'Lightbox for Divi', 'vigilante' ),

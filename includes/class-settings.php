@@ -345,11 +345,12 @@ class Vigilante_Settings {
                 'scan_uploads'            => true,
                 'auto_scan'               => true,
                 'scan_frequency'          => 'daily',
-                'notify_on_changes'       => true,
+                'notify_level'            => 'all',
                 'notify_email'            => '',
                 'excluded_paths'          => array(
                     'wp-content/cache',
                 ),
+                'excluded_extensions'     => array(),
                 'suspicious_patterns'     => array(
                     'eval(',
                     'base64_decode(',

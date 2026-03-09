@@ -42,6 +42,9 @@
 
             // Run scan
             $(document).on('click', '.vigilante-run-scan', this.handleRunScan.bind(this));
+            $(document).on('click', '.vigilante-ignore-file', this.handleIgnoreFile.bind(this));
+            $(document).on('click', '.vigilante-unignore-file', this.handleUnignoreFile.bind(this));
+            $(document).on('click', '.vigilante-clear-ignored', this.handleClearIgnored.bind(this));
 
             // Clear scan results
             $(document).on('click', '.vigilante-clear-scan', this.handleClearScan.bind(this));
@@ -706,12 +709,109 @@
         },
 
         /**
+         * Handle ignore file button click
+         */
+        handleIgnoreFile: function(e) {
+            e.preventDefault();
+            var $btn = $(e.currentTarget);
+            var file = $btn.data('file');
+            var strings = vigilanteAdmin.strings;
+
+            $btn.prop('disabled', true).text(strings.ignoring || 'Ignoring...');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_ignore_file',
+                    nonce: vigilanteAdmin.nonce,
+                    file: file
+                },
+                success: function(response) {
+                    if (response.success) {
+                        // Remove the row from the table
+                        $btn.closest('tr').fadeOut(300, function() {
+                            $(this).remove();
+                        });
+                        Vigilante_Admin.showNotice('success', strings.fileIgnored || 'File added to ignored list.');
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data || 'Failed to ignore file');
+                        $btn.prop('disabled', false).text(strings.ignore || 'Ignore');
+                    }
+                },
+                error: function() {
+                    $btn.prop('disabled', false).text(strings.ignore || 'Ignore');
+                }
+            });
+        },
+
+        /**
+         * Handle stop ignoring file
+         */
+        handleUnignoreFile: function(e) {
+            e.preventDefault();
+            var $btn = $(e.currentTarget);
+            var file = $btn.data('file');
+            var strings = vigilanteAdmin.strings;
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_unignore_file',
+                    nonce: vigilanteAdmin.nonce,
+                    file: file
+                },
+                success: function(response) {
+                    if (response.success) {
+                        $btn.closest('tr').fadeOut(300, function() {
+                            $(this).remove();
+                        });
+                        Vigilante_Admin.showNotice('success', strings.fileUnignored || 'File removed from ignored list.');
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data || 'Failed');
+                    }
+                }
+            });
+        },
+
+        /**
+         * Handle clear all ignored files
+         */
+        handleClearIgnored: function(e) {
+            e.preventDefault();
+            var strings = vigilanteAdmin.strings;
+
+            if (!confirm(strings.confirmClearIgnored || 'Remove all files from the ignored list?')) {
+                return;
+            }
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_clear_ignored',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        Vigilante_Admin.showNotice('success', strings.ignoredCleared || 'Ignored files list cleared. Page will reload...');
+                        setTimeout(function() {
+                            location.reload();
+                        }, 1000);
+                    }
+                }
+            });
+        },
+
+        /**
          * Display scan results
          */
         displayScanResults: function(results, $container) {
             // Ensure arrays exist
             results.modified = results.modified || [];
             results.suspicious = results.suspicious || [];
+            results.extra = results.extra || [];
             results.missing = results.missing || [];
             
             var strings = vigilanteAdmin.strings;
@@ -730,6 +830,10 @@
             html += '<span class="vigilante-stat-number">' + results.suspicious.length + '</span>';
             html += '<span class="vigilante-stat-label">' + strings.suspicious + '</span>';
             html += '</div>';
+            html += '<div class="vigilante-scan-stat vigilante-stat-extra">';
+            html += '<span class="vigilante-stat-number">' + results.extra.length + '</span>';
+            html += '<span class="vigilante-stat-label">' + (strings.extra || 'Extra') + '</span>';
+            html += '</div>';
             html += '<div class="vigilante-scan-stat">';
             html += '<span class="vigilante-stat-number">' + (results.scanned || 0) + '</span>';
             html += '<span class="vigilante-stat-label">' + strings.totalScanned + '</span>';
@@ -742,13 +846,34 @@
                 html += '<h3 style="color: #d63638;">' + strings.suspiciousFiles + '</h3>';
                 html += '<p class="description" style="color: #d63638;">' + strings.suspiciousWarning + '</p>';
                 html += '<table class="wp-list-table widefat fixed striped">';
-                html += '<thead><tr><th>' + strings.file + '</th><th style="width: 200px;">' + strings.reason + '</th><th style="width: 120px;">' + strings.type + '</th></tr></thead>';
+                html += '<thead><tr><th>' + strings.file + '</th><th style="width: 250px;">' + strings.reason + '</th><th style="width: 120px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
                 html += '<tbody>';
                 results.suspicious.forEach(function(file) {
                     html += '<tr>';
                     html += '<td><code style="color: #d63638;">' + file.file + '</code></td>';
                     html += '<td>' + (file.reason || strings.unknown) + '</td>';
                     html += '<td>' + (file.type || strings.unknown) + '</td>';
+                    html += '<td><button type="button" class="button button-small vigilante-ignore-file" data-file="' + file.file + '">' + (strings.ignore || 'Ignore') + '</button></td>';
+                    html += '</tr>';
+                });
+                html += '</tbody></table>';
+                html += '</div>';
+            }
+
+            // Extra files table
+            if (results.extra.length > 0) {
+                html += '<div class="vigilante-file-list vigilante-extra-files">';
+                html += '<h3 style="color: #b32d2e;">' + (strings.extraFiles || 'Extra Files') + '</h3>';
+                html += '<p class="description">' + (strings.extraDescription || 'PHP files not in original distribution.') + '</p>';
+                html += '<table class="wp-list-table widefat fixed striped">';
+                html += '<thead><tr><th>' + strings.file + '</th><th style="width: 250px;">' + strings.reason + '</th><th style="width: 120px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
+                html += '<tbody>';
+                results.extra.forEach(function(file) {
+                    html += '<tr>';
+                    html += '<td><code style="color: #b32d2e;">' + file.file + '</code></td>';
+                    html += '<td>' + (file.reason || strings.unknown) + '</td>';
+                    html += '<td>' + (file.type || strings.unknown) + '</td>';
+                    html += '<td><button type="button" class="button button-small vigilante-ignore-file" data-file="' + file.file + '">' + (strings.ignore || 'Ignore') + '</button></td>';
                     html += '</tr>';
                 });
                 html += '</tbody></table>';
@@ -761,19 +886,20 @@
                 html += '<h3>' + strings.modifiedFiles + '</h3>';
                 html += '<p class="description">' + strings.modifiedDescription + '</p>';
                 html += '<table class="wp-list-table widefat fixed striped">';
-                html += '<thead><tr><th>' + strings.file + '</th><th style="width: 100px;">' + strings.type + '</th></tr></thead>';
+                html += '<thead><tr><th>' + strings.file + '</th><th style="width: 100px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
                 html += '<tbody>';
                 results.modified.forEach(function(file) {
                     html += '<tr>';
                     html += '<td><code>' + file.file + '</code></td>';
                     html += '<td>' + (file.type || strings.unknown) + '</td>';
+                    html += '<td><button type="button" class="button button-small vigilante-ignore-file" data-file="' + file.file + '">' + (strings.ignore || 'Ignore') + '</button></td>';
                     html += '</tr>';
                 });
                 html += '</tbody></table>';
                 html += '</div>';
             }
 
-            if (results.modified.length === 0 && results.suspicious.length === 0) {
+            if (results.modified.length === 0 && results.suspicious.length === 0 && results.extra.length === 0) {
                 html += '<div class="vigilante-all-clear"><span class="dashicons dashicons-yes-alt"></span> ' + strings.allClear + '</div>';
             }
 

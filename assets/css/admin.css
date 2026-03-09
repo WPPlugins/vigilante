@@ -1215,6 +1215,10 @@
     color: #d63638;
 }
 
+.vigilante-stat-extra .vigilante-stat-number {
+    color: #b32d2e;
+}
+
 .vigilante-file-list {
     margin-top: 20px;
 }
@@ -1242,6 +1246,22 @@
 }
 
 .vigilante-suspicious-files .description {
+    margin: 0 0 10px 0;
+}
+
+.vigilante-extra-files {
+    background: #fff8f5;
+    padding: 15px;
+    border-radius: 6px;
+    border: 1px solid #e8c6b6;
+    margin-top: 20px;
+}
+
+.vigilante-extra-files h3 {
+    margin: 0 0 5px 0;
+}
+
+.vigilante-extra-files .description {
     margin: 0 0 10px 0;
 }
 
