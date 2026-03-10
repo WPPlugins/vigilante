@@ -83,7 +83,7 @@ class Vigilante_Firewall {
 
         // Check if IP is blacklisted
         if ( $this->is_ip_blacklisted() ) {
-            $this->block_request( 'ip_blacklisted', 'IP address is blacklisted' );
+            $this->block_request( 'ip_blacklisted', __( 'IP address is blacklisted', 'vigilante' ) );
         }
 
         // Gather request data
@@ -91,7 +91,7 @@ class Vigilante_Firewall {
 
         // Check if User-Agent is blacklisted (after gathering request data)
         if ( $this->is_ua_blacklisted() ) {
-            $this->block_request( 'ua_blacklisted', 'User-Agent is blacklisted' );
+            $this->block_request( 'ua_blacklisted', __( 'User-Agent is blacklisted', 'vigilante' ) );
         }
 
         // Run security checks
@@ -153,25 +153,25 @@ class Vigilante_Firewall {
         // Dangerous patterns
         $patterns = array(
             // Too long query strings
-            '/^.{4000,}$/s' => 'Query string too long',
+            '/^.{4000,}$/s' => __( 'Query string too long', 'vigilante' ),
             
             // Null bytes
-            '/(\x00|%00)/i' => 'Null byte detected',
+            '/(\x00|%00)/i' => __( 'Null byte detected', 'vigilante' ),
             
             // PHP wrappers
-            '/php:\/\//i' => 'PHP wrapper detected',
-            '/data:\/\//i' => 'Data wrapper detected',
+            '/php:\/\//i' => __( 'PHP wrapper detected', 'vigilante' ),
+            '/data:\/\//i' => __( 'Data wrapper detected', 'vigilante' ),
             
             // Globals/Request manipulation
-            '/(globals|mosconfig)(\[|\%5b)/i' => 'Global manipulation attempt',
-            '/_request(\[|\%5b)/i' => 'Request manipulation attempt',
+            '/(globals|mosconfig)(\[|\%5b)/i' => __( 'Global manipulation attempt', 'vigilante' ),
+            '/_request(\[|\%5b)/i' => __( 'Request manipulation attempt', 'vigilante' ),
             
             // Config file access
-            '/wp-config\.php/i' => 'Config file access attempt',
+            '/wp-config\.php/i' => __( 'Config file access attempt', 'vigilante' ),
             
             // Common attack patterns
-            '/(\<|%3c).*script.*(\>|%3e)/i' => 'Script tag detected',
-            '/document\.(cookie|location|write)/i' => 'DOM manipulation attempt',
+            '/(\<|%3c).*script.*(\>|%3e)/i' => __( 'Script tag detected', 'vigilante' ),
+            '/document\.(cookie|location|write)/i' => __( 'DOM manipulation attempt', 'vigilante' ),
         );
 
         foreach ( $patterns as $pattern => $message ) {
@@ -242,29 +242,29 @@ class Vigilante_Firewall {
         // SQL injection patterns - focused on actual attack vectors
         $patterns = array(
             // Union based injection - high confidence attack pattern
-            '/union\s+(all\s+)?select/i' => 'UNION SELECT detected',
+            '/union\s+(all\s+)?select/i' => __( 'UNION SELECT detected', 'vigilante' ),
             
             // SQL commands in URL/query string context (not in POST body)
             // More specific pattern to reduce false positives
-            '/[\'\"]\s*(;|--|#)\s*(select|insert|update|delete|drop|truncate|alter|create)/i' => 'SQL command injection attempt',
+            '/[\'\"]\s*(;|--|#)\s*(select|insert|update|delete|drop|truncate|alter|create)/i' => __( 'SQL command injection attempt', 'vigilante' ),
             
             // Hex encoding of SQL - typically used in attacks
-            '/0x[0-9a-f]{16,}/i' => 'Hex encoding detected',
+            '/0x[0-9a-f]{16,}/i' => __( 'Hex encoding detected', 'vigilante' ),
             
             // Benchmark/sleep attacks - time-based SQL injection
-            '/(benchmark|sleep)\s*\(\s*\d/i' => 'Time-based injection attempt',
+            '/(benchmark|sleep)\s*\(\s*\d/i' => __( 'Time-based injection attempt', 'vigilante' ),
             
             // Information schema access
-            '/information_schema\.(tables|columns|schemata)/i' => 'Schema access attempt',
+            '/information_schema\.(tables|columns|schemata)/i' => __( 'Schema access attempt', 'vigilante' ),
             
             // Load file - file read attempt
-            '/load_file\s*\(/i' => 'Load file attempt',
+            '/load_file\s*\(/i' => __( 'Load file attempt', 'vigilante' ),
             
             // Into outfile - file write attempt
-            '/into\s+(out|dump)file/i' => 'File write attempt',
+            '/into\s+(out|dump)file/i' => __( 'File write attempt', 'vigilante' ),
             
             // Stacked queries with dangerous commands
-            '/;\s*(drop|truncate|delete\s+from|update\s+\w+\s+set)/i' => 'Stacked query injection',
+            '/;\s*(drop|truncate|delete\s+from|update\s+\w+\s+set)/i' => __( 'Stacked query injection', 'vigilante' ),
         );
 
         foreach ( $patterns as $pattern => $message ) {
@@ -299,28 +299,28 @@ class Vigilante_Firewall {
         // XSS patterns
         $patterns = array(
             // Script tags
-            '/<script[^>]*>/i' => 'Script tag detected',
+            '/<script[^>]*>/i' => __( 'Script tag detected', 'vigilante' ),
             
             // Event handlers
-            '/\bon\w+\s*=/i' => 'Event handler detected',
+            '/\bon\w+\s*=/i' => __( 'Event handler detected', 'vigilante' ),
             
             // JavaScript protocol
-            '/javascript\s*:/i' => 'JavaScript protocol detected',
+            '/javascript\s*:/i' => __( 'JavaScript protocol detected', 'vigilante' ),
             
             // VBScript
-            '/vbscript\s*:/i' => 'VBScript detected',
+            '/vbscript\s*:/i' => __( 'VBScript detected', 'vigilante' ),
             
             // Data URL
-            '/data\s*:[^,]*base64/i' => 'Base64 data URL detected',
+            '/data\s*:[^,]*base64/i' => __( 'Base64 data URL detected', 'vigilante' ),
             
             // Expression (IE)
-            '/expression\s*\(/i' => 'CSS expression detected',
+            '/expression\s*\(/i' => __( 'CSS expression detected', 'vigilante' ),
             
             // Iframe injection
-            '/<iframe[^>]*>/i' => 'Iframe injection detected',
+            '/<iframe[^>]*>/i' => __( 'Iframe injection detected', 'vigilante' ),
             
             // Object/embed
-            '/<(object|embed|applet)[^>]*>/i' => 'Object tag detected',
+            '/<(object|embed|applet)[^>]*>/i' => __( 'Object tag detected', 'vigilante' ),
         );
 
         foreach ( $patterns as $pattern => $message ) {
@@ -349,17 +349,17 @@ class Vigilante_Firewall {
         // File inclusion patterns
         $patterns = array(
             // Remote file inclusion
-            '/=\s*(https?|ftp):\/\//i' => 'Remote file inclusion attempt',
+            '/=\s*(https?|ftp):\/\//i' => __( 'Remote file inclusion attempt', 'vigilante' ),
             
             // PHP wrappers
-            '/(php|zip|glob|phar|ssh2|rar|ogg|expect):\/\//i' => 'PHP wrapper detected',
+            '/(php|zip|glob|phar|ssh2|rar|ogg|expect):\/\//i' => __( 'PHP wrapper detected', 'vigilante' ),
             
             // System files
-            '/\/etc\/(passwd|shadow|hosts)/i' => 'System file access attempt',
-            '/\/proc\/self/i' => 'Proc access attempt',
+            '/\/etc\/(passwd|shadow|hosts)/i' => __( 'System file access attempt', 'vigilante' ),
+            '/\/proc\/self/i' => __( 'Proc access attempt', 'vigilante' ),
             
             // Windows paths
-            '/[a-z]:\\\\(windows|winnt)/i' => 'Windows path detected',
+            '/[a-z]:\\\\(windows|winnt)/i' => __( 'Windows path detected', 'vigilante' ),
         );
 
         foreach ( $patterns as $pattern => $message ) {
@@ -387,10 +387,10 @@ class Vigilante_Firewall {
 
         // Directory traversal patterns
         $patterns = array(
-            '/\.\.\//i' => 'Directory traversal detected',
-            '/\.\.%2f/i' => 'Encoded traversal detected',
-            '/%2e%2e\//i' => 'Double encoded traversal',
-            '/\.\.%5c/i' => 'Backslash traversal detected',
+            '/\.\.\//i' => __( 'Directory traversal detected', 'vigilante' ),
+            '/\.\.%2f/i' => __( 'Encoded traversal detected', 'vigilante' ),
+            '/%2e%2e\//i' => __( 'Double encoded traversal', 'vigilante' ),
+            '/\.\.%5c/i' => __( 'Backslash traversal detected', 'vigilante' ),
         );
 
         foreach ( $patterns as $pattern => $message ) {
@@ -412,7 +412,7 @@ class Vigilante_Firewall {
 
         // Check if accessing PHP in uploads directory
         if ( preg_match( '/\/wp-content\/uploads\/.*\.ph(p[345s]?|tml)/i', $uri ) ) {
-            return 'PHP execution in uploads blocked';
+            return __( 'PHP execution in uploads blocked', 'vigilante' );
         }
 
         return false;
@@ -451,7 +451,7 @@ class Vigilante_Firewall {
 
         foreach ( $sensitive_patterns as $pattern ) {
             if ( preg_match( $pattern, $uri ) ) {
-                return 'Access to sensitive file blocked';
+                return __( 'Access to sensitive file blocked', 'vigilante' );
             }
         }
 
@@ -671,7 +671,7 @@ class Vigilante_Firewall {
             if ( strpos( $user_agent, $bot ) !== false ) {
                 return sprintf(
                     /* translators: %s: Bot name */
-                    'Bad bot blocked: %s',
+                    __( 'Bad bot blocked: %s', 'vigilante' ),
                     $bot
                 );
             }
@@ -687,7 +687,7 @@ class Vigilante_Firewall {
      */
     private function check_empty_user_agent() {
         if ( empty( $this->request_data['user_agent'] ) ) {
-            return 'Empty user agent blocked';
+            return __( 'Empty user agent blocked', 'vigilante' );
         }
         return false;
     }
@@ -724,7 +724,7 @@ class Vigilante_Firewall {
                 'http_method',
                 sprintf(
                     /* translators: %s: HTTP method */
-                    'HTTP method %s not allowed',
+                    __( 'HTTP method %s not allowed', 'vigilante' ),
                     $method
                 )
             );
@@ -766,7 +766,7 @@ class Vigilante_Firewall {
             // Check if already blocked
             $block_key = 'vigilante_rate_block_' . md5( $ip );
             if ( get_transient( $block_key ) ) {
-                $this->block_request( 'rate_limit', 'Rate limit exceeded. Please try again later.', 429 );
+                $this->block_request( 'rate_limit', __( 'Rate limit exceeded. Please try again later.', 'vigilante' ), 429 );
             }
 
             // Set block
@@ -777,7 +777,7 @@ class Vigilante_Firewall {
                 $this->activity_log->log(
                     'firewall',
                     'rate_limit',
-                    'Rate limit exceeded',
+                    __( 'Rate limit exceeded', 'vigilante' ),
                     array(
                         'ip'       => $ip,
                         'requests' => $request_count,
@@ -787,7 +787,7 @@ class Vigilante_Firewall {
                 );
             }
 
-            $this->block_request( 'rate_limit', 'Rate limit exceeded. Please try again later.', 429 );
+            $this->block_request( 'rate_limit', __( 'Rate limit exceeded. Please try again later.', 'vigilante' ), 429 );
         }
 
         // Increment counter
@@ -828,14 +828,14 @@ class Vigilante_Firewall {
         if ( 429 === $status_code ) {
             wp_die(
                 esc_html( $message ),
-                'Too Many Requests',
+                esc_html__( 'Too Many Requests', 'vigilante' ),
                 array( 'response' => 429 )
             );
         }
 
         wp_die(
             esc_html( $message ),
-            'Forbidden',
+            esc_html__( 'Forbidden', 'vigilante' ),
             array( 'response' => 403 )
         );
     }

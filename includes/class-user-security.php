@@ -104,7 +104,7 @@ class Vigilante_User_Security {
         $session_limits = $this->options['session_limits'] ?? array();
         if ( ! empty( $session_limits['enabled'] ) ) {
             // For block_new: check BEFORE login completes
-            if ( 'block_new' === ( $session_limits['behavior'] ?? 'block_new' ) ) {
+            if ( 'block_new' === ( $session_limits['behavior'] ?? 'close_oldest' ) ) {
                 add_filter( 'wp_authenticate_user', array( $this, 'check_session_limit_before_login' ), 20, 2 );
             }
             // For close_oldest: handle AFTER login
@@ -1572,7 +1572,7 @@ class Vigilante_User_Security {
     public function enforce_session_limit( $user_login, $user ) {
         $settings = $this->options['session_limits'] ?? array();
         $max_sessions = absint( $settings['max_sessions'] ?? 3 );
-        $behavior = $settings['behavior'] ?? 'block_new';
+        $behavior = $settings['behavior'] ?? 'close_oldest';
         $exclude_admins = ! empty( $settings['exclude_admins'] );
 
         // Skip admins if excluded

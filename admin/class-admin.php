@@ -2255,8 +2255,8 @@ class Vigilante_Admin {
                         <th scope="row"><?php esc_html_e( 'When Limit Exceeded', 'vigilante' ); ?></th>
                         <td>
                             <select name="user_security[session_limits][behavior]">
-                                <option value="block_new" <?php selected( ( $session_limits['behavior'] ?? 'block_new' ), 'block_new' ); ?>><?php esc_html_e( 'Block new login', 'vigilante' ); ?></option>
-                                <option value="close_oldest" <?php selected( ( $session_limits['behavior'] ?? 'block_new' ), 'close_oldest' ); ?>><?php esc_html_e( 'Close oldest session', 'vigilante' ); ?></option>
+                                <option value="block_new" <?php selected( ( $session_limits['behavior'] ?? 'close_oldest' ), 'block_new' ); ?>><?php esc_html_e( 'Block new login', 'vigilante' ); ?></option>
+                                <option value="close_oldest" <?php selected( ( $session_limits['behavior'] ?? 'close_oldest' ), 'close_oldest' ); ?>><?php esc_html_e( 'Close oldest session', 'vigilante' ); ?></option>
                             </select>
                             <p class="description"><?php esc_html_e( '"Close oldest" is recommended for security - ensures attackers cannot lock out legitimate users.', 'vigilante' ); ?></p>
                         </td>
@@ -2799,10 +2799,11 @@ class Vigilante_Admin {
                         <th scope="row"><?php esc_html_e( 'Memory Limit', 'vigilante' ); ?></th>
                         <td>
                             <select name="wp_hardening[wp_memory_limit]">
-                                <option value="128M" <?php selected( $options['wp_memory_limit'] ?? '256M', '128M' ); ?>>128 MB</option>
-                                <option value="256M" <?php selected( $options['wp_memory_limit'] ?? '256M', '256M' ); ?>>256 MB</option>
-                                <option value="512M" <?php selected( $options['wp_memory_limit'] ?? '256M', '512M' ); ?>>512 MB</option>
-                                <option value="1024M" <?php selected( $options['wp_memory_limit'] ?? '256M', '1024M' ); ?>>1024 MB</option>
+                                <option value="128M" <?php selected( $options['wp_memory_limit'] ?? '1024M', '128M' ); ?>>128 MB</option>
+                                <option value="256M" <?php selected( $options['wp_memory_limit'] ?? '1024M', '256M' ); ?>>256 MB</option>
+                                <option value="512M" <?php selected( $options['wp_memory_limit'] ?? '1024M', '512M' ); ?>>512 MB</option>
+                                <option value="1024M" <?php selected( $options['wp_memory_limit'] ?? '1024M', '1024M' ); ?>>1024 MB</option>
+                                <option value="2048M" <?php selected( $options['wp_memory_limit'] ?? '1024M', '2048M' ); ?>>2048 MB</option>
                             </select>
                         </td>
                     </tr>

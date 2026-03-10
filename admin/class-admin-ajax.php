@@ -449,7 +449,7 @@ trait Vigilante_Admin_Ajax {
                     : 3,
                 'behavior'       => isset( $user['session_limits']['behavior'] ) 
                     ? sanitize_key( $user['session_limits']['behavior'] ) 
-                    : 'block_new',
+                    : 'close_oldest',
                 'exclude_admins' => ! empty( $user['session_limits']['exclude_admins'] ),
             );
         }

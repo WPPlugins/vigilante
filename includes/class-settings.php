@@ -277,7 +277,7 @@ class Vigilante_Settings {
                 'session_limits'          => array(
                     'enabled'           => false,
                     'max_sessions'      => 3,
-                    'behavior'          => 'block_new',
+                    'behavior'          => 'close_oldest',
                     'exclude_admins'    => false,
                 ),
 
@@ -312,7 +312,7 @@ class Vigilante_Settings {
                 'post_revisions'        => 5,
                 'autosave_interval'     => 60,
                 'empty_trash_days'      => 7,
-                'wp_memory_limit'       => '256M',
+                'wp_memory_limit'       => '1024M',
                 'auto_update_core'      => 'minor',
                 
                 // Comment security

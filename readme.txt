@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -342,6 +342,12 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 
 == Changelog ==
 
+= 1.4.1 =
+* Improved: All firewall block messages are now fully translatable (46 strings added to translation system)
+* Improved: Session limits default behavior changed to "Close oldest session" (recommended) instead of "Block new login"
+* Improved: Default WordPress memory limit increased to 1024 MB
+* Added: 2048 MB option for WordPress memory limit
+
 = 1.4.0 =
 * New: Email notification levels - choose between all issues, suspicious only, or disabled
 * New: Excluded file extensions setting to reduce false positives (e.g., .log, .pot, .po, .mo)
@@ -471,6 +477,9 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.4.1 =
+Firewall messages are now fully translatable. Session limits default to "Close oldest session" (recommended). Memory limit default raised to 1024 MB with new 2048 MB option.
 
 = 1.4.0 =
 Major file integrity overhaul: two-level suspicious code detection, plugins without checksums are now scanned, HTML email notifications with severity levels (all/suspicious/disabled), extra file detection in plugins and themes, ignore list, excluded paths and extensions, double extension and .htaccess detection in uploads, and string concatenation obfuscation detection.
