@@ -15,6 +15,11 @@
         init: function() {
             this.bindEvents();
             this.initModuleToggles();
+            this.initFileIntegrityPagination();
+
+            // Activity log pagination state
+            this.logPage = 1;
+            this.logPerPage = 20;
         },
 
         /**
@@ -63,6 +68,18 @@
             // Activity log filters
             $(document).on('change', '#vigilante-log-type-filter, #vigilante-log-severity-filter, #vigilante-log-method-filter', this.handleLogFilter.bind(this));
             $(document).on('click', '#vigilante-log-refresh', this.handleLogFilter.bind(this));
+
+            // Activity log pagination
+            $(document).on('click', '#vigilante-log-pagination .vigilante-page-first', function() { Vigilante_Admin.goToLogPage('first'); });
+            $(document).on('click', '#vigilante-log-pagination .vigilante-page-prev', function() { Vigilante_Admin.goToLogPage('prev'); });
+            $(document).on('click', '#vigilante-log-pagination .vigilante-page-next', function() { Vigilante_Admin.goToLogPage('next'); });
+            $(document).on('click', '#vigilante-log-pagination .vigilante-page-last', function() { Vigilante_Admin.goToLogPage('last'); });
+
+            // File integrity client-side pagination
+            $(document).on('click', '.vigilante-fi-pagination .vigilante-page-first', function() { Vigilante_Admin.goToFilePage($(this).closest('.vigilante-paginated-section'), 'first'); });
+            $(document).on('click', '.vigilante-fi-pagination .vigilante-page-prev', function() { Vigilante_Admin.goToFilePage($(this).closest('.vigilante-paginated-section'), 'prev'); });
+            $(document).on('click', '.vigilante-fi-pagination .vigilante-page-next', function() { Vigilante_Admin.goToFilePage($(this).closest('.vigilante-paginated-section'), 'next'); });
+            $(document).on('click', '.vigilante-fi-pagination .vigilante-page-last', function() { Vigilante_Admin.goToFilePage($(this).closest('.vigilante-paginated-section'), 'last'); });
 
             // Export logs
             $(document).on('click', '.vigilante-export-logs', this.handleExportLogs.bind(this));
@@ -552,8 +569,10 @@
                 },
                 success: function(response) {
                     if (response.success) {
+                        var $container = $btn.closest('.vigilante-paginated-section');
                         $btn.closest('tr').fadeOut(function() {
                             $(this).remove();
+                            Vigilante_Admin.refreshFilePagination($container);
                         });
                     } else {
                         Vigilante_Admin.showNotice('error', response.data);
@@ -729,9 +748,12 @@
                 },
                 success: function(response) {
                     if (response.success) {
+                        var $container = $btn.closest('.vigilante-paginated-section');
                         // Remove the row from the table
                         $btn.closest('tr').fadeOut(300, function() {
                             $(this).remove();
+                            // Refresh pagination after row removal
+                            Vigilante_Admin.refreshFilePagination($container);
                         });
                         Vigilante_Admin.showNotice('success', strings.fileIgnored || 'File added to ignored list.');
                     } else {
@@ -764,8 +786,10 @@
                 },
                 success: function(response) {
                     if (response.success) {
+                        var $container = $btn.closest('.vigilante-paginated-section');
                         $btn.closest('tr').fadeOut(300, function() {
                             $(this).remove();
+                            Vigilante_Admin.refreshFilePagination($container);
                         });
                         Vigilante_Admin.showNotice('success', strings.fileUnignored || 'File removed from ignored list.');
                     } else {
@@ -842,10 +866,11 @@
 
             // Suspicious files table
             if (results.suspicious.length > 0) {
-                html += '<div class="vigilante-file-list vigilante-suspicious-files">';
+                html += '<div class="vigilante-file-list vigilante-suspicious-files vigilante-paginated-section">';
                 html += '<h3 style="color: #d63638;">' + strings.suspiciousFiles + '</h3>';
                 html += '<p class="description" style="color: #d63638;">' + strings.suspiciousWarning + '</p>';
-                html += '<table class="wp-list-table widefat fixed striped">';
+                html += '<div class="vigilante-fi-pagination-wrap"></div>';
+                html += '<table class="wp-list-table widefat fixed striped vigilante-fi-paginated">';
                 html += '<thead><tr><th>' + strings.file + '</th><th style="width: 250px;">' + strings.reason + '</th><th style="width: 120px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
                 html += '<tbody>';
                 results.suspicious.forEach(function(file) {
@@ -862,10 +887,11 @@
 
             // Extra files table
             if (results.extra.length > 0) {
-                html += '<div class="vigilante-file-list vigilante-extra-files">';
+                html += '<div class="vigilante-file-list vigilante-extra-files vigilante-paginated-section">';
                 html += '<h3 style="color: #b32d2e;">' + (strings.extraFiles || 'Extra Files') + '</h3>';
                 html += '<p class="description">' + (strings.extraDescription || 'PHP files not in original distribution.') + '</p>';
-                html += '<table class="wp-list-table widefat fixed striped">';
+                html += '<div class="vigilante-fi-pagination-wrap"></div>';
+                html += '<table class="wp-list-table widefat fixed striped vigilante-fi-paginated">';
                 html += '<thead><tr><th>' + strings.file + '</th><th style="width: 250px;">' + strings.reason + '</th><th style="width: 120px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
                 html += '<tbody>';
                 results.extra.forEach(function(file) {
@@ -882,10 +908,11 @@
 
             // Modified files table
             if (results.modified.length > 0) {
-                html += '<div class="vigilante-file-list">';
+                html += '<div class="vigilante-file-list vigilante-paginated-section">';
                 html += '<h3>' + strings.modifiedFiles + '</h3>';
                 html += '<p class="description">' + strings.modifiedDescription + '</p>';
-                html += '<table class="wp-list-table widefat fixed striped">';
+                html += '<div class="vigilante-fi-pagination-wrap"></div>';
+                html += '<table class="wp-list-table widefat fixed striped vigilante-fi-paginated">';
                 html += '<thead><tr><th>' + strings.file + '</th><th style="width: 100px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
                 html += '<tbody>';
                 results.modified.forEach(function(file) {
@@ -904,6 +931,152 @@
             }
 
             $container.html(html).show();
+
+            // Initialize client-side pagination for file integrity tables
+            this.initFileIntegrityPagination($container);
+        },
+
+        /**
+         * Initialize client-side pagination for file integrity tables
+         * Works on both PHP-rendered (last results) and JS-rendered (live scan) tables
+         *
+         * @param {jQuery} $scope Optional scope to limit search (for live scan results)
+         */
+        initFileIntegrityPagination: function($scope) {
+            var perPage = 20;
+            var $context = $scope || $(document);
+
+            $context.find('table.vigilante-fi-paginated').each(function() {
+                var $table = $(this);
+                var $rows = $table.find('tbody tr');
+                var total = $rows.length;
+
+                if (total === 0) {
+                    return;
+                }
+
+                // Store state on the parent container
+                var $container = $table.closest('.vigilante-paginated-section');
+                $container.data('fi-page', 1);
+                $container.data('fi-per-page', perPage);
+                $container.data('fi-total', total);
+
+                // Hide rows beyond first page (only if more than perPage)
+                if (total > perPage) {
+                    $rows.each(function(index) {
+                        $(this).toggle(index < perPage);
+                    });
+                }
+
+                // Build pagination controls (always show count, buttons only when needed)
+                var $wrap = $container.find('.vigilante-fi-pagination-wrap');
+                var paginationHtml = Vigilante_Admin.buildFilePaginationHtml(1, perPage, total);
+                $wrap.html(paginationHtml);
+            });
+        },
+
+        /**
+         * Build pagination HTML for file integrity tables
+         */
+        buildFilePaginationHtml: function(page, perPage, total) {
+            var totalPages = Math.ceil(total / perPage) || 1;
+            var from = total > 0 ? ((page - 1) * perPage) + 1 : 0;
+            var to = Math.min(page * perPage, total);
+            var needsNav = total > perPage;
+
+            var text = total > 0
+                ? (vigilanteAdmin.strings.paginationOf || '%1$d–%2$d of %3$d').replace('%1$d', from).replace('%2$d', to).replace('%3$d', total)
+                : (vigilanteAdmin.strings.paginationEmpty || '0 items');
+
+            var prevDisabled = page <= 1 ? ' disabled' : '';
+            var nextDisabled = page >= totalPages ? ' disabled' : '';
+
+            var html = '<span class="vigilante-pagination vigilante-fi-pagination">';
+            if (needsNav) {
+                html += '<button type="button" class="vigilante-page-first" title="First"' + prevDisabled + '>&laquo;</button>';
+                html += '<button type="button" class="vigilante-page-prev" title="Previous"' + prevDisabled + '>&lsaquo;</button>';
+            }
+            html += '<span class="vigilante-page-info">' + text + '</span>';
+            if (needsNav) {
+                html += '<button type="button" class="vigilante-page-next" title="Next"' + nextDisabled + '>&rsaquo;</button>';
+                html += '<button type="button" class="vigilante-page-last" title="Last"' + nextDisabled + '>&raquo;</button>';
+            }
+            html += '</span>';
+
+            return html;
+        },
+
+        /**
+         * Navigate file integrity table pages (client-side)
+         */
+        goToFilePage: function($container, direction) {
+            var page = $container.data('fi-page') || 1;
+            var perPage = $container.data('fi-per-page') || 20;
+            var total = $container.data('fi-total') || 0;
+            var totalPages = Math.ceil(total / perPage) || 1;
+
+            switch (direction) {
+                case 'first': page = 1; break;
+                case 'prev':  page = Math.max(1, page - 1); break;
+                case 'next':  page = Math.min(totalPages, page + 1); break;
+                case 'last':  page = totalPages; break;
+            }
+
+            $container.data('fi-page', page);
+
+            // Show/hide rows
+            var start = (page - 1) * perPage;
+            var end = start + perPage;
+            $container.find('table.vigilante-fi-paginated tbody tr').each(function(index) {
+                $(this).toggle(index >= start && index < end);
+            });
+
+            // Update controls
+            var $wrap = $container.find('.vigilante-fi-pagination-wrap');
+            $wrap.html(this.buildFilePaginationHtml(page, perPage, total));
+        },
+
+        /**
+         * Refresh file integrity pagination after row removal (ignore)
+         */
+        refreshFilePagination: function($container) {
+            var perPage = $container.data('fi-per-page') || 20;
+            var $rows = $container.find('table.vigilante-fi-paginated tbody tr');
+            var total = $rows.length;
+
+            $container.data('fi-total', total);
+
+            if (total === 0) {
+                $container.find('.vigilante-fi-pagination-wrap').empty();
+                return;
+            }
+
+            if (total <= perPage) {
+                // Show all rows, display count only
+                $rows.show();
+                $container.data('fi-page', 1);
+                var $wrap = $container.find('.vigilante-fi-pagination-wrap');
+                $wrap.html(this.buildFilePaginationHtml(1, perPage, total));
+                return;
+            }
+
+            // Ensure current page is still valid
+            var page = $container.data('fi-page') || 1;
+            var totalPages = Math.ceil(total / perPage);
+            if (page > totalPages) {
+                page = totalPages;
+            }
+            $container.data('fi-page', page);
+
+            // Show/hide rows for current page
+            var start = (page - 1) * perPage;
+            var end = start + perPage;
+            $rows.each(function(index) {
+                $(this).toggle(index >= start && index < end);
+            });
+
+            var $wrap = $container.find('.vigilante-fi-pagination-wrap');
+            $wrap.html(this.buildFilePaginationHtml(page, perPage, total));
         },
 
         /**
@@ -1086,6 +1259,14 @@
          * Handle activity log filter
          */
         handleLogFilter: function() {
+            this.logPage = 1;
+            this.loadActivityLogs();
+        },
+
+        /**
+         * Load activity logs via AJAX (with filters and pagination)
+         */
+        loadActivityLogs: function() {
             var type = $('#vigilante-log-type-filter').val();
             var severity = $('#vigilante-log-severity-filter').val();
             var method = $('#vigilante-log-method-filter').val();
@@ -1093,6 +1274,8 @@
             var data = {
                 action: 'vigilante_get_logs',
                 nonce: vigilanteAdmin.nonce,
+                per_page: this.logPerPage,
+                page: this.logPage,
                 type: type,
                 severity: severity
             };
@@ -1108,9 +1291,64 @@
                 success: function(response) {
                     if (response.success) {
                         Vigilante_Admin.renderLogTable(response.data.logs);
+                        Vigilante_Admin.updateLogPagination(response.data.total);
                     }
                 }
             });
+        },
+
+        /**
+         * Navigate activity log pages
+         */
+        goToLogPage: function(direction) {
+            var $pagination = $('#vigilante-log-pagination');
+            var total = parseInt($pagination.attr('data-total'), 10) || 0;
+            var totalPages = Math.ceil(total / this.logPerPage) || 1;
+
+            switch (direction) {
+                case 'first': this.logPage = 1; break;
+                case 'prev':  this.logPage = Math.max(1, this.logPage - 1); break;
+                case 'next':  this.logPage = Math.min(totalPages, this.logPage + 1); break;
+                case 'last':  this.logPage = totalPages; break;
+            }
+
+            this.loadActivityLogs();
+        },
+
+        /**
+         * Update activity log pagination controls
+         */
+        updateLogPagination: function(total) {
+            var $pagination = $('#vigilante-log-pagination');
+            total = parseInt(total, 10) || 0;
+            var totalPages = Math.ceil(total / this.logPerPage) || 1;
+            var needsNav = total > this.logPerPage;
+
+            $pagination.attr('data-total', total);
+            $pagination.attr('data-page', this.logPage);
+
+            var from = total > 0 ? ((this.logPage - 1) * this.logPerPage) + 1 : 0;
+            var to = Math.min(this.logPage * this.logPerPage, total);
+
+            var text = total > 0
+                ? (vigilanteAdmin.strings.paginationOf || '%1$d–%2$d of %3$d').replace('%1$d', from).replace('%2$d', to).replace('%3$d', total)
+                : (vigilanteAdmin.strings.paginationEmpty || '0 items');
+
+            var prevDisabled = this.logPage <= 1 ? ' disabled' : '';
+            var nextDisabled = this.logPage >= totalPages ? ' disabled' : '';
+
+            var html = '';
+            if (needsNav) {
+                html += '<button type="button" class="vigilante-page-first"' + prevDisabled + '>&laquo;</button>';
+                html += '<button type="button" class="vigilante-page-prev"' + prevDisabled + '>&lsaquo;</button>';
+            }
+            html += '<span class="vigilante-page-info">' + text + '</span>';
+            if (needsNav) {
+                html += '<button type="button" class="vigilante-page-next"' + nextDisabled + '>&rsaquo;</button>';
+                html += '<button type="button" class="vigilante-page-last"' + nextDisabled + '>&raquo;</button>';
+            }
+
+            $pagination.html(html);
         },
 
         /**
@@ -2145,6 +2383,7 @@
                 var userId = $btn.attr('data-user-id');
                 var token = $btn.attr('data-token');
                 var $row = $btn.closest('tr');
+                var $paginatedContainer = $btn.closest('.vigilante-paginated-section');
 
                 // Fallback to row token if button token is invalid
                 if (!token || token.length < 32) {
@@ -2176,6 +2415,9 @@
                             self.showNotice('success', response.data.message);
                             $row.fadeOut(400, function() {
                                 $(this).remove();
+                                if ($paginatedContainer.length) {
+                                    Vigilante_Admin.refreshFilePagination($paginatedContainer);
+                                }
                             });
                         } else {
                             self.showNotice('error', response.data);

@@ -787,6 +787,10 @@ class Vigilante_Admin {
                 /* translators: %1$d: count, %2$s: time unit */
                 'timeAgo'                      => __( '%1$d %2$s ago', 'vigilante' ),
                 'justNow'                      => __( 'Just now', 'vigilante' ),
+                // Pagination strings
+                /* translators: 1: first item number, 2: last item number, 3: total items */
+                'paginationOf'                 => __( '%1$d–%2$d of %3$d', 'vigilante' ),
+                'paginationEmpty'              => __( '0 items', 'vigilante' ),
             ),
         ) );
 
@@ -1649,7 +1653,9 @@ class Vigilante_Admin {
                     <th scope="row"><?php esc_html_e( 'Blocked IPs', 'vigilante' ); ?></th>
                     <td>
                         <?php if ( ! empty( $lockouts ) ) : ?>
-                        <table class="wp-list-table widefat fixed striped">
+                        <div class="vigilante-paginated-section">
+                        <div class="vigilante-fi-pagination-wrap"></div>
+                        <table class="wp-list-table widefat fixed striped vigilante-fi-paginated">
                             <thead>
                                 <tr>
                                     <th><?php esc_html_e( 'IP Address', 'vigilante' ); ?></th>
@@ -1689,6 +1695,7 @@ class Vigilante_Admin {
                                 <?php endforeach; ?>
                             </tbody>
                         </table>
+                        </div>
                         <p class="description" style="margin-top: 10px;">
                             <button type="button" class="button vigilante-clear-all-lockouts">
                                 <?php esc_html_e( 'Unblock All IPs', 'vigilante' ); ?>
@@ -2575,7 +2582,9 @@ class Vigilante_Admin {
                     </p>
                     <?php endif; ?>
                 <?php else : ?>
-                    <table class="wp-list-table widefat fixed striped vigilante-sessions-table">
+                    <div class="vigilante-paginated-section">
+                    <div class="vigilante-fi-pagination-wrap"></div>
+                    <table class="wp-list-table widefat fixed striped vigilante-sessions-table vigilante-fi-paginated">
                         <thead>
                             <tr>
                                 <th><?php esc_html_e( 'Browser', 'vigilante' ); ?></th>
@@ -2612,6 +2621,7 @@ class Vigilante_Admin {
                             <?php endforeach; ?>
                         </tbody>
                     </table>
+                    </div>
                     
                     <?php if ( count( $my_sessions ) > 1 || $has_corrupted ) : ?>
                     <p style="margin-top: 10px;">
@@ -3032,6 +3042,11 @@ class Vigilante_Admin {
         <div class="vigilante-settings-section">
             <h2><?php esc_html_e( 'Recent Activity', 'vigilante' ); ?></h2>
 
+            <?php
+            $logs = $this->activity_log->get_logs( array( 'per_page' => 20 ) );
+            $total_logs = $this->activity_log->get_logs_count();
+            ?>
+
             <div class="vigilante-log-filters">
                 <select id="vigilante-log-type-filter">
                     <option value=""><?php esc_html_e( 'All Types', 'vigilante' ); ?></option>
@@ -3064,6 +3079,28 @@ class Vigilante_Admin {
                     <option value="HEAD">HEAD</option>
                 </select>
                 <button type="button" id="vigilante-log-refresh" class="button"><?php esc_html_e( 'Refresh', 'vigilante' ); ?></button>
+                <span class="vigilante-pagination" id="vigilante-log-pagination" data-total="<?php echo esc_attr( $total_logs ); ?>" data-per-page="20" data-page="1">
+                    <?php if ( $total_logs > 20 ) : ?>
+                    <button type="button" class="vigilante-page-first" title="<?php esc_attr_e( 'First page', 'vigilante' ); ?>" disabled>&laquo;</button>
+                    <button type="button" class="vigilante-page-prev" title="<?php esc_attr_e( 'Previous page', 'vigilante' ); ?>" disabled>&lsaquo;</button>
+                    <?php endif; ?>
+                    <span class="vigilante-page-info">
+                        <?php
+                        $showing = min( 20, $total_logs );
+                        printf(
+                            /* translators: 1: first item, 2: last item, 3: total items */
+                            esc_html__( '%1$d–%2$d of %3$d', 'vigilante' ),
+                            $total_logs > 0 ? 1 : 0,
+                            absint( $showing ),
+                            absint( $total_logs )
+                        );
+                        ?>
+                    </span>
+                    <?php if ( $total_logs > 20 ) : ?>
+                    <button type="button" class="vigilante-page-next" title="<?php esc_attr_e( 'Next page', 'vigilante' ); ?>">&rsaquo;</button>
+                    <button type="button" class="vigilante-page-last" title="<?php esc_attr_e( 'Last page', 'vigilante' ); ?>">&raquo;</button>
+                    <?php endif; ?>
+                </span>
             </div>
 
             <table id="vigilante-activity-log-table" class="wp-list-table widefat fixed striped">
@@ -3081,7 +3118,6 @@ class Vigilante_Admin {
                 </thead>
                 <tbody>
                     <?php
-                    $logs = $this->activity_log->get_logs( array( 'per_page' => 50 ) );
                     if ( empty( $logs ) ) :
                         ?>
                         <tr><td colspan="8"><?php esc_html_e( 'No log entries found.', 'vigilante' ); ?></td></tr>
@@ -3298,10 +3334,11 @@ class Vigilante_Admin {
                     </div>
 
                     <?php if ( ! empty( $last_results['suspicious'] ) ) : ?>
-                    <div class="vigilante-file-list vigilante-suspicious-files">
+                    <div class="vigilante-file-list vigilante-suspicious-files vigilante-paginated-section">
                         <h3 style="color: #d63638;"><?php esc_html_e( 'Suspicious Files', 'vigilante' ); ?></h3>
                         <p class="description" style="color: #d63638;"><?php esc_html_e( '&#9888; Warning: These files may contain malicious code or are in unexpected locations. Review immediately!', 'vigilante' ); ?></p>
-                        <table class="wp-list-table widefat fixed striped">
+                        <div class="vigilante-fi-pagination-wrap"></div>
+                        <table class="wp-list-table widefat fixed striped vigilante-fi-paginated">
                             <thead>
                                 <tr>
                                     <th><?php esc_html_e( 'File', 'vigilante' ); ?></th>
@@ -3346,10 +3383,11 @@ class Vigilante_Admin {
                     <?php endif; ?>
 
                     <?php if ( ! empty( $last_results['extra'] ) ) : ?>
-                    <div class="vigilante-file-list vigilante-extra-files">
+                    <div class="vigilante-file-list vigilante-extra-files vigilante-paginated-section">
                         <h3 style="color: #b32d2e;"><?php esc_html_e( 'Extra Files', 'vigilante' ); ?></h3>
                         <p class="description"><?php esc_html_e( 'PHP files found in plugins or themes that are not part of the original distribution from WordPress.org. May be legitimate customizations or injected backdoors.', 'vigilante' ); ?></p>
-                        <table class="wp-list-table widefat fixed striped">
+                        <div class="vigilante-fi-pagination-wrap"></div>
+                        <table class="wp-list-table widefat fixed striped vigilante-fi-paginated">
                             <thead>
                                 <tr>
                                     <th><?php esc_html_e( 'File', 'vigilante' ); ?></th>
@@ -3380,10 +3418,11 @@ class Vigilante_Admin {
                     <?php endif; ?>
 
                     <?php if ( ! empty( $last_results['modified'] ) ) : ?>
-                    <div class="vigilante-file-list">
+                    <div class="vigilante-file-list vigilante-paginated-section">
                         <h3><?php esc_html_e( 'Modified Files', 'vigilante' ); ?></h3>
                         <p class="description"><?php esc_html_e( 'These files (apparently) differ from the original WordPress or plugin versions.', 'vigilante' ); ?></p>
-                        <table class="wp-list-table widefat fixed striped">
+                        <div class="vigilante-fi-pagination-wrap"></div>
+                        <table class="wp-list-table widefat fixed striped vigilante-fi-paginated">
                             <thead>
                                 <tr>
                                     <th><?php esc_html_e( 'File', 'vigilante' ); ?></th>
@@ -3435,7 +3474,9 @@ class Vigilante_Admin {
         <div class="vigilante-settings-section">
             <h2><?php esc_html_e( 'Ignored Files', 'vigilante' ); ?></h2>
             <p class="description"><?php esc_html_e( 'These files are excluded from scan results and email notifications. They will still be scanned but any findings will be hidden.', 'vigilante' ); ?></p>
-            <table class="wp-list-table widefat fixed striped">
+            <div class="vigilante-paginated-section">
+                <div class="vigilante-fi-pagination-wrap"></div>
+                <table class="wp-list-table widefat fixed striped vigilante-fi-paginated">
                 <thead>
                     <tr>
                         <th><?php esc_html_e( 'File', 'vigilante' ); ?></th>
@@ -3451,6 +3492,7 @@ class Vigilante_Admin {
                     <?php endforeach; ?>
                 </tbody>
             </table>
+            </div>
             <p style="margin-top: 10px;">
                 <button type="button" class="button vigilante-clear-ignored"><?php esc_html_e( 'Clear All Ignored Files', 'vigilante' ); ?></button>
             </p>

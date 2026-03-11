@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.1
+Stable tag: 1.4.2
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -342,6 +342,13 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 
 == Changelog ==
 
+= 1.4.2 =
+* Improved: Pagination for activity log (server-side, 20 items per page with AJAX navigation)
+* Improved: Pagination for file integrity scan results (suspicious, extra, and modified files)
+* Improved: Pagination for ignored files, blocked IPs, and active sessions lists
+* Improved: All paginated tables show item count and range indicator, with navigation arrows when needed
+* Improved: Pagination updates dynamically when items are removed (ignore file, unblock IP, revoke session)
+
 = 1.4.1 =
 * Improved: All firewall block messages are now fully translatable (46 strings added to translation system)
 * Improved: Session limits default behavior changed to "Close oldest session" (recommended) instead of "Block new login"
@@ -477,6 +484,9 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.4.2 =
+All list tables now include pagination (20 items per page) with navigation controls: activity log, file integrity results, ignored files, blocked IPs, and active sessions. Faster page loads on sites with many log entries.
 
 = 1.4.1 =
 Firewall messages are now fully translatable. Session limits default to "Close oldest session" (recommended). Memory limit default raised to 1024 MB with new 2048 MB option.
