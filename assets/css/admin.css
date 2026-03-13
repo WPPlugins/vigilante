@@ -2123,3 +2123,24 @@
         margin-top: 6px;
     }
 }
+
+/* Login URL notification status */
+.vigilante-login-url-notify-status {
+    display: inline-block;
+    margin-left: 12px;
+    font-style: italic;
+}
+
+.vigilante-login-url-notify-status.success {
+    color: #00a32a;
+}
+
+.vigilante-login-url-notify-status.error {
+    color: #d63638;
+}
+
+/* Login URL notification wrapper */
+.vigilante-login-url-notify-disabled {
+    opacity: 0.6;
+    pointer-events: none;
+}

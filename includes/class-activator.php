@@ -278,33 +278,26 @@ class Vigilante_Activator {
         $site_name = get_bloginfo( 'name' );
         $site_url = get_site_url();
 
+        if ( ! class_exists( 'Vigilante_Email_Template' ) ) {
+            require_once VIGILANTE_INCLUDES_DIR . 'class-email-template.php';
+        }
+
         $subject = sprintf(
             /* translators: %s: Site name */
             __( '[%s] Vigilante Activated', 'vigilante' ),
             $site_name
         );
 
-        /* translators: 1: Site name, 2: Site URL, 3: Date/time */
-        $message_template = esc_html__( 'Vigilante has been activated on your website.
+        $body  = Vigilante_Email_Template::p( __( 'Vigilante has been activated on your website. All security modules are now enabled with default settings.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::data_table( array(
+            __( 'Site', 'vigilante' )   => $site_name,
+            __( 'URL', 'vigilante' )    => $site_url,
+            __( 'Date', 'vigilante' )   => wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) ),
+        ) );
+        $body .= Vigilante_Email_Template::info_box( __( 'Please review the settings in your WordPress admin panel.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::button( admin_url( 'admin.php?page=vigilante' ), __( 'Go to Vigilante', 'vigilante' ) );
 
-Site: %1$s
-URL: %2$s
-Date: %3$s
-
-All security modules have been enabled with default settings.
-Please review the settings in your WordPress admin panel.
-
----
-This email was sent by Vigilante for WordPress.', 'vigilante' );
-
-        $message = sprintf(
-            $message_template,
-            $site_name,
-            $site_url,
-            wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) )
-        );
-
-        wp_mail( $to, $subject, $message );
+        Vigilante_Email_Template::send( $to, $subject, __( 'Plugin activated', 'vigilante' ), $body );
     }
 
     /**

@@ -733,10 +733,13 @@ class Vigilante_File_Integrity {
      *
      * Two detection levels:
      * - Standard (strict=false): for uploads where ANY PHP is already suspicious.
-     *   Single-function matches like eval(), $_POST, file_put_contents are enough.
+     *   Single-function matches like dangerous functions, superglobals are enough.
      * - Strict (strict=true): for plugins/themes without checksums where PHP is expected.
-     *   Only flags clear obfuscation combos (eval+base64, hex strings, etc.)
-     *   to avoid false positives on legitimate plugin code.
+     *   Only flags clear obfuscation combos to avoid false positives on legitimate code.
+     *
+     * Patterns are loaded from an external JSON file (scan-patterns.json)
+     * with base64-encoded needles to prevent WAF/antimalware false positives
+     * on the scanner file itself.
      *
      * @param string $content File content.
      * @param bool   $strict  Use strict mode (fewer, higher-confidence patterns).
@@ -748,39 +751,15 @@ class Vigilante_File_Integrity {
             return $this->detect_strict_suspicious_pattern( $content );
         }
 
-        // Standard mode: broad detection for uploads and known-extra files
-        // phpcs:ignore Squiz.PHP.CommentedOutCode -- String split to prevent self-detection
-        $cf = 'create' . '_function(';
-        $patterns = array(
-            'eval('              => 'eval()',
-            'base64_decode('     => 'base64_decode()',
-            'gzinflate('         => 'gzinflate()',
-            'str_rot13('         => 'str_rot13()',
-            'gzuncompress('      => 'gzuncompress()',
-            'hex2bin('           => 'hex2bin()',
-            $cf                  => $cf . ')',
-            // System command execution
-            'exec('              => 'exec()',
-            'shell_exec('        => 'shell_exec()',
-            'system('            => 'system()',
-            'passthru('          => 'passthru()',
-            'popen('             => 'popen()',
-            'proc_open('         => 'proc_open()',
-            // Dynamic function calls (common in backdoors)
-            'call_user_func('    => 'call_user_func()',
-            'assert('            => 'assert()',
-            // File manipulation
-            'file_put_contents(' => 'file_put_contents()',
-            // Network functions (C2 communication)
-            'curl_exec('         => 'curl_exec()',
-            'fsockopen('         => 'fsockopen()',
-            // Direct superglobal access (common in webshells)
-            '$_REQUEST['         => '$_REQUEST access',
-            '$_GET['             => '$_GET access',
-            '$_POST['            => '$_POST access',
-        );
+        $patterns_data = $this->load_scan_patterns();
+        if ( empty( $patterns_data['standard_patterns'] ) ) {
+            return false;
+        }
 
-        foreach ( $patterns as $needle => $label ) {
+        // Standard mode: broad detection for uploads and known-extra files
+        foreach ( $patterns_data['standard_patterns'] as $encoded_needle => $label ) {
+            // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- Decoding pattern definitions, not user input.
+            $needle = base64_decode( $encoded_needle );
             if ( stripos( $content, $needle ) !== false ) {
                 return $label;
             }
@@ -808,25 +787,36 @@ class Vigilante_File_Integrity {
      * Strict suspicious pattern detection for plugins/themes without checksums
      *
      * Only flags high-confidence obfuscation combos that are almost certainly malware.
-     * Individual functions like eval(), $_POST, file_put_contents are normal in plugins.
+     * Individual functions are normal in plugins and are not flagged.
      *
      * @param string $content File content.
      * @return string|false The pattern found, or false.
      */
     private function detect_strict_suspicious_pattern( $content ) {
 
-        // Obfuscation combos: eval/assert wrapping decoded content
-        // phpcs:ignore Squiz.PHP.CommentedOutCode -- Strings split to prevent self-detection
-        $ev = 'ev' . 'al';
-        $b6 = 'bas' . 'e64_dec' . 'ode';
-        $gz = 'gzinf' . 'late';
-        $gu = 'gzunc' . 'ompress';
-        $sr = 'str_r' . 'ot13';
-        $hb = 'hex' . '2bin';
-        $as = 'ass' . 'ert';
-        $ss = 'strip' . 'slashes';
-        $cf = 'create' . '_function(';
+        $patterns_data = $this->load_scan_patterns();
+        if ( empty( $patterns_data['strict_fragments'] ) ) {
+            return false;
+        }
 
+        // Decode fragment names from JSON
+        $fragments = array();
+        foreach ( $patterns_data['strict_fragments'] as $key => $encoded ) {
+            // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+            $fragments[ $key ] = base64_decode( $encoded );
+        }
+
+        $ev = $fragments['ev'] ?? '';
+        $b6 = $fragments['b6'] ?? '';
+        $gz = $fragments['gz'] ?? '';
+        $gu = $fragments['gu'] ?? '';
+        $sr = $fragments['sr'] ?? '';
+        $hb = $fragments['hb'] ?? '';
+        $as = $fragments['as'] ?? '';
+        $ss = $fragments['ss'] ?? '';
+        $cf = $fragments['cf'] ?? '';
+
+        // Obfuscation combos: dangerous function wrapping decoded content
         $obfuscation_combos = array(
             '/' . $ev . '\s*\(\s*' . $b6 . '\s*\(/i'  => $ev . '(' . $b6 . '())',
             '/' . $ev . '\s*\(\s*' . $gz . '\s*\(/i'   => $ev . '(' . $gz . '())',
@@ -844,8 +834,8 @@ class Vigilante_File_Integrity {
             }
         }
 
-        // Deprecated dynamic function constructor (PHP 7.2+), nearly always malicious in modern code
-        if ( stripos( $content, $cf ) !== false ) {
+        // Deprecated dynamic function constructor, nearly always malicious in modern code
+        if ( ! empty( $cf ) && stripos( $content, $cf ) !== false ) {
             return $cf . ')';
         }
 
@@ -865,19 +855,18 @@ class Vigilante_File_Integrity {
         }
 
         // Detect dangerous function names built from string concatenation
-        // Extracts quoted parts, combines them, checks against known dangerous function names,
-        // and verifies the variable is actually called as a function
-        // phpcs:ignore Squiz.PHP.CommentedOutCode
         if ( preg_match_all( '/\$([a-z_]\w*)\s*=\s*((?:["\'][a-z0-9_]*["\']\s*\.\s*)+["\'][a-z0-9_]*["\'])\s*;/i', $content, $matches, PREG_SET_ORDER ) ) {
-            $dangerous_names = array(
-                'system', 'exec', 'shell_exec', 'passthru', 'popen', 'proc_open',
-                'base64_decode', 'gzinflate', 'gzuncompress', 'str_rot13', 'hex2bin',
-            );
+            $dangerous_names = array();
+            if ( ! empty( $patterns_data['dangerous_names'] ) ) {
+                foreach ( $patterns_data['dangerous_names'] as $encoded_name ) {
+                    // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+                    $dangerous_names[] = base64_decode( $encoded_name );
+                }
+            }
+
             foreach ( $matches as $match ) {
-                // Strip quotes, dots, and spaces to get the combined function name
                 $combined = strtolower( preg_replace( '/["\'\s\.]/', '', $match[2] ) );
                 if ( in_array( $combined, $dangerous_names, true ) ) {
-                    // Verify the variable is actually called as a function: $var(
                     $var_pattern = '/\$' . preg_quote( $match[1], '/' ) . '\s*\(/';
                     if ( preg_match( $var_pattern, $content ) ) {
                         return 'obfuscated ' . $combined . '() call';
@@ -887,6 +876,40 @@ class Vigilante_File_Integrity {
         }
 
         return false;
+    }
+
+    /**
+     * Load scan patterns from external JSON file
+     *
+     * Patterns are stored in a JSON file with base64-encoded values
+     * to prevent hosting WAF/antimalware from flagging the scanner
+     * PHP file as suspicious.
+     *
+     * @return array Patterns data.
+     */
+    private function load_scan_patterns() {
+        static $cached = null;
+
+        if ( null !== $cached ) {
+            return $cached;
+        }
+
+        $file = VIGILANTE_INCLUDES_DIR . 'scan-patterns.json';
+
+        if ( ! file_exists( $file ) ) {
+            $cached = array();
+            return $cached;
+        }
+
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local file read, not remote.
+        $json = file_get_contents( $file );
+        $cached = json_decode( $json, true );
+
+        if ( ! is_array( $cached ) ) {
+            $cached = array();
+        }
+
+        return $cached;
     }
 
     /**
@@ -1151,27 +1174,27 @@ class Vigilante_File_Integrity {
             );
         }
 
-        // Build HTML email
-        $html = $this->get_email_header( $site_name, $suspicious_count > 0 );
+        // Build HTML email using template wrapper
+        $inner = '';
 
         // Summary counts
-        $html .= '<table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-bottom:20px;">';
-        $html .= '<tr>';
+        $inner .= '<table cellpadding="0" cellspacing="0" border="0" width="100%" style="margin-bottom:20px;">';
+        $inner .= '<tr>';
         if ( $suspicious_count > 0 ) {
-            $html .= $this->get_stat_cell( $suspicious_count, __( 'Suspicious', 'vigilante' ), '#d63638' );
+            $inner .= $this->get_stat_cell( $suspicious_count, __( 'Suspicious', 'vigilante' ), '#d63638' );
         }
         if ( $extra_count > 0 ) {
-            $html .= $this->get_stat_cell( $extra_count, __( 'Extra', 'vigilante' ), '#b32d2e' );
+            $inner .= $this->get_stat_cell( $extra_count, __( 'Extra', 'vigilante' ), '#b32d2e' );
         }
         if ( 'all' === $notify_level && $modified_count > 0 ) {
-            $html .= $this->get_stat_cell( $modified_count, __( 'Modified', 'vigilante' ), '#dba617' );
+            $inner .= $this->get_stat_cell( $modified_count, __( 'Modified', 'vigilante' ), '#dba617' );
         }
-        $html .= $this->get_stat_cell( $results['scanned'] ?? 0, __( 'Scanned', 'vigilante' ), '#50575e' );
-        $html .= '</tr></table>';
+        $inner .= $this->get_stat_cell( $results['scanned'] ?? 0, __( 'Scanned', 'vigilante' ), '#50575e' );
+        $inner .= '</tr></table>';
 
         // Suspicious files section
         if ( ! empty( $results['suspicious'] ) ) {
-            $html .= $this->get_section_html(
+            $inner .= $this->get_section_html(
                 __( 'Suspicious files', 'vigilante' ),
                 __( 'These files may contain malicious code. Review immediately.', 'vigilante' ),
                 $results['suspicious'],
@@ -1184,7 +1207,7 @@ class Vigilante_File_Integrity {
 
         // Extra files section
         if ( ! empty( $results['extra'] ) ) {
-            $html .= $this->get_section_html(
+            $inner .= $this->get_section_html(
                 __( 'Extra files', 'vigilante' ),
                 __( 'PHP files not in the original WordPress.org distribution.', 'vigilante' ),
                 $results['extra'],
@@ -1197,7 +1220,7 @@ class Vigilante_File_Integrity {
 
         // Modified files section (only if notify_level is 'all')
         if ( 'all' === $notify_level && ! empty( $results['modified'] ) ) {
-            $html .= $this->get_section_html(
+            $inner .= $this->get_section_html(
                 __( 'Modified files', 'vigilante' ),
                 __( 'Checksum mismatch with WordPress.org originals.', 'vigilante' ),
                 $results['modified'],
@@ -1209,78 +1232,16 @@ class Vigilante_File_Integrity {
         }
 
         // CTA button
-        $admin_url = admin_url( 'admin.php?page=vigilante&tab=file-integrity' );
-        $html .= '<div style="text-align:center;margin:25px 0;">';
-        $html .= '<a href="' . esc_url( $admin_url ) . '" style="display:inline-block;background:#2271b1;color:#ffffff;text-decoration:none;padding:10px 24px;border-radius:4px;font-size:14px;font-weight:600;">';
-        $html .= esc_html__( 'Review in Vigilante', 'vigilante' );
-        $html .= '</a></div>';
+        $inner .= Vigilante_Email_Template::button(
+            admin_url( 'admin.php?page=vigilante&tab=file-integrity' ),
+            __( 'Review in Vigilante', 'vigilante' )
+        );
 
-        $html .= $this->get_email_footer();
-
-        // Set content type to HTML
-        add_filter( 'wp_mail_content_type', array( $this, 'set_html_content_type' ) );
-
-        wp_mail( $to, $subject, $html );
-
-        remove_filter( 'wp_mail_content_type', array( $this, 'set_html_content_type' ) );
-    }
-
-    /**
-     * Set email content type to HTML
-     *
-     * @return string
-     */
-    public function set_html_content_type() {
-        return 'text/html';
-    }
-
-    /**
-     * Get HTML email header
-     *
-     * @param string $site_name Site name.
-     * @param bool   $is_alert  Whether this is a security alert.
-     * @return string HTML.
-     */
-    private function get_email_header( $site_name, $is_alert = false ) {
-        $title_color = $is_alert ? '#d63638' : '#1d2327';
-        $title_text  = $is_alert
+        $title = $suspicious_count > 0
             ? __( 'Security alert', 'vigilante' )
             : __( 'File integrity report', 'vigilante' );
 
-        $html  = '<!DOCTYPE html><html><head><meta charset="UTF-8"></head>';
-        $html .= '<body style="margin:0;padding:0;background:#f0f0f1;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Oxygen-Sans,Ubuntu,Cantarell,Helvetica Neue,sans-serif;">';
-        $html .= '<div style="max-width:600px;margin:20px auto;background:#ffffff;border:1px solid #c3c4c7;border-radius:4px;overflow:hidden;">';
-
-        // Header bar
-        $html .= '<div style="background:#1d2327;padding:16px 24px;">';
-        $html .= '<span style="color:#ffffff;font-size:16px;font-weight:600;">Vigilante</span>';
-        $html .= '</div>';
-
-        // Title
-        $html .= '<div style="padding:24px 24px 0;">';
-        $html .= '<h1 style="margin:0 0 4px;font-size:20px;color:' . $title_color . ';">' . esc_html( $title_text ) . '</h1>';
-        $html .= '<p style="margin:0 0 20px;color:#50575e;font-size:13px;">' . esc_html( $site_name ) . '</p>';
-        $html .= '</div>';
-
-        $html .= '<div style="padding:0 24px;">';
-
-        return $html;
-    }
-
-    /**
-     * Get HTML email footer
-     *
-     * @return string HTML.
-     */
-    private function get_email_footer() {
-        $html  = '</div>'; // Close content padding
-        $html .= '<div style="padding:16px 24px;margin-top:20px;border-top:1px solid #dcdcde;color:#787c82;font-size:12px;text-align:center;">';
-        $html .= esc_html__( 'Automated notification from Vigilante security plugin.', 'vigilante' );
-        $html .= '</div>';
-        $html .= '</div>'; // Close container
-        $html .= '</body></html>';
-
-        return $html;
+        Vigilante_Email_Template::send( $to, $subject, $title, $inner, $suspicious_count > 0 );
     }
 
     /**

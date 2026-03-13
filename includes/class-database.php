@@ -24,7 +24,7 @@ class Vigilante_Database {
     /**
      * Database version for migrations
      */
-    const DB_VERSION = '1.3.0';
+    const DB_VERSION = '1.4.0';
 
     /**
      * Option name for storing DB version
@@ -72,6 +72,13 @@ class Vigilante_Database {
      * @var string
      */
     private $two_factor_notifications_table = 'vigilante_2fa_notifications';
+
+    /**
+     * 2FA TOTP secrets table name (without prefix)
+     *
+     * @var string
+     */
+    private $two_factor_totp_table = 'vigilante_2fa_totp';
 
     /**
      * WordPress database instance
@@ -160,6 +167,15 @@ class Vigilante_Database {
      */
     public function get_2fa_notifications_table() {
         return $this->get_table_name( $this->two_factor_notifications_table );
+    }
+
+    /**
+     * Get TOTP secrets table name with prefix
+     *
+     * @return string
+     */
+    public function get_totp_table() {
+        return $this->get_table_name( $this->two_factor_totp_table );
     }
 
     /**
@@ -288,6 +304,22 @@ class Vigilante_Database {
 
         dbDelta( $two_factor_notifications_sql );
 
+        // 2FA TOTP secrets table
+        $two_factor_totp_sql = "CREATE TABLE {$this->get_totp_table()} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            user_id bigint(20) unsigned NOT NULL,
+            secret text NOT NULL,
+            backup_codes text,
+            is_configured tinyint(1) DEFAULT 0,
+            configured_at datetime DEFAULT NULL,
+            last_used_at datetime DEFAULT NULL,
+            grace_period_expires datetime DEFAULT NULL,
+            PRIMARY KEY (id),
+            UNIQUE KEY user_id (user_id)
+        ) $charset_collate;";
+
+        dbDelta( $two_factor_totp_sql );
+
         // Store database version
         update_option( self::DB_VERSION_OPTION, self::DB_VERSION );
 
@@ -365,6 +397,7 @@ class Vigilante_Database {
             $this->get_2fa_codes_table(),
             $this->get_2fa_devices_table(),
             $this->get_2fa_notifications_table(),
+            $this->get_totp_table(),
         );
 
         foreach ( $tables as $table ) {
@@ -1340,5 +1373,193 @@ class Vigilante_Database {
             $this->wpdb->prepare( 'TRUNCATE TABLE %i', $table )
         );
         // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+    }
+
+    // =========================================================================
+    // TOTP METHODS
+    // =========================================================================
+
+    /**
+     * Get TOTP data for a user
+     *
+     * @param int $user_id User ID.
+     * @return array|null
+     */
+    public function get_totp_data( $user_id ) {
+        $table = $this->get_totp_table();
+
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- %i placeholder requires WP 6.2+.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        return $this->wpdb->get_row(
+            $this->wpdb->prepare(
+                'SELECT * FROM %i WHERE user_id = %d LIMIT 1',
+                $table,
+                $user_id
+            ),
+            ARRAY_A
+        );
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+    }
+
+    /**
+     * Create TOTP placeholder row (grace period tracking)
+     *
+     * @param int    $user_id        User ID.
+     * @param string $grace_expires  Grace period expiry datetime.
+     * @return bool
+     */
+    public function create_totp_placeholder( $user_id, $grace_expires ) {
+        $table = $this->get_totp_table();
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+        return false !== $this->wpdb->replace(
+            $table,
+            array(
+                'user_id'              => $user_id,
+                'secret'               => '',
+                'is_configured'        => 0,
+                'grace_period_expires' => $grace_expires,
+            ),
+            array( '%d', '%s', '%d', '%s' )
+        );
+    }
+
+    /**
+     * Save TOTP data after successful setup
+     *
+     * @param int    $user_id   User ID.
+     * @param string $encrypted Encrypted secret.
+     * @return bool
+     */
+    public function save_totp_data( $user_id, $encrypted ) {
+        $table = $this->get_totp_table();
+        $now   = current_time( 'mysql', true );
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+        return false !== $this->wpdb->replace(
+            $table,
+            array(
+                'user_id'              => $user_id,
+                'secret'               => $encrypted,
+                'is_configured'        => 1,
+                'configured_at'        => $now,
+                'grace_period_expires' => null,
+            ),
+            array( '%d', '%s', '%d', '%s', '%s' )
+        );
+    }
+
+    /**
+     * Store backup codes for a user
+     *
+     * @param int    $user_id      User ID.
+     * @param string $hashed_codes JSON-encoded hashed codes.
+     * @return bool
+     */
+    public function store_totp_backup_codes( $user_id, $hashed_codes ) {
+        $table = $this->get_totp_table();
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        return false !== $this->wpdb->update(
+            $table,
+            array( 'backup_codes' => $hashed_codes ),
+            array( 'user_id' => $user_id ),
+            array( '%s' ),
+            array( '%d' )
+        );
+    }
+
+    /**
+     * Update TOTP last used timestamp
+     *
+     * @param int $user_id User ID.
+     * @return bool
+     */
+    public function update_totp_last_used( $user_id ) {
+        $table = $this->get_totp_table();
+        $now   = current_time( 'mysql', true );
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        return false !== $this->wpdb->update(
+            $table,
+            array( 'last_used_at' => $now ),
+            array( 'user_id' => $user_id ),
+            array( '%s' ),
+            array( '%d' )
+        );
+    }
+
+    /**
+     * Reset TOTP data for a user (admin reset)
+     *
+     * @param int $user_id User ID.
+     * @return bool
+     */
+    public function reset_totp_data( $user_id ) {
+        $table = $this->get_totp_table();
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        return false !== $this->wpdb->delete(
+            $table,
+            array( 'user_id' => $user_id ),
+            array( '%d' )
+        );
+    }
+
+    /**
+     * Get all users with TOTP configured
+     *
+     * @return array
+     */
+    public function get_totp_configured_users() {
+        $table = $this->get_totp_table();
+
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- %i placeholder requires WP 6.2+.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        $results = $this->wpdb->get_results(
+            $this->wpdb->prepare(
+                'SELECT user_id, configured_at, last_used_at FROM %i WHERE is_configured = 1 ORDER BY configured_at DESC',
+                $table
+            ),
+            ARRAY_A
+        );
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+
+        return $results ? $results : array();
+    }
+
+    /**
+     * Search users with TOTP configured by name or email
+     *
+     * @param string $query   Search query.
+     * @param int    $limit   Max results.
+     * @return array
+     */
+    public function search_totp_users( $query, $limit = 10 ) {
+        $table = $this->get_totp_table();
+
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- %i placeholder requires WP 6.2+.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+        $results = $this->wpdb->get_results(
+            $this->wpdb->prepare(
+                "SELECT t.user_id, t.configured_at, t.last_used_at, u.display_name, u.user_email
+                FROM %i AS t
+                INNER JOIN %i AS u ON t.user_id = u.ID
+                WHERE t.is_configured = 1
+                AND (u.display_name LIKE %s OR u.user_email LIKE %s OR u.user_login LIKE %s)
+                ORDER BY u.display_name ASC
+                LIMIT %d",
+                $table,
+                $this->wpdb->users,
+                '%' . $this->wpdb->esc_like( $query ) . '%',
+                '%' . $this->wpdb->esc_like( $query ) . '%',
+                '%' . $this->wpdb->esc_like( $query ) . '%',
+                $limit
+            ),
+            ARRAY_A
+        );
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+
+        return $results ? $results : array();
     }
 }

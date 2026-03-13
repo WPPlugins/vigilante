@@ -144,3 +144,22 @@
         padding: 10px 12px;
     }
 }
+
+/* TOTP-specific login styles */
+.vigilante-2fa-totp .vigilante-2fa-totp-icon {
+    text-align: center;
+    margin: 0 0 12px;
+}
+
+.vigilante-2fa-totp .vigilante-2fa-totp-icon .dashicons {
+    font-size: 32px;
+    width: 32px;
+    height: 32px;
+    color: #2271b1;
+}
+
+.vigilante-2fa-backup-hint {
+    font-size: 12px;
+    color: #646970;
+    font-style: italic;
+}

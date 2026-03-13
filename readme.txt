@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, login, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.2
+Stable tag: 1.5.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -60,13 +60,19 @@ Under Attack mode works independently from your preset configuration. Your regul
 
 **Two-Factor Authentication (2FA)**
 
-Add email-based verification to your WordPress login:
+Add a second verification step to your WordPress login. Choose the method that works best for your team:
 
-* One-time verification codes sent via email
-* Trusted devices feature - skip 2FA on recognized devices for 30 days
+* **Authenticator app (TOTP)** - Google Authenticator, Authy, Microsoft Authenticator, or any TOTP-compatible app
+* **Email codes** - One-time 6-digit verification codes sent via email
+* QR code setup directly in user profiles
+* 10 backup codes for emergency access if you lose your device
+* Configurable grace period for users to set up their authenticator app
+* Trusted devices feature - skip 2FA on recognized devices for configurable days
 * Role-based enforcement - require 2FA for administrators, editors, or any role
-* Easy code resend functionality
-* Configurable code expiry and attempt limits
+* Exclude specific users from 2FA requirements
+* Admin tool to reset TOTP for users who lost their authenticator
+* Configurable code expiry, attempt limits, and email sender name
+* User notification emails when 2FA is enabled or method changes
 
 **Firewall Protection**
 
@@ -89,6 +95,7 @@ Stop unauthorized access attempts:
 * Limit login attempts with configurable thresholds
 * Progressive lockouts - longer blocks for repeat offenders
 * Custom login URL - hide wp-login.php from bots
+* Login URL change notifications to all admin-area users
 * Hide login error messages - don't reveal valid usernames
 * XML-RPC disable - block this common attack vector
 * Application passwords control
@@ -108,7 +115,7 @@ Comprehensive user account protection:
 * Session management - view and revoke active sessions
 * Email verification for new registrations
 * Registration approval workflow - manually approve new users
-* Admin account monitoring - alerts for new admins, email changes, privilege escalation
+* Admin account monitoring - alerts for new admins, email changes, password changes, privilege escalation
 
 **Security Headers**
 
@@ -230,15 +237,23 @@ All security modifications are automatically reverted. The .htaccess rules are r
 
 = How does two-factor authentication work? =
 
-After entering your username and password, you receive a 6-digit verification code via email. Enter this code to complete login. You can optionally mark your device as trusted to skip 2FA for 30 days on that browser.
+Vigilante supports two 2FA methods. With the **authenticator app** (TOTP), you scan a QR code in your profile to link an app like Google Authenticator or Authy, then enter a 6-digit code from the app on every login. With **email codes**, you receive a one-time code via email after entering your password. You can optionally mark your device as trusted to skip 2FA for a configurable number of days.
 
-= What if I don't receive the 2FA code? =
+= What if I lose my phone or authenticator app? =
+
+When you set up TOTP, Vigilante generates 10 backup codes. You can use any of them as a one-time replacement for the authenticator code. If you run out of backup codes, an administrator can reset your TOTP from the plugin settings.
+
+= What if I don't receive the 2FA email code? =
 
 Check your spam folder first. You can click "Resend code" on the verification form. Codes expire after 10 minutes by default. If issues persist, an administrator can temporarily disable 2FA from the plugin settings.
 
+= Can I switch between email and authenticator app? =
+
+Yes. Go to Login Security > Two-Factor Authentication and change the verification method. If notifications are enabled, affected users will receive an email explaining the new method and how to set it up.
+
 = Which user roles require 2FA? =
 
-By default, 2FA is enforced for administrators and editors. You can customize which roles require 2FA in the Login Security settings, or exclude specific users.
+By default, 2FA is enforced for administrators and editors. You can customize which roles require 2FA in the Login Security settings, and exclude specific users individually.
 
 = How do I recover if I'm locked out? =
 
@@ -331,8 +346,8 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 == Screenshots ==
 
 1. Security Dashboard - Security score, module controls, and preset selection
-2. Two-Factor Authentication - Email-based 2FA with trusted devices
-3. Login Security - Brute force protection, lockouts, and custom login URL
+2. Two-Factor Authentication - Second verification step during login
+3. Login Security - Brute force protection, 2FA, lockouts, and custom login URL
 4. User Security - Complete user protection tools and settings
 5. Password Expiration - Force periodic password changes with history
 6. Registration Approval and Session Limits - Control new users and concurrent logins
@@ -341,6 +356,24 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 9. Database Backup - Download full or partial database backups with table selection
 
 == Changelog ==
+
+= 1.5.0 =
+* New: Authenticator app (TOTP) two-factor authentication - RFC 6238 compliant
+* New: Method selector - choose between email codes or authenticator app per site
+* New: QR code setup in user profile with verification step
+* New: Backup codes for TOTP - 10 emergency codes generated on setup
+* New: Grace period for TOTP setup (configurable 0-30 days)
+* New: Admin TOTP reset tool - search and reset users who lost authenticator access
+* New: Grace period dashboard notice reminding users to set up their authenticator app
+* New: Dedicated TOTP database table with encrypted secrets (AES-256-CBC)
+* New: HTML styled emails for verification codes and activation notifications
+* New: Admin password change alert in user security monitoring
+* New: Login URL change notification with auto-send and manual button
+* New: 2FA settings UI with visual method selector cards
+
+* Fix: Admin login notification now fires for all administrator logins
+* Fix: Plugin deactivation email was never sent
+* Improved: File integrity scan patterns stored externally for better hosting compatibility
 
 = 1.4.2 =
 * Improved: Pagination for activity log (server-side, 20 items per page with AJAX navigation)
@@ -485,6 +518,9 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 
 == Upgrade Notice ==
 
+= 1.5.0 =
+New TOTP authenticator app 2FA (Google Authenticator, Authy, etc.) alongside email codes. Backup codes, grace period, admin reset tool, QR setup in profiles, HTML emails, admin password change alerts, and email delivery fixes.
+
 = 1.4.2 =
 All list tables now include pagination (20 items per page) with navigation controls: activity log, file integrity results, ignored files, blocked IPs, and active sessions. Faster page loads on sites with many log entries.
 
@@ -492,7 +528,7 @@ All list tables now include pagination (20 items per page) with navigation contr
 Firewall messages are now fully translatable. Session limits default to "Close oldest session" (recommended). Memory limit default raised to 1024 MB with new 2048 MB option.
 
 = 1.4.0 =
-Major file integrity overhaul: two-level suspicious code detection, plugins without checksums are now scanned, HTML email notifications with severity levels (all/suspicious/disabled), extra file detection in plugins and themes, ignore list, excluded paths and extensions, double extension and .htaccess detection in uploads, and string concatenation obfuscation detection.
+Major file integrity overhaul: two-level detection, plugin/theme extra file scanning, HTML email notifications, ignore list, excluded paths/extensions, double extension and .htaccess detection in uploads.
 
 = 1.3.2 =
 Fixed file integrity email notifications not being sent when the notification email field was left empty.

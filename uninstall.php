@@ -35,6 +35,10 @@ function vigilante_uninstall() {
         $wpdb->prefix . 'vigilante_activity_log',
         $wpdb->prefix . 'vigilante_login_attempts',
         $wpdb->prefix . 'vigilante_file_integrity',
+        $wpdb->prefix . 'vigilante_2fa_codes',
+        $wpdb->prefix . 'vigilante_2fa_trusted_devices',
+        $wpdb->prefix . 'vigilante_2fa_notifications',
+        $wpdb->prefix . 'vigilante_2fa_totp',
     );
 
     foreach ( $tables as $table ) {

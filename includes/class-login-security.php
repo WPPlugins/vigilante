@@ -143,10 +143,8 @@ class Vigilante_Login_Security {
         add_filter( 'lostpassword_url', array( $this, 'filter_lostpassword_url' ), 10, 2 );
         add_filter( 'register_url', array( $this, 'filter_register_url' ) );
         
-        // Block direct wp-login.php access
-        if ( ! empty( $this->options['redirect_wp_login'] ) ) {
-            add_action( 'login_init', array( $this, 'block_wp_login_access' ), 1 );
-        }
+        // Block direct wp-login.php access (always when custom URL is set)
+        add_action( 'login_init', array( $this, 'block_wp_login_access' ), 1 );
         
         // Site URL filter for login form action
         add_filter( 'site_url', array( $this, 'filter_site_url' ), 10, 4 );
@@ -171,8 +169,8 @@ class Vigilante_Login_Security {
      */
     public function intercept_admin_redirect( $location, $status ) {
         
-        // Only intercept if redirect_wp_login is enabled
-        if ( empty( $this->options['redirect_wp_login'] ) ) {
+        // Only intercept if custom login URL is set
+        if ( empty( $this->options['custom_login_url'] ) ) {
             return $location;
         }
         
@@ -216,10 +214,8 @@ class Vigilante_Login_Security {
      * Shows 404 instead of redirecting to login
      */
     public function block_wp_admin_access() {
-        // DEBUG
-        
-        // Only if redirect is enabled
-        if ( empty( $this->options['redirect_wp_login'] ) ) {
+        // Only if custom login URL is set
+        if ( empty( $this->options['custom_login_url'] ) ) {
             return;
         }
 
@@ -285,6 +281,12 @@ class Vigilante_Login_Security {
             
             // Set pagenow to wp-login.php for compatibility
             $pagenow = 'wp-login.php';
+            
+            // Initialize global variables expected by wp-login.php (PHP 8.x strict)
+            // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Required by WordPress core wp-login.php
+            global $user_login, $error;
+            $user_login = '';
+            $error      = '';
             
             // Load the login page
             require_once ABSPATH . 'wp-login.php';
@@ -835,6 +837,10 @@ class Vigilante_Login_Security {
             'verify your email',      // Email verification message
             'session_limit',          // Session limit exceeded
             'too many active',        // Session limit message
+            'verification code',      // 2FA email verification
+            'authenticator app',      // TOTP verification
+            'two-factor',             // TOTP setup required
+            'grace period',           // TOTP grace period expired
         );
 
         foreach ( $allowed_patterns as $pattern ) {
@@ -855,7 +861,8 @@ class Vigilante_Login_Security {
      * @return array
      */
     public function remove_shake_errors( $codes ) {
-        // Keep shake for Vigilante-specific errors
+        // Keep shake for Vigilante-specific errors that indicate real problems
+        // Do NOT include 2FA codes - the form transition should be smooth
         return array( 
             'vigilante_lockout',
             'pending_approval',
@@ -900,11 +907,6 @@ class Vigilante_Login_Security {
 
         $ip = $this->database->get_client_ip();
         $to = $this->get_notification_email();
-        
-        // Don't notify if logging in as the email recipient
-        if ( $to === $user->user_email ) {
-            return;
-        }
 
         $site_name = get_bloginfo( 'name' );
         $subject = sprintf(
@@ -914,25 +916,15 @@ class Vigilante_Login_Security {
             $user_login
         );
 
-        /* translators: 1: Username, 2: Site name, 3: IP address, 4: Date/time */
-        $message_template = esc_html__( 'Administrator login detected:
+        $body  = Vigilante_Email_Template::p( __( 'An administrator login has been detected on your site.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::data_table( array(
+            __( 'User', 'vigilante' )       => $user_login,
+            __( 'IP address', 'vigilante' ) => $ip,
+            __( 'Date/Time', 'vigilante' )  => wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) ),
+        ) );
+        $body .= Vigilante_Email_Template::warning_box( __( 'If this was not you, please check your site security immediately.', 'vigilante' ) );
 
-User: %1$s
-Site: %2$s
-IP Address: %3$s
-Date/Time: %4$s
-
-If this was not you, please check your site security immediately.', 'vigilante' );
-
-        $message = sprintf(
-            $message_template,
-            $user_login,
-            $site_name,
-            $ip,
-            wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) )
-        );
-
-        wp_mail( $to, $subject, $message );
+        Vigilante_Email_Template::send( $to, $subject, __( 'Administrator login detected', 'vigilante' ), $body );
     }
 
     /**
@@ -953,29 +945,17 @@ If this was not you, please check your site security immediately.', 'vigilante' 
             $site_name
         );
 
-        /* translators: 1: Site name, 2: IP address, 3: Username, 4: Attempts count, 5: Duration in minutes, 6: Date/time */
-        $message_template = esc_html__( 'A login lockout has been triggered on your site.
+        $body  = Vigilante_Email_Template::alert_box( __( 'A login lockout has been triggered on your site. The IP address has been temporarily blocked.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::data_table( array(
+            __( 'IP address', 'vigilante' )       => $ip,
+            __( 'Username attempted', 'vigilante' ) => $username,
+            __( 'Failed attempts', 'vigilante' )  => (string) $attempts,
+            __( 'Lockout duration', 'vigilante' ) => ceil( $duration / 60 ) . ' ' . __( 'minutes', 'vigilante' ),
+            __( 'Date/Time', 'vigilante' )        => wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) ),
+        ) );
+        $body .= Vigilante_Email_Template::button( admin_url( 'admin.php?page=vigilante&tab=login' ), __( 'View lockouts', 'vigilante' ) );
 
-Site: %1$s
-IP Address: %2$s
-Username attempted: %3$s
-Failed attempts: %4$d
-Lockout duration: %5$d minutes
-Date/Time: %6$s
-
-The IP address has been temporarily blocked from logging in.', 'vigilante' );
-
-        $message = sprintf(
-            $message_template,
-            $site_name,
-            $ip,
-            $username,
-            $attempts,
-            ceil( $duration / 60 ),
-            wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) )
-        );
-
-        wp_mail( $to, $subject, $message );
+        Vigilante_Email_Template::send( $to, $subject, __( 'Login lockout triggered', 'vigilante' ), $body, true );
     }
 
     /**

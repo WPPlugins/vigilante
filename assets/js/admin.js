@@ -65,6 +65,10 @@
             // Test headers
             $(document).on('click', '.vigilante-test-headers', this.handleTestHeaders.bind(this));
 
+            // Login URL notification
+            $(document).on('click', '#vigilante_notify_login_url', this.handleNotifyLoginUrl.bind(this));
+            $(document).on('input', '#vigilante_custom_login_url', this.handleLoginUrlToggle.bind(this));
+
             // Activity log filters
             $(document).on('change', '#vigilante-log-type-filter, #vigilante-log-severity-filter, #vigilante-log-method-filter', this.handleLogFilter.bind(this));
             $(document).on('click', '#vigilante-log-refresh', this.handleLogFilter.bind(this));
@@ -1214,6 +1218,54 @@
                     $btn.prop('disabled', false).text(vigilanteAdmin.strings.testHeaders);
                 }
             });
+        },
+
+        /**
+         * Handle login URL notification button
+         */
+        handleNotifyLoginUrl: function(e) {
+            e.preventDefault();
+
+            var $btn = $(e.currentTarget);
+            var $status = $btn.siblings('.vigilante-login-url-notify-status');
+
+            $btn.prop('disabled', true).text(vigilanteAdmin.strings.sending || 'Sending...');
+            $status.removeClass('success error').text('');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_notify_login_url',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        var msg = response.data.sent + ' ' + (vigilanteAdmin.strings.notificationsSent || 'notifications sent');
+                        if (response.data.failed > 0) {
+                            msg += ', ' + response.data.failed + ' ' + (vigilanteAdmin.strings.failed || 'failed');
+                        }
+                        $status.addClass('success').text(msg);
+                    } else {
+                        $status.addClass('error').text(response.data || 'Error');
+                    }
+                },
+                error: function() {
+                    $status.addClass('error').text('Error');
+                },
+                complete: function() {
+                    $btn.prop('disabled', false).text(vigilanteAdmin.strings.sendNotification || 'Send notification now');
+                }
+            });
+        },
+
+        /**
+         * Toggle login URL notification section based on URL input
+         */
+        handleLoginUrlToggle: function() {
+            var hasUrl = $('#vigilante_custom_login_url').val().trim().length > 0;
+            $('.vigilante-login-url-notify-wrapper').toggleClass('vigilante-login-url-notify-disabled', !hasUrl);
+            $('.vigilante-login-url-preview').toggle(hasUrl);
         },
 
         /**

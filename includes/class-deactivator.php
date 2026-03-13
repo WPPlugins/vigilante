@@ -189,29 +189,19 @@ class Vigilante_Deactivator {
             $site_name
         );
 
-        /* translators: 1: Site name, 2: Site URL, 3: Date/time, 4: User info */
-        $message_template = esc_html__( 'Vigilante has been deactivated on your website.
+        if ( ! class_exists( 'Vigilante_Email_Template' ) ) {
+            require_once VIGILANTE_INCLUDES_DIR . 'class-email-template.php';
+        }
 
-Site: %1$s
-URL: %2$s
-Date: %3$s
-Deactivated by: %4$s
+        $body  = Vigilante_Email_Template::warning_box( __( 'Security protection has been disabled. Please ensure you have alternative security measures in place.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::data_table( array(
+            __( 'Site', 'vigilante' )            => $site_name,
+            __( 'URL', 'vigilante' )             => $site_url,
+            __( 'Date', 'vigilante' )            => wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) ),
+            __( 'Deactivated by', 'vigilante' )  => $user_info,
+        ) );
 
-Security protection has been disabled.
-Please ensure you have alternative security measures in place.
-
----
-This email was sent by Vigilante for WordPress.', 'vigilante' );
-
-        $message = sprintf(
-            $message_template,
-            $site_name,
-            $site_url,
-            wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) ),
-            $user_info
-        );
-
-        wp_mail( $to, $subject, $message );
+        Vigilante_Email_Template::send( $to, $subject, __( 'Plugin deactivated', 'vigilante' ), $body );
     }
 
     /**

@@ -747,13 +747,15 @@ class Vigilante_Under_Attack {
             );
 
             $hours = round( $duration / 3600, 1 );
-            $message = sprintf(
-                /* translators: 1: Site name, 2: Hours, 3: Deactivation URL */
-                __( "Under Attack mode has been activated on %1\$s.\n\nDuration: %2\$s hours\nThe mode will automatically deactivate when the timer expires.\n\nYou can manually deactivate it from the Vigilante dashboard:\n%3\$s", 'vigilante' ),
-                $site_name,
-                $hours,
-                admin_url( 'admin.php?page=vigilante' )
-            );
+            $body  = Vigilante_Email_Template::alert_box( __( 'Under Attack mode has been activated.', 'vigilante' ) );
+            $body .= Vigilante_Email_Template::data_table( array(
+                __( 'Duration', 'vigilante' ) => $hours . ' ' . __( 'hours', 'vigilante' ),
+            ) );
+            $body .= Vigilante_Email_Template::p( __( 'The mode will automatically deactivate when the timer expires. You can manually deactivate it from the Vigilante dashboard.', 'vigilante' ) );
+            $body .= Vigilante_Email_Template::button( admin_url( 'admin.php?page=vigilante' ), __( 'Go to dashboard', 'vigilante' ) );
+
+            $title = __( 'Under Attack mode activated', 'vigilante' );
+            $alert = true;
         } else {
             $subject = sprintf(
                 /* translators: %s: Site name */
@@ -761,13 +763,15 @@ class Vigilante_Under_Attack {
                 $site_name
             );
 
-            $message = sprintf(
-                /* translators: %s: Site name */
-                __( "Under Attack mode has been deactivated on %s.\n\nYour site is now operating with normal security settings.", 'vigilante' ),
-                $site_name
-            );
+            $body  = Vigilante_Email_Template::success_box( __( 'Under Attack mode has been deactivated. Your site is now operating with normal security settings.', 'vigilante' ) );
+
+            $title = __( 'Under Attack mode deactivated', 'vigilante' );
+            $alert = false;
         }
 
-        wp_mail( $admin_emails, $subject, $message );
+        // Send one email per admin (more reliable than array)
+        foreach ( $admin_emails as $email ) {
+            Vigilante_Email_Template::send( $email, $subject, $title, $body, $alert );
+        }
     }
 }

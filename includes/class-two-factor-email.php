@@ -89,7 +89,12 @@ class Vigilante_Two_Factor_Email {
      * @return bool
      */
     public function is_enabled() {
-        return ! empty( $this->options['enabled'] );
+        if ( empty( $this->options['enabled'] ) ) {
+            return false;
+        }
+        // Only active when method is email (or not set, for backward compatibility)
+        $method = $this->options['method'] ?? 'email';
+        return 'email' === $method;
     }
 
     /**
@@ -294,32 +299,19 @@ class Vigilante_Two_Factor_Email {
             $code
         );
 
-        $message = sprintf(
-            /* translators: 1: Verification code, 2: Expiry minutes, 3: Site name, 4: Site URL */
-            __( 'Your verification code is: %1$s
-
-This code is valid for %2$d minutes.
-
-If you did not attempt to log in, please ignore this message and consider changing your password.
-
---
-%3$s
-%4$s', 'vigilante' ),
-            $code,
-            $expiry_minutes,
-            $site_name,
-            home_url()
+        $body  = Vigilante_Email_Template::p( __( 'Your verification code is:', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::code_box( $code );
+        $body .= Vigilante_Email_Template::small(
+            sprintf(
+                /* translators: %d: Minutes until code expires */
+                __( 'This code is valid for %d minutes.', 'vigilante' ),
+                $expiry_minutes
+            )
         );
+        $body .= Vigilante_Email_Template::small( __( 'If you did not attempt to log in, please ignore this message and consider changing your password.', 'vigilante' ) );
 
-        // Set from name
-        add_filter( 'wp_mail_from_name', function() use ( $from_name ) {
-            return $from_name;
-        } );
-
-        $sent = wp_mail( $user->user_email, $subject, $message );
-
-        // Remove filter
-        remove_all_filters( 'wp_mail_from_name' );
+        // Use from_name via header (avoids filter contamination)
+        $sent = Vigilante_Email_Template::send( $user->user_email, $subject, '', $body, false, $from_name );
 
         return $sent;
     }
@@ -908,34 +900,27 @@ If you did not attempt to log in, please ignore this message and consider changi
             $site_name
         );
 
-        $message = sprintf(
-            /* translators: 1: Site name, 2: Remember days, 3: Admin email, 4: Site name, 5: Site URL */
-            __( 'The administrator of %1$s has enabled two-factor authentication for your account.
-
-How it works:
-- After entering your password, you will receive a 6-digit code via email
-- Enter the code to complete login
-- You can check "Remember this device" to skip verification for %2$d days
-
-Important: Add %3$s to your contacts to ensure verification codes do not go to spam.
-
-If you have questions, contact the site administrator.
-
---
-%4$s
-%5$s', 'vigilante' ),
-            $site_name,
-            $remember_days,
-            $admin_email,
-            $site_name,
-            home_url()
+        $body  = Vigilante_Email_Template::p(
+            sprintf(
+                /* translators: %s: Site name */
+                __( 'The administrator of %s has enabled two-factor authentication via email for your account.', 'vigilante' ),
+                $site_name
+            )
         );
-
-        // Set from name filter
-        $from_name_callback = function() use ( $from_name ) {
-            return $from_name;
-        };
-        add_filter( 'wp_mail_from_name', $from_name_callback );
+        $body .= Vigilante_Email_Template::info_box(
+            sprintf(
+                /* translators: %d: Remember days */
+                __( 'After entering your password, you will receive a 6-digit code via email. You can check "Remember this device" to skip verification for %d days.', 'vigilante' ),
+                $remember_days
+            )
+        );
+        $body .= Vigilante_Email_Template::small(
+            sprintf(
+                /* translators: %s: Admin email */
+                __( 'Add %s to your contacts to ensure verification codes do not go to spam.', 'vigilante' ),
+                $admin_email
+            )
+        );
 
         $sent    = 0;
         $skipped = 0;
@@ -948,7 +933,15 @@ If you have questions, contact the site administrator.
                 continue;
             }
 
-            $result = wp_mail( $user->user_email, $subject, $message );
+            // Pass from_name via header (avoids filter contamination between sends)
+            $result = Vigilante_Email_Template::send(
+                $user->user_email,
+                $subject,
+                __( 'Two-factor authentication enabled', 'vigilante' ),
+                $body,
+                false,
+                $from_name
+            );
 
             if ( $result ) {
                 $this->database->mark_2fa_notified( $user->ID );
@@ -957,8 +950,6 @@ If you have questions, contact the site administrator.
                 $failed++;
             }
         }
-
-        remove_filter( 'wp_mail_from_name', $from_name_callback );
 
         // Log event
         $this->log_event( 

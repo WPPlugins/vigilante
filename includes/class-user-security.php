@@ -104,11 +104,17 @@ class Vigilante_User_Security {
         $session_limits = $this->options['session_limits'] ?? array();
         if ( ! empty( $session_limits['enabled'] ) ) {
             // For block_new: check BEFORE login completes
-            if ( 'block_new' === ( $session_limits['behavior'] ?? 'close_oldest' ) ) {
+            if ( 'block_new' === ( $session_limits['behavior'] ?? 'block_new' ) ) {
                 add_filter( 'wp_authenticate_user', array( $this, 'check_session_limit_before_login' ), 20, 2 );
             }
             // For close_oldest: handle AFTER login
             add_action( 'wp_login', array( $this, 'enforce_session_limit' ), 10, 2 );
+        }
+
+        // Admin password change monitoring (independent of password expiration)
+        $admin_monitoring = $this->options['admin_monitoring'] ?? array();
+        if ( ! empty( $admin_monitoring['alert_admin_password_change'] ) ) {
+            add_action( 'profile_update', array( $this, 'check_admin_password_change' ), 10, 2 );
         }
 
         // Password expiration
@@ -655,9 +661,10 @@ class Vigilante_User_Security {
 
         // Build subject based on alert type
         $subjects = array(
-            'new_admin'            => __( '[Security Alert] New administrator created', 'vigilante' ),
-            'admin_email_change'   => __( '[Security Alert] Administrator email changed', 'vigilante' ),
-            'permission_elevation' => __( '[Security Alert] User elevated to administrator', 'vigilante' ),
+            'new_admin'              => __( '[Security Alert] New administrator created', 'vigilante' ),
+            'admin_email_change'     => __( '[Security Alert] Administrator email changed', 'vigilante' ),
+            'permission_elevation'   => __( '[Security Alert] User elevated to administrator', 'vigilante' ),
+            'admin_password_change'  => __( '[Security Alert] Administrator password changed', 'vigilante' ),
         );
 
         $subject = isset( $subjects[ $alert_type ] ) 
@@ -665,35 +672,26 @@ class Vigilante_User_Security {
             : __( '[Security Alert]', 'vigilante' ) . ' - ' . $site_name;
 
         // Build email body
-        $body = sprintf(
-            /* translators: %s: Site name */
-            __( 'Security alert from %s', 'vigilante' ),
-            $site_name
-        ) . "\n\n";
+        $body = Vigilante_Email_Template::alert_box( $message );
 
-        $body .= $message . "\n\n";
-
-        $body .= __( 'Details:', 'vigilante' ) . "\n";
-        $body .= '- ' . __( 'Site:', 'vigilante' ) . ' ' . $site_url . "\n";
-        $body .= '- ' . __( 'Time:', 'vigilante' ) . ' ' . wp_date( 'Y-m-d H:i:s' ) . "\n";
-
+        $table_data = array(
+            __( 'Site', 'vigilante' ) => $site_url,
+            __( 'Time', 'vigilante' ) => wp_date( 'Y-m-d H:i:s' ),
+        );
         if ( ! empty( $data['username'] ) ) {
-            $body .= '- ' . __( 'Username:', 'vigilante' ) . ' ' . $data['username'] . "\n";
+            $table_data[ __( 'Username', 'vigilante' ) ] = $data['username'];
         }
         if ( ! empty( $data['email'] ) ) {
-            $body .= '- ' . __( 'Email:', 'vigilante' ) . ' ' . $data['email'] . "\n";
+            $table_data[ __( 'Email', 'vigilante' ) ] = $data['email'];
         }
-
-        // Get current user who made the change if available
         $current_user = wp_get_current_user();
         if ( $current_user && $current_user->ID ) {
-            $body .= '- ' . __( 'Changed by:', 'vigilante' ) . ' ' . $current_user->user_login . "\n";
+            $table_data[ __( 'Changed by', 'vigilante' ) ] = $current_user->user_login;
         }
+        $body .= Vigilante_Email_Template::data_table( $table_data );
+        $body .= Vigilante_Email_Template::warning_box( __( 'If you did not make this change, please review your site security immediately.', 'vigilante' ) );
 
-        $body .= "\n" . __( 'If you did not make this change, please review your site security immediately.', 'vigilante' ) . "\n";
-        $body .= "\n--\n" . __( 'This alert was sent by Vigilante Security Plugin', 'vigilante' );
-
-        wp_mail( $alert_email, $subject, $body );
+        Vigilante_Email_Template::send( $alert_email, $subject, __( 'Security alert', 'vigilante' ), $body, true );
     }
 
     /**
@@ -809,44 +807,25 @@ class Vigilante_User_Security {
      */
     private function send_native_reset_email( $user, $reset_key ) {
         $site_name = wp_specialchars_decode( get_option( 'blogname' ), ENT_QUOTES );
-
-        // Build reset URL
         $reset_url = network_site_url( "wp-login.php?action=rp&key=$reset_key&login=" . rawurlencode( $user->user_login ), 'login' );
-
-        // Build message using WordPress standard format
-        $message = __( 'Someone has requested a password reset for the following account:', 'vigilante' ) . "\r\n\r\n";
-        /* translators: %s: Site name */
-        $message .= sprintf( __( 'Site Name: %s', 'vigilante' ), $site_name ) . "\r\n\r\n";
-        /* translators: %s: User login */
-        $message .= sprintf( __( 'Username: %s', 'vigilante' ), $user->user_login ) . "\r\n\r\n";
-        $message .= __( 'A site administrator has required you to reset your password for security reasons.', 'vigilante' ) . "\r\n\r\n";
-        $message .= __( 'To reset your password, visit the following address:', 'vigilante' ) . "\r\n\r\n";
-        $message .= $reset_url . "\r\n\r\n";
-        $message .= __( 'This password reset request originated from Vigilante Security Plugin.', 'vigilante' ) . "\r\n";
 
         /* translators: %s: User login */
         $title = sprintf( __( '[%s] Password Reset', 'vigilante' ), $site_name );
 
-        /**
-         * Filters the password reset email subject.
-         *
-         * @param string  $title Email subject.
-         * @param string  $user_login User login.
-         * @param WP_User $user User object.
-         */
+        $body  = Vigilante_Email_Template::p(
+            sprintf(
+                /* translators: %s: Username */
+                __( 'A site administrator has required a password reset for the account: %s', 'vigilante' ),
+                $user->user_login
+            )
+        );
+        $body .= Vigilante_Email_Template::info_box( __( 'For security reasons, you need to set a new password.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::button( $reset_url, __( 'Reset your password', 'vigilante' ) );
+
+        /** This filter is documented in class-user-security.php */
         $title = apply_filters( 'vigilante_password_reset_title', $title, $user->user_login, $user );
 
-        /**
-         * Filters the password reset email message.
-         *
-         * @param string  $message Email message.
-         * @param string  $reset_key Password reset key.
-         * @param string  $user_login User login.
-         * @param WP_User $user User object.
-         */
-        $message = apply_filters( 'vigilante_password_reset_message', $message, $reset_key, $user->user_login, $user );
-
-        return wp_mail( $user->user_email, $title, $message );
+        return Vigilante_Email_Template::send( $user->user_email, $title, __( 'Password reset required', 'vigilante' ), $body );
     }
 
     /**
@@ -1142,16 +1121,14 @@ class Vigilante_User_Security {
 
         $approve_url = admin_url( 'admin.php?page=vigilante&tab=users' );
 
-        $message = sprintf(
-            /* translators: 1: Site name, 2: Username, 3: Email, 4: Approval URL */
-            __( "A new user has registered on %1\$s and is awaiting your approval.\n\nUsername: %2\$s\nEmail: %3\$s\n\nReview and approve or reject this registration:\n%4\$s\n\n--\nThis notification was sent by Vigilante Security Plugin", 'vigilante' ),
-            $site_name,
-            $user->user_login,
-            $user->user_email,
-            $approve_url
-        );
+        $body  = Vigilante_Email_Template::p( __( 'A new user has registered and is awaiting your approval.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::data_table( array(
+            __( 'Username', 'vigilante' ) => $user->user_login,
+            __( 'Email', 'vigilante' )    => $user->user_email,
+        ) );
+        $body .= Vigilante_Email_Template::button( $approve_url, __( 'Review registration', 'vigilante' ) );
 
-        wp_mail( $admin_email, $subject, $message );
+        Vigilante_Email_Template::send( $admin_email, $subject, __( 'New registration pending', 'vigilante' ), $body );
     }
 
     /**
@@ -1179,24 +1156,26 @@ class Vigilante_User_Security {
             $site_name
         );
 
-        $message = sprintf(
-            /* translators: 1: Username, 2: Site name, 3: Action text, 4: URL */
-            __( "Hello %1\$s,\n\nGreat news! Your account on %2\$s has been approved.\n\n%3\$s\n\n%4\$s\n\n--\nThis email was sent by %2\$s", 'vigilante' ),
-            $user->display_name,
-            $site_name,
-            $action_text,
-            $action_url
+        $body  = Vigilante_Email_Template::success_box(
+            sprintf(
+                /* translators: 1: Username, 2: Site name */
+                __( 'Hello %1$s, great news! Your account on %2$s has been approved.', 'vigilante' ),
+                $user->display_name,
+                $site_name
+            )
         );
+        $body .= Vigilante_Email_Template::p( $action_text );
+        $body .= Vigilante_Email_Template::button( $action_url, __( 'Set up your account', 'vigilante' ) );
 
         /**
          * Filters the approval email message
          *
-         * @param string  $message Email message.
-         * @param WP_User $user    User object.
+         * @param string  $body Email HTML body.
+         * @param WP_User $user User object.
          */
-        $message = apply_filters( 'vigilante_approval_email_message', $message, $user );
+        $body = apply_filters( 'vigilante_approval_email_message', $body, $user );
 
-        wp_mail( $user->user_email, $subject, $message );
+        Vigilante_Email_Template::send( $user->user_email, $subject, __( 'Account approved', 'vigilante' ), $body );
     }
 
     /**
@@ -1214,37 +1193,35 @@ class Vigilante_User_Security {
             $site_name
         );
 
-        $message = sprintf(
-            /* translators: 1: Username, 2: Site name */
-            __( "Hello %1\$s,\n\nYour registration on %2\$s was not approved.", 'vigilante' ),
-            $user->display_name,
-            $site_name
+        $body = Vigilante_Email_Template::p(
+            sprintf(
+                /* translators: 1: Username, 2: Site name */
+                __( 'Hello %1$s, your registration on %2$s was not approved.', 'vigilante' ),
+                $user->display_name,
+                $site_name
+            )
         );
 
         if ( ! empty( $reason ) ) {
-            $message .= "\n\n" . sprintf(
-                /* translators: %s: Reason */
-                __( 'Reason: %s', 'vigilante' ),
-                $reason
+            $body .= Vigilante_Email_Template::info_box(
+                sprintf(
+                    /* translators: %s: Reason */
+                    __( 'Reason: %s', 'vigilante' ),
+                    $reason
+                )
             );
         }
-
-        $message .= "\n\n--\n" . sprintf(
-            /* translators: %s: Site name */
-            __( 'This email was sent by %s', 'vigilante' ),
-            $site_name
-        );
 
         /**
          * Filters the rejection email message
          *
-         * @param string  $message Email message.
-         * @param WP_User $user    User object.
-         * @param string  $reason  Rejection reason.
+         * @param string  $body   Email HTML body.
+         * @param WP_User $user   User object.
+         * @param string  $reason Rejection reason.
          */
-        $message = apply_filters( 'vigilante_rejection_email_message', $message, $user, $reason );
+        $body = apply_filters( 'vigilante_rejection_email_message', $body, $user, $reason );
 
-        wp_mail( $user->user_email, $subject, $message );
+        Vigilante_Email_Template::send( $user->user_email, $subject, __( 'Registration not approved', 'vigilante' ), $body );
     }
 
     // =========================================================================
@@ -1572,7 +1549,7 @@ class Vigilante_User_Security {
     public function enforce_session_limit( $user_login, $user ) {
         $settings = $this->options['session_limits'] ?? array();
         $max_sessions = absint( $settings['max_sessions'] ?? 3 );
-        $behavior = $settings['behavior'] ?? 'close_oldest';
+        $behavior = $settings['behavior'] ?? 'block_new';
         $exclude_admins = ! empty( $settings['exclude_admins'] );
 
         // Skip admins if excluded
@@ -1754,6 +1731,51 @@ class Vigilante_User_Security {
             // Store password hash in history
             $this->add_password_to_history( $user_id, $user->user_pass );
         }
+    }
+
+    /**
+     * Check if an admin password was changed and send alert
+     *
+     * Hooked independently of password_expiration so monitoring
+     * works even without expiration enabled.
+     *
+     * @param int     $user_id       User ID.
+     * @param WP_User $old_user_data Previous user data.
+     */
+    public function check_admin_password_change( $user_id, $old_user_data ) {
+        $user = get_userdata( $user_id );
+        if ( ! $user || $user->user_pass === $old_user_data->user_pass ) {
+            return;
+        }
+
+        if ( ! user_can( $user, 'administrator' ) ) {
+            return;
+        }
+
+        $current_user_id = get_current_user_id();
+        $changed_by_self = ( $current_user_id === $user_id );
+
+        $this->send_admin_monitoring_alert(
+            'admin_password_change',
+            $changed_by_self
+                ? sprintf(
+                    /* translators: %s: Username */
+                    __( 'Administrator "%s" changed their password', 'vigilante' ),
+                    $user->user_login
+                )
+                : sprintf(
+                    /* translators: 1: Target username, 2: Actor username */
+                    __( 'Password changed for administrator "%1$s" by "%2$s"', 'vigilante' ),
+                    $user->user_login,
+                    $current_user_id ? get_userdata( $current_user_id )->user_login : __( 'System', 'vigilante' )
+                ),
+            array(
+                'user_id'         => $user_id,
+                'username'        => $user->user_login,
+                'changed_by'      => $current_user_id,
+                'changed_by_self' => $changed_by_self,
+            )
+        );
     }
 
     /**
@@ -1953,25 +1975,34 @@ class Vigilante_User_Security {
             $site_name
         );
 
-        $message = sprintf(
-            /* translators: 1: Username, 2: Site name, 3: Verification URL, 4: Expiry hours */
-            __( "Hello %1\$s,\n\nThank you for registering on %2\$s.\n\nPlease verify your email address by clicking the link below:\n\n%3\$s\n\nThis link will expire in %4\$d hours.\n\nIf you did not create this account, please ignore this email.\n\n--\nThis email was sent by %2\$s", 'vigilante' ),
-            $user->display_name,
-            $site_name,
-            $verify_url,
-            $expiry_hours
+        $body  = Vigilante_Email_Template::p(
+            sprintf(
+                /* translators: 1: Username, 2: Site name */
+                __( 'Hello %1$s, thank you for registering on %2$s.', 'vigilante' ),
+                $user->display_name,
+                $site_name
+            )
+        );
+        $body .= Vigilante_Email_Template::p( __( 'Please verify your email address by clicking the button below.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::button( $verify_url, __( 'Verify email address', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::small(
+            sprintf(
+                /* translators: %d: Expiry hours */
+                __( 'This link will expire in %d hours. If you did not create this account, please ignore this email.', 'vigilante' ),
+                $expiry_hours
+            )
         );
 
         /**
-         * Filters the verification email message
+         * Filters the verification email body
          *
-         * @param string  $message    Email message.
+         * @param string  $body       Email HTML body.
          * @param WP_User $user       User object.
          * @param string  $verify_url Verification URL.
          */
-        $message = apply_filters( 'vigilante_verification_email_message', $message, $user, $verify_url );
+        $body = apply_filters( 'vigilante_verification_email_message', $body, $user, $verify_url );
 
-        wp_mail( $user->user_email, $subject, $message );
+        Vigilante_Email_Template::send( $user->user_email, $subject, __( 'Email verification', 'vigilante' ), $body );
 
         // Log
         if ( $this->activity_log ) {
@@ -2355,24 +2386,28 @@ class Vigilante_User_Security {
             $site_name
         );
 
-        $message = sprintf(
-            /* translators: 1: Username, 2: Site name, 3: Password reset URL */
-            __( "Hello %1\$s,\n\nYour account on %2\$s is now active. Please set your password by clicking the link below:\n\n%3\$s\n\nIf you did not create this account, please ignore this email.\n\n--\nThis email was sent by %2\$s", 'vigilante' ),
-            $user->display_name,
-            $site_name,
-            $reset_url
+        $body  = Vigilante_Email_Template::p(
+            sprintf(
+                /* translators: 1: Username, 2: Site name */
+                __( 'Hello %1$s, your account on %2$s is now active.', 'vigilante' ),
+                $user->display_name,
+                $site_name
+            )
         );
+        $body .= Vigilante_Email_Template::p( __( 'Please set your password by clicking the button below.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::button( $reset_url, __( 'Set your password', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::small( __( 'If you did not create this account, please ignore this email.', 'vigilante' ) );
 
         /**
-         * Filters the password setup email message
+         * Filters the password setup email body
          *
-         * @param string  $message   Email message.
+         * @param string  $body      Email HTML body.
          * @param WP_User $user      User object.
          * @param string  $reset_url Password reset URL.
          */
-        $message = apply_filters( 'vigilante_password_setup_email_message', $message, $user, $reset_url );
+        $body = apply_filters( 'vigilante_password_setup_email_message', $body, $user, $reset_url );
 
-        wp_mail( $user->user_email, $subject, $message );
+        Vigilante_Email_Template::send( $user->user_email, $subject, __( 'Set up your password', 'vigilante' ), $body );
 
         // Log
         if ( $this->activity_log ) {

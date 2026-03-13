@@ -199,9 +199,11 @@ class Vigilante_Settings {
                 'notify_email'                => '',
                 'ip_whitelist'                => array(),
                 'custom_login_url'            => '',
+                'notify_on_login_url_change'  => true,
                 // Two-Factor Authentication
                 'two_factor'                  => array(
                     'enabled'              => false,
+                    'method'               => 'email',
                     'enforced_roles'       => array( 'administrator', 'editor' ),
                     'excluded_users'       => array(),
                     'remember_device_days' => 30,
@@ -209,6 +211,7 @@ class Vigilante_Settings {
                     'max_attempts'         => 3,
                     'email_from_name'      => '',
                     'notify_on_enable'     => true,
+                    'grace_period_days'    => 3,
                 ),
             ),
 
@@ -252,9 +255,10 @@ class Vigilante_Settings {
                 
                 // Admin monitoring
                 'admin_monitoring'        => array(
-                    'alert_new_admin'            => false,
-                    'alert_admin_email_change'   => false,
-                    'alert_permission_elevation' => false,
+                    'alert_new_admin'              => false,
+                    'alert_admin_email_change'     => false,
+                    'alert_permission_elevation'   => false,
+                    'alert_admin_password_change'  => false,
                 ),
                 
                 // Force password reset (no options, uses native WordPress flow)
@@ -390,10 +394,12 @@ class Vigilante_Settings {
 
             // Email settings
             'email' => array(
-                'enabled'       => true,
-                'from_name'     => '',
-                'from_email'    => '',
-                'admin_email'   => '',
+                'enabled'                  => true,
+                'from_name'                => '',
+                'from_email'               => '',
+                'admin_email'              => '',
+                'send_activation_email'    => false,
+                'send_deactivation_email'  => true,
             ),
 
             // Advanced settings
@@ -638,9 +644,10 @@ class Vigilante_Settings {
                 ),
                 'user_security' => array(
                     'admin_monitoring' => array(
-                        'alert_new_admin'            => true,
-                        'alert_admin_email_change'   => true,
-                        'alert_permission_elevation' => true,
+                        'alert_new_admin'              => true,
+                        'alert_admin_email_change'     => true,
+                        'alert_permission_elevation'   => true,
+                        'alert_admin_password_change'  => true,
                     ),
                     'registration_approval' => array(
                         'enabled'           => true,

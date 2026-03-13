@@ -3,7 +3,7 @@
  * Plugin Name: Vigilante
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Complete security solution for WordPress. Firewall, 2FA, security headers, login protection, file integrity monitoring, activity logging and more.
- * Version: 1.4.2
+ * Version: 1.5.0
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * Text Domain: vigilante
@@ -24,7 +24,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants
  */
-define( 'VIGILANTE_VERSION', '1.4.2' );
+define( 'VIGILANTE_VERSION', '1.5.0' );
 define( 'VIGILANTE_PLUGIN_FILE', __FILE__ );
 define( 'VIGILANTE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'VIGILANTE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -125,6 +125,8 @@ function vigilante_load_plugin() {
     require_once VIGILANTE_INCLUDES_DIR . 'class-user-security.php';
     require_once VIGILANTE_INCLUDES_DIR . 'class-login-security.php';
     require_once VIGILANTE_INCLUDES_DIR . 'class-two-factor-email.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-two-factor-totp.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-email-template.php';
     require_once VIGILANTE_INCLUDES_DIR . 'class-comment-security.php';
     require_once VIGILANTE_INCLUDES_DIR . 'class-head-cleaner.php';
     require_once VIGILANTE_INCLUDES_DIR . 'class-feed-manager.php';
@@ -225,6 +227,11 @@ final class Vigilante_Main {
         $this->database     = new Vigilante_Database();
         $this->settings     = new Vigilante_Settings();
         $this->activity_log = new Vigilante_Activity_Log( $this->settings, $this->database );
+
+        // Auto-create/update tables when DB version is outdated (handles file-only updates)
+        if ( $this->database->needs_update() ) {
+            $this->database->create_tables();
+        }
     }
 
     /**
@@ -260,6 +267,7 @@ final class Vigilante_Main {
             
             // Two-Factor Authentication (only if login security module is active)
             new Vigilante_Two_Factor_Email( $this->settings, $this->database, $this->activity_log, $login_security );
+            new Vigilante_Two_Factor_TOTP( $this->settings, $this->database, $this->activity_log, $login_security );
         }
 
         // WordPress Hardening (includes comments, head cleaner, feeds)

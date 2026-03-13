@@ -105,6 +105,9 @@ class Vigilante_Admin {
         add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
         add_action( 'admin_notices', array( $this, 'show_admin_notices' ) );
 
+        // Highlight correct submenu based on active tab
+        add_filter( 'submenu_file', array( $this, 'highlight_submenu_tab' ) );
+
         // AJAX handlers
         add_action( 'wp_ajax_vigilante_save_settings', array( $this, 'ajax_save_settings' ) );
         add_action( 'wp_ajax_vigilante_apply_preset', array( $this, 'ajax_apply_preset' ) );
@@ -125,6 +128,10 @@ class Vigilante_Admin {
         // 2FA AJAX handlers
         add_action( 'wp_ajax_vigilante_search_users_2fa', array( $this, 'ajax_search_users_2fa' ) );
         add_action( 'wp_ajax_vigilante_send_2fa_notification', array( $this, 'ajax_send_2fa_notification' ) );
+        add_action( 'wp_ajax_vigilante_search_totp_users', array( $this, 'ajax_search_totp_users' ) );
+        add_action( 'wp_ajax_vigilante_reset_totp_users', array( $this, 'ajax_reset_totp_users' ) );
+        add_action( 'wp_ajax_vigilante_totp_get_setup', array( $this, 'ajax_totp_get_setup' ) );
+        add_action( 'wp_ajax_vigilante_notify_login_url', array( $this, 'ajax_notify_login_url' ) );
 
         // Password Reset AJAX handlers
         add_action( 'wp_ajax_vigilante_search_users_password_reset', array( $this, 'ajax_search_users_password_reset' ) );
@@ -257,6 +264,82 @@ class Vigilante_Admin {
             'dashicons-shield',
             999
         );
+
+        // Rename auto-generated first submenu to "Dashboard"
+        add_submenu_page(
+            'vigilante',
+            __( 'Dashboard', 'vigilante' ),
+            __( 'Dashboard', 'vigilante' ),
+            'manage_options',
+            'vigilante',
+            array( $this, 'render_settings_page' )
+        );
+
+        // Activity Log shortcut
+        add_submenu_page(
+            'vigilante',
+            __( 'Activity Log', 'vigilante' ),
+            __( 'Activity Log', 'vigilante' ),
+            'manage_options',
+            'vigilante-activity-log',
+            array( $this, 'redirect_to_tab' )
+        );
+
+        // File Integrity shortcut
+        add_submenu_page(
+            'vigilante',
+            __( 'File Integrity', 'vigilante' ),
+            __( 'File Integrity', 'vigilante' ),
+            'manage_options',
+            'vigilante-file-integrity',
+            array( $this, 'redirect_to_tab' )
+        );
+    }
+
+    /**
+     * Redirect submenu shortcuts to the corresponding tab
+     */
+    public function redirect_to_tab() {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Just reading page slug for redirect
+        $page = isset( $_GET['page'] ) ? sanitize_key( $_GET['page'] ) : '';
+
+        $tab_map = array(
+            'vigilante-activity-log'   => 'activity-log',
+            'vigilante-file-integrity' => 'file-integrity',
+        );
+
+        if ( isset( $tab_map[ $page ] ) ) {
+            wp_safe_redirect( admin_url( 'admin.php?page=vigilante&tab=' . $tab_map[ $page ] ) );
+            exit;
+        }
+    }
+
+    /**
+     * Highlight the correct submenu item based on active tab
+     *
+     * @param string $submenu_file Current submenu file.
+     * @return string
+     */
+    public function highlight_submenu_tab( $submenu_file ) {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Reading tab for menu highlight only
+        $page = isset( $_GET['page'] ) ? sanitize_key( $_GET['page'] ) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $tab  = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : '';
+
+        if ( 'vigilante' !== $page || empty( $tab ) ) {
+            return $submenu_file;
+        }
+
+        $tab_to_submenu = array(
+            'activity-log'   => 'vigilante-activity-log',
+            'file-integrity' => 'vigilante-file-integrity',
+        );
+
+        if ( isset( $tab_to_submenu[ $tab ] ) ) {
+            return $tab_to_submenu[ $tab ];
+        }
+
+        return $submenu_file;
     }
 
     /**
@@ -1542,28 +1625,43 @@ class Vigilante_Admin {
                         <th scope="row"><?php esc_html_e( 'Login URL Slug', 'vigilante' ); ?></th>
                         <td>
                             <code><?php echo esc_url( home_url( '/' ) ); ?></code>
-                            <input type="text" name="login_security[custom_login_url]" value="<?php echo esc_attr( $options['custom_login_url'] ?? '' ); ?>" class="regular-text" placeholder="my-secret-login">
+                            <input type="text" name="login_security[custom_login_url]" id="vigilante_custom_login_url" value="<?php echo esc_attr( $options['custom_login_url'] ?? '' ); ?>" class="regular-text" placeholder="my-secret-login">
                             <p class="description">
                                 <?php esc_html_e( '&#9432; Leave empty to use default wp-login.php. Use only lowercase letters, numbers and hyphens.', 'vigilante' ); ?>
                             </p>
-                            <?php if ( ! empty( $options['custom_login_url'] ) ) : ?>
-                            <p class="description">
-                                <strong><?php esc_html_e( 'Your login URL:', 'vigilante' ); ?></strong> 
-                                <code><?php echo esc_url( home_url( sanitize_title( $options['custom_login_url'] ) . '/' ) ); ?></code>
-                            </p>
-                            <?php endif; ?>
-                        </td>
-                    </tr>
-                    <tr>
-                        <th scope="row"><?php esc_html_e( 'Hide wp-login.php', 'vigilante' ); ?></th>
-                        <td>
-                            <label>
-                                <input type="checkbox" name="login_security[redirect_wp_login]" value="1" <?php checked( ! empty( $options['redirect_wp_login'] ) ); ?>>
-                                <?php esc_html_e( 'Show 404 error when accessing wp-login.php directly', 'vigilante' ); ?>
-                            </label>
+                            <div class="vigilante-login-url-preview" <?php echo empty( $options['custom_login_url'] ) ? 'style="display:none;"' : ''; ?>>
+                                <p class="description">
+                                    <strong><?php esc_html_e( 'Your login URL:', 'vigilante' ); ?></strong> 
+                                    <code class="vigilante-login-url-display"><?php echo esc_url( home_url( sanitize_title( $options['custom_login_url'] ?? '' ) . '/' ) ); ?></code>
+                                </p>
+                                <p class="description">
+                                    <?php esc_html_e( 'Direct access to wp-login.php and wp-admin will return a 404 error for non-logged users.', 'vigilante' ); ?>
+                                </p>
+                            </div>
                         </td>
                     </tr>
                 </table>
+
+                <div class="vigilante-login-url-notify-wrapper <?php echo empty( $options['custom_login_url'] ) ? 'vigilante-login-url-notify-disabled' : ''; ?>">
+                    <table class="form-table">
+                        <tr>
+                            <th scope="row"><?php esc_html_e( 'Notify users', 'vigilante' ); ?></th>
+                            <td>
+                                <label>
+                                    <input type="checkbox" name="login_security[notify_on_login_url_change]" id="vigilante_notify_login_url_change" value="1" <?php checked( $options['notify_on_login_url_change'] ?? true ); ?>>
+                                    <?php esc_html_e( 'Notify affected users when the login URL changes', 'vigilante' ); ?>
+                                </label>
+                                <div class="vigilante-login-url-send-notification" style="margin-top:12px;">
+                                    <button type="button" id="vigilante_notify_login_url" class="button">
+                                        <?php esc_html_e( 'Send notification now', 'vigilante' ); ?>
+                                    </button>
+                                    <span class="vigilante-login-url-notify-status"></span>
+                                    <p class="description"><?php esc_html_e( 'Sends the new URL to administrators, editors, authors, and contributors.', 'vigilante' ); ?></p>
+                                </div>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
 
                 <?php $this->render_2fa_settings( $options ); ?>
 
@@ -1778,13 +1876,15 @@ class Vigilante_Admin {
         $all_roles  = wp_roles()->roles;
         $enforced   = $two_factor['enforced_roles'] ?? array( 'administrator', 'editor' );
         $excluded   = $two_factor['excluded_users'] ?? array();
+        $method     = $two_factor['method'] ?? 'email';
+        $grace_days = $two_factor['grace_period_days'] ?? 3;
         ?>
         <h3>
             <?php esc_html_e( 'Two-Factor Authentication (2FA)', 'vigilante' ); ?>
             <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
             <span class="vigilante-method-badge database"><?php esc_html_e( 'Database', 'vigilante' ); ?></span>
         </h3>
-        <p class="description"><?php esc_html_e( 'Email-based two-factor authentication. Users receive a 6-digit code via email after password verification.', 'vigilante' ); ?></p>
+        <p class="description"><?php esc_html_e( 'Require a second verification step after password. Choose between email codes or an authenticator app (TOTP).', 'vigilante' ); ?></p>
         
         <table class="form-table">
             <tr>
@@ -1792,7 +1892,7 @@ class Vigilante_Admin {
                 <td>
                     <label>
                         <input type="checkbox" name="login_security[two_factor][enabled]" id="vigilante_2fa_enabled" value="1" <?php checked( ! empty( $two_factor['enabled'] ) ); ?>>
-                        <?php esc_html_e( 'Enable two-factor authentication via email', 'vigilante' ); ?>
+                        <?php esc_html_e( 'Enable two-factor authentication', 'vigilante' ); ?>
                     </label>
                 </td>
             </tr>
@@ -1800,6 +1900,29 @@ class Vigilante_Admin {
 
         <div class="vigilante-2fa-settings-wrapper <?php echo empty( $two_factor['enabled'] ) ? 'vigilante-2fa-settings-disabled' : ''; ?>">
             <table class="form-table">
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Verification method', 'vigilante' ); ?></th>
+                    <td>
+                        <fieldset class="vigilante-2fa-method-selector">
+                            <label class="vigilante-2fa-method-option <?php echo 'email' === $method ? 'selected' : ''; ?>">
+                                <input type="radio" name="login_security[two_factor][method]" value="email" <?php checked( $method, 'email' ); ?>>
+                                <span class="dashicons dashicons-email"></span>
+                                <span class="method-info">
+                                    <strong><?php esc_html_e( 'Email code', 'vigilante' ); ?></strong>
+                                    <span><?php esc_html_e( 'Users receive a 6-digit code via email after entering their password.', 'vigilante' ); ?></span>
+                                </span>
+                            </label>
+                            <label class="vigilante-2fa-method-option <?php echo 'totp' === $method ? 'selected' : ''; ?>">
+                                <input type="radio" name="login_security[two_factor][method]" value="totp" <?php checked( $method, 'totp' ); ?>>
+                                <span class="dashicons dashicons-smartphone"></span>
+                                <span class="method-info">
+                                    <strong><?php esc_html_e( 'Authenticator app (TOTP)', 'vigilante' ); ?></strong>
+                                    <span><?php esc_html_e( 'Users verify with a time-based code from Google Authenticator, Authy, etc.', 'vigilante' ); ?></span>
+                                </span>
+                            </label>
+                        </fieldset>
+                    </td>
+                </tr>
                 <tr>
                     <th scope="row"><?php esc_html_e( 'Enforce for roles', 'vigilante' ); ?></th>
                     <td>
@@ -1817,7 +1940,7 @@ class Vigilante_Admin {
                             </label>
                             <?php endforeach; ?>
                         </div>
-                        <p class="description"><?php esc_html_e( 'Users with these roles will be required to verify via email.', 'vigilante' ); ?></p>
+                        <p class="description"><?php esc_html_e( 'Users with these roles will be required to verify with the selected method.', 'vigilante' ); ?></p>
                     </td>
                 </tr>
                 <tr>
@@ -1849,7 +1972,22 @@ class Vigilante_Admin {
                         <p class="description"><?php esc_html_e( 'These users will not be required to use 2FA regardless of their role.', 'vigilante' ); ?></p>
                     </td>
                 </tr>
-                <tr>
+
+                <!-- TOTP-specific: Grace period -->
+                <tr class="vigilante-2fa-totp-only" <?php echo 'totp' !== $method ? 'style="display:none;"' : ''; ?>>
+                    <th scope="row"><?php esc_html_e( 'Grace period', 'vigilante' ); ?></th>
+                    <td>
+                        <input type="number" 
+                               name="login_security[two_factor][grace_period_days]" 
+                               value="<?php echo esc_attr( $grace_days ); ?>" 
+                               min="0" max="30" class="small-text">
+                        <?php esc_html_e( 'days', 'vigilante' ); ?>
+                        <p class="description"><?php esc_html_e( 'Days users have to set up their authenticator app. During this period they can log in without TOTP. Set to 0 for immediate enforcement.', 'vigilante' ); ?></p>
+                    </td>
+                </tr>
+
+                <!-- Email-specific: Sender name -->
+                <tr class="vigilante-2fa-email-only" <?php echo 'email' !== $method ? 'style="display:none;"' : ''; ?>>
                     <th scope="row"><?php esc_html_e( 'Email sender name', 'vigilante' ); ?></th>
                     <td>
                         <input type="text" 
@@ -1860,9 +1998,32 @@ class Vigilante_Admin {
                         <p class="description"><?php esc_html_e( 'Name shown in verification emails. Leave empty to use site name.', 'vigilante' ); ?></p>
                     </td>
                 </tr>
+
+                <!-- TOTP-specific: Reset users -->
+                <tr class="vigilante-2fa-totp-only" <?php echo 'totp' !== $method ? 'style="display:none;"' : ''; ?>>
+                    <th scope="row"><?php esc_html_e( 'Reset user TOTP', 'vigilante' ); ?></th>
+                    <td>
+                        <div class="vigilante-totp-reset-container">
+                            <div class="vigilante-2fa-user-search">
+                                <span class="search-icon"></span>
+                                <input type="text" 
+                                       id="vigilante_totp_reset_search"
+                                       placeholder="<?php esc_attr_e( 'Search users with TOTP configured...', 'vigilante' ); ?>"
+                                       autocomplete="off">
+                                <div class="vigilante-totp-reset-results"></div>
+                            </div>
+                            <div class="vigilante-totp-reset-selected"></div>
+                            <button type="button" id="vigilante_totp_reset_btn" class="button" style="display:none;">
+                                <?php esc_html_e( 'Reset selected', 'vigilante' ); ?>
+                            </button>
+                            <span class="vigilante-totp-reset-status"></span>
+                        </div>
+                        <p class="description"><?php esc_html_e( 'Reset TOTP for users who lost access to their authenticator app. They will need to set up again.', 'vigilante' ); ?></p>
+                    </td>
+                </tr>
             </table>
 
-            <h4><?php esc_html_e( 'User notification', 'vigilante' ); ?></h4>
+            <h3><?php esc_html_e( 'User notification', 'vigilante' ); ?></h3>
             <table class="form-table">
                 <tr>
                     <th scope="row"><?php esc_html_e( 'Notify on enable', 'vigilante' ); ?></th>
@@ -2176,6 +2337,15 @@ class Vigilante_Admin {
                             <label>
                                 <input type="checkbox" name="user_security[admin_monitoring][alert_permission_elevation]" value="1" <?php checked( ! empty( $monitoring['alert_permission_elevation'] ) ); ?>>
                                 <?php esc_html_e( 'Send email alert when a user is elevated to administrator role', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Admin Password Change Alert', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[admin_monitoring][alert_admin_password_change]" value="1" <?php checked( ! empty( $monitoring['alert_admin_password_change'] ) ); ?>>
+                                <?php esc_html_e( 'Send email alert when an administrator password is changed', 'vigilante' ); ?>
                             </label>
                         </td>
                     </tr>
@@ -3557,17 +3727,22 @@ class Vigilante_Admin {
             wp_send_json_error( __( 'Invalid section.', 'vigilante' ) );
         }
 
-        // Check if 2FA is being enabled (for notification sending)
+        // Check if 2FA is being enabled or method changed (for notification sending)
         $send_2fa_notification = false;
+        $send_login_url_notification = false;
         
         if ( 'login_security' === $section ) {
             // Read old state from DB
             $db_options = get_option( Vigilante_Settings::OPTION_NAME, array() );
             $old_2fa_enabled = ! empty( $db_options['login_security']['two_factor']['enabled'] );
+            $old_method = $db_options['login_security']['two_factor']['method'] ?? 'email';
             
             // Check new state from submitted data
             $new_2fa_enabled = false;
             $notify_on_enable = false;
+            $new_method = isset( $data['login_security']['two_factor']['method'] ) 
+                ? sanitize_key( $data['login_security']['two_factor']['method'] ) 
+                : 'email';
             
             if ( isset( $data['login_security']['two_factor']['enabled'] ) ) {
                 $new_2fa_enabled = filter_var( $data['login_security']['two_factor']['enabled'], FILTER_VALIDATE_BOOLEAN );
@@ -3576,24 +3751,32 @@ class Vigilante_Admin {
                 $notify_on_enable = filter_var( $data['login_security']['two_factor']['notify_on_enable'], FILTER_VALIDATE_BOOLEAN );
             }
             
-            // Send notification if 2FA is being enabled (was off, now on) and notify option is checked
-            if ( ! $old_2fa_enabled && $new_2fa_enabled && $notify_on_enable ) {
-                $send_2fa_notification = true;
-            }
-            
-            // Auto-enable redirect_wp_login when custom_login_url is set
-            // Having a custom login URL without hiding wp-login.php doesn't make security sense
-            if ( isset( $data['login_security']['custom_login_url'] ) ) {
-                $custom_url = sanitize_text_field( $data['login_security']['custom_login_url'] );
-                if ( ! empty( $custom_url ) ) {
-                    $data['login_security']['redirect_wp_login'] = '1';
+            // Send notification if:
+            // 1. 2FA is being enabled (was off, now on) OR
+            // 2. Method changed while 2FA is enabled
+            if ( $notify_on_enable && $new_2fa_enabled ) {
+                if ( ! $old_2fa_enabled || ( $old_2fa_enabled && $old_method !== $new_method ) ) {
+                    $send_2fa_notification = true;
                 }
             }
-        }
 
+            // Check if login URL changed and notification is enabled
+            $old_login_url = $db_options['login_security']['custom_login_url'] ?? '';
+            $new_login_url = isset( $data['login_security']['custom_login_url'] )
+                ? sanitize_title( $data['login_security']['custom_login_url'] )
+                : '';
+            $notify_on_url_change = isset( $data['login_security']['notify_on_login_url_change'] )
+                ? filter_var( $data['login_security']['notify_on_login_url_change'], FILTER_VALIDATE_BOOLEAN )
+                : false;
+
+            if ( $notify_on_url_change && ! empty( $new_login_url ) && $new_login_url !== $old_login_url ) {
+                $send_login_url_notification = true;
+            }
+        }
+        
         // Get defaults
         $defaults = $this->settings->get_default_options();
-        
+
         // Read ONLY saved options from database (not merged with defaults)
         $saved_options = get_option( Vigilante_Settings::OPTION_NAME, array() );
 
@@ -3643,6 +3826,12 @@ class Vigilante_Admin {
             $notification_result = $this->send_2fa_enable_notifications();
         }
 
+        // Send login URL notifications after settings are saved
+        $login_url_result = null;
+        if ( $send_login_url_notification ) {
+            $login_url_result = $this->send_login_url_notifications();
+        }
+
         // Build success message
         $message = __( 'Settings saved successfully.', 'vigilante' );
         
@@ -3656,6 +3845,19 @@ class Vigilante_Admin {
                     'vigilante'
                 ),
                 $notification_result['sent']
+            );
+        }
+
+        if ( $login_url_result && $login_url_result['sent'] > 0 ) {
+            $message .= ' ' . sprintf(
+                /* translators: %d: Number of emails sent */
+                _n(
+                    'Login URL notification sent to %d user.',
+                    'Login URL notifications sent to %d users.',
+                    $login_url_result['sent'],
+                    'vigilante'
+                ),
+                $login_url_result['sent']
             );
         }
 
@@ -3673,60 +3875,135 @@ class Vigilante_Admin {
             'failed' => 0,
         );
         
-        // Get settings for roles
+        // Get settings for roles and method
         $login_security = $this->settings->get_section( 'login_security' );
         $two_factor = isset( $login_security['two_factor'] ) ? $login_security['two_factor'] : array();
-        $roles = isset( $two_factor['roles'] ) ? $two_factor['roles'] : array( 'administrator' );
+        $roles  = isset( $two_factor['enforced_roles'] ) ? $two_factor['enforced_roles'] : array( 'administrator' );
+        $method = isset( $two_factor['method'] ) ? $two_factor['method'] : 'email';
         
         if ( empty( $roles ) ) {
             $roles = array( 'administrator' );
         }
         
+        $excluded = isset( $two_factor['excluded_users'] ) ? array_map( 'absint', $two_factor['excluded_users'] ) : array();
+        
         // Get users with these roles
-        $users = get_users( array(
+        $args = array(
             'role__in' => $roles,
-            'fields'   => array( 'ID', 'user_email', 'display_name' ),
-        ) );
+        );
+        if ( ! empty( $excluded ) ) {
+            // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_exclude -- Small excluded users list from settings.
+            $args['exclude'] = $excluded;
+        }
+        $users = get_users( $args );
         
         if ( empty( $users ) ) {
             return $result;
         }
         
-        // Send notification to each user
         $site_name = get_bloginfo( 'name' );
-        $login_url = wp_login_url();
+        $from_name = ! empty( $two_factor['email_from_name'] ) ? $two_factor['email_from_name'] : $site_name;
         
-        foreach ( $users as $user ) {
-            // Skip users who already have 2FA set up
-            $secret = get_user_meta( $user->ID, 'vigilante_2fa_secret', true );
-            if ( ! empty( $secret ) ) {
-                continue;
+        if ( 'totp' === $method ) {
+            // Use TOTP class for styled HTML emails
+            if ( ! class_exists( 'Vigilante_Two_Factor_TOTP' ) ) {
+                require_once VIGILANTE_INCLUDES_DIR . 'class-two-factor-totp.php';
             }
+            $totp = new Vigilante_Two_Factor_TOTP( $this->settings, $this->database, $this->activity_log );
             
-            $subject = sprintf(
-                /* translators: %s: Site name */
-                __( '[%s] Two-Factor Authentication Now Available', 'vigilante' ),
-                $site_name
-            );
-            
-            $message = sprintf(
-                /* translators: 1: User display name, 2: Site name, 3: Login URL */
-                __( "Hello %1\$s,\n\nTwo-Factor Authentication (2FA) has been enabled on %2\$s.\n\nTo enhance your account security, please log in and set up 2FA in your profile.\n\nLogin here: %3\$s\n\nBest regards,\n%2\$s", 'vigilante' ),
-                $user->display_name,
-                $site_name,
-                $login_url
-            );
-            
-            $sent = wp_mail( $user->user_email, $subject, $message );
-            
-            if ( $sent ) {
-                $result['sent']++;
-            } else {
-                $result['failed']++;
+            foreach ( $users as $user ) {
+                // Skip users who already have TOTP configured
+                $totp_data = $this->database->get_totp_data( $user->ID );
+                if ( $totp_data && ! empty( $totp_data['is_configured'] ) ) {
+                    continue;
+                }
+                
+                $sent = $totp->send_activation_email( $user, $site_name, $from_name );
+                
+                if ( $sent ) {
+                    $this->database->mark_2fa_notified( $user->ID );
+                    $result['sent']++;
+                } else {
+                    $result['failed']++;
+                }
             }
+        } else {
+            // Email method - use existing email 2FA class
+            if ( ! class_exists( 'Vigilante_Two_Factor_Email' ) ) {
+                require_once VIGILANTE_INCLUDES_DIR . 'class-two-factor-email.php';
+            }
+            $email_2fa = new Vigilante_Two_Factor_Email( $this->settings, $this->database, $this->activity_log );
+            return $email_2fa->send_activation_notifications( false );
         }
         
         return $result;
+    }
+
+    /**
+     * Send login URL change notifications to users with admin access
+     *
+     * @return array Result with 'sent' and 'failed' counts.
+     */
+    private function send_login_url_notifications() {
+        $login_options = $this->settings->get_section( 'login_security' );
+        $custom_url    = ! empty( $login_options['custom_login_url'] ) ? sanitize_title( $login_options['custom_login_url'] ) : '';
+
+        if ( empty( $custom_url ) ) {
+            return array( 'sent' => 0, 'failed' => 0 );
+        }
+
+        $login_url = home_url( $custom_url . '/' );
+        $site_name = get_bloginfo( 'name' );
+
+        $admin_roles = array( 'administrator', 'editor', 'author', 'contributor' );
+        $users = get_users( array( 'role__in' => $admin_roles ) );
+
+        if ( empty( $users ) ) {
+            return array( 'sent' => 0, 'failed' => 0 );
+        }
+
+        $subject = sprintf(
+            /* translators: %s: Site name */
+            __( '[%s] Your login URL has changed', 'vigilante' ),
+            $site_name
+        );
+
+        $body  = Vigilante_Email_Template::p( __( 'The login URL for the admin area has been changed. Please save the new URL below and use it from now on.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::url_box( $login_url, __( 'Your new login URL:', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::alert_box( __( 'The old login address (wp-login.php) will no longer work.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::button( $login_url, __( 'Go to login', 'vigilante' ) );
+
+        $sent   = 0;
+        $failed = 0;
+
+        foreach ( $users as $user ) {
+            $result = Vigilante_Email_Template::send(
+                $user->user_email,
+                $subject,
+                __( 'Login URL changed', 'vigilante' ),
+                $body
+            );
+            if ( $result ) {
+                $sent++;
+            } else {
+                $failed++;
+            }
+        }
+
+        if ( $this->activity_log ) {
+            $this->activity_log->log(
+                'login',
+                'login_url_notified',
+                sprintf(
+                    /* translators: 1: Sent count, 2: Failed count */
+                    __( 'Login URL notification sent on save: %1$d sent, %2$d failed', 'vigilante' ),
+                    $sent,
+                    $failed
+                )
+            );
+        }
+
+        return array( 'sent' => $sent, 'failed' => $failed );
     }
 
     /**
@@ -3801,15 +4078,33 @@ class Vigilante_Admin {
             if ( is_bool( $default_value ) && ! array_key_exists( $key, $submitted_data ) ) {
                 $result[ $key ] = false;
             } elseif ( is_array( $default_value ) && ! isset( $submitted_data[ $key ] ) ) {
-                // Recursively handle nested arrays (like rate_limiting, two_factor, etc.)
-                foreach ( $default_value as $nested_key => $nested_default ) {
-                    if ( is_bool( $nested_default ) && isset( $result[ $key ] ) && is_array( $result[ $key ] ) ) {
-                        // Check if nested key was NOT submitted
-                        $nested_submitted = isset( $submitted_data[ $key ] ) && is_array( $submitted_data[ $key ] ) 
-                            ? $submitted_data[ $key ] 
-                            : array();
-                        if ( ! array_key_exists( $nested_key, $nested_submitted ) ) {
-                            $result[ $key ][ $nested_key ] = false;
+                // Check if this is a flat value list (like excluded_users, enforced_roles, ip_whitelist)
+                // vs a nested settings group (like rate_limiting, two_factor)
+                // Flat lists: default is empty array OR all values are scalar
+                $is_value_list = empty( $default_value );
+                if ( ! $is_value_list ) {
+                    $is_value_list = true;
+                    foreach ( $default_value as $dv ) {
+                        if ( ! is_scalar( $dv ) ) {
+                            $is_value_list = false;
+                            break;
+                        }
+                    }
+                }
+
+                if ( $is_value_list ) {
+                    // All items removed - reset to empty array
+                    $result[ $key ] = array();
+                } else {
+                    // Nested settings group - handle boolean children
+                    foreach ( $default_value as $nested_key => $nested_default ) {
+                        if ( is_bool( $nested_default ) && isset( $result[ $key ] ) && is_array( $result[ $key ] ) ) {
+                            $nested_submitted = isset( $submitted_data[ $key ] ) && is_array( $submitted_data[ $key ] ) 
+                                ? $submitted_data[ $key ] 
+                                : array();
+                            if ( ! array_key_exists( $nested_key, $nested_submitted ) ) {
+                                $result[ $key ][ $nested_key ] = false;
+                            }
                         }
                     }
                 }

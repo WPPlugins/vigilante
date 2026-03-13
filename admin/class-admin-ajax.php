@@ -772,15 +772,265 @@ trait Vigilante_Admin_Ajax {
         $mode = isset( $_POST['mode'] ) ? sanitize_key( $_POST['mode'] ) : 'all';
         $only_new = 'new' === $mode;
 
-        // Create 2FA instance
-        if ( ! class_exists( 'Vigilante_Two_Factor_Email' ) ) {
-            require_once VIGILANTE_PLUGIN_DIR . 'includes/class-two-factor-email.php';
+        // Read settings to determine active 2FA method
+        $login_security = $this->settings->get_section( 'login_security' );
+        $two_factor     = isset( $login_security['two_factor'] ) ? $login_security['two_factor'] : array();
+        $method         = isset( $two_factor['method'] ) ? $two_factor['method'] : 'email';
+
+        if ( 'totp' === $method ) {
+            // TOTP method: use TOTP class for styled activation emails
+            if ( ! class_exists( 'Vigilante_Two_Factor_TOTP' ) ) {
+                require_once VIGILANTE_INCLUDES_DIR . 'class-two-factor-totp.php';
+            }
+
+            $totp      = new Vigilante_Two_Factor_TOTP( $this->settings, $this->database, $this->activity_log );
+            $roles     = isset( $two_factor['enforced_roles'] ) ? $two_factor['enforced_roles'] : array( 'administrator' );
+            $excluded  = isset( $two_factor['excluded_users'] ) ? array_map( 'absint', $two_factor['excluded_users'] ) : array();
+            $site_name = get_bloginfo( 'name' );
+            $from_name = ! empty( $two_factor['email_from_name'] ) ? $two_factor['email_from_name'] : $site_name;
+
+            if ( empty( $roles ) ) {
+                $roles = array( 'administrator' );
+            }
+
+            $args = array( 'role__in' => $roles );
+            if ( ! empty( $excluded ) ) {
+                // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_exclude -- Small excluded users list from settings.
+                $args['exclude'] = $excluded;
+            }
+            $users = get_users( $args );
+
+            $sent    = 0;
+            $skipped = 0;
+            $failed  = 0;
+
+            foreach ( $users as $user ) {
+                // Skip users who already have TOTP configured (unless sending to all)
+                if ( $only_new ) {
+                    $totp_data = $this->database->get_totp_data( $user->ID );
+                    if ( $totp_data && ! empty( $totp_data['is_configured'] ) ) {
+                        $skipped++;
+                        continue;
+                    }
+                    if ( $this->database->user_was_2fa_notified( $user->ID ) ) {
+                        $skipped++;
+                        continue;
+                    }
+                }
+
+                $email_sent = $totp->send_activation_email( $user, $site_name, $from_name );
+
+                if ( $email_sent ) {
+                    $this->database->mark_2fa_notified( $user->ID );
+                    $sent++;
+                } else {
+                    $failed++;
+                }
+            }
+
+            wp_send_json_success( array(
+                'sent'    => $sent,
+                'skipped' => $skipped,
+                'failed'  => $failed,
+            ) );
+        } else {
+            // Email method: use email 2FA class
+            if ( ! class_exists( 'Vigilante_Two_Factor_Email' ) ) {
+                require_once VIGILANTE_PLUGIN_DIR . 'includes/class-two-factor-email.php';
+            }
+
+            $two_factor_email = new Vigilante_Two_Factor_Email( $this->settings, $this->database, $this->activity_log );
+            $result = $two_factor_email->send_activation_notifications( $only_new );
+
+            wp_send_json_success( $result );
+        }
+    }
+
+    /**
+     * AJAX: Search users with TOTP configured (for admin reset)
+     */
+    public function ajax_search_totp_users() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
         }
 
-        $two_factor = new Vigilante_Two_Factor_Email( $this->settings, $this->database, $this->activity_log );
-        $result = $two_factor->send_activation_notifications( $only_new );
+        $query = isset( $_POST['query'] ) ? sanitize_text_field( wp_unslash( $_POST['query'] ) ) : '';
 
-        wp_send_json_success( $result );
+        if ( strlen( $query ) < 2 ) {
+            wp_send_json_error( __( 'Query too short.', 'vigilante' ) );
+        }
+
+        $results = $this->database->search_totp_users( $query, 10 );
+
+        $users = array();
+        foreach ( $results as $row ) {
+            $avatar = get_avatar_url( $row['user_id'], array( 'size' => 32 ) );
+            $users[] = array(
+                'ID'            => absint( $row['user_id'] ),
+                'display_name'  => $row['display_name'],
+                'user_email'    => $row['user_email'],
+                'configured_at' => $row['configured_at'],
+                'last_used_at'  => $row['last_used_at'],
+                'avatar'        => $avatar,
+            );
+        }
+
+        wp_send_json_success( $users );
+    }
+
+    /**
+     * AJAX: Reset TOTP for selected users (admin action)
+     */
+    public function ajax_reset_totp_users() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized with array_map
+        $user_ids = isset( $_POST['user_ids'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['user_ids'] ) ) : array();
+
+        if ( empty( $user_ids ) ) {
+            wp_send_json_error( __( 'No users selected.', 'vigilante' ) );
+        }
+
+        if ( ! class_exists( 'Vigilante_Two_Factor_TOTP' ) ) {
+            require_once VIGILANTE_INCLUDES_DIR . 'class-two-factor-totp.php';
+        }
+
+        $totp  = new Vigilante_Two_Factor_TOTP( $this->settings, $this->database, $this->activity_log );
+        $count = 0;
+
+        foreach ( $user_ids as $uid ) {
+            if ( $uid > 0 ) {
+                $totp->reset_user_totp( $uid );
+                $count++;
+            }
+        }
+
+        wp_send_json_success( array(
+            /* translators: %d: Number of users reset */
+            'message' => sprintf( _n( 'TOTP reset for %d user.', 'TOTP reset for %d users.', $count, 'vigilante' ), $count ),
+            'count'   => $count,
+        ) );
+    }
+
+    /**
+     * AJAX: Get TOTP setup data (secret + QR) for user profile
+     */
+    public function ajax_totp_get_setup() {
+        check_ajax_referer( 'vigilante_totp_profile', 'nonce' );
+
+        $user_id = isset( $_POST['user_id'] ) ? absint( $_POST['user_id'] ) : 0;
+
+        // Fallback to current user if user_id is 0
+        if ( 0 === $user_id ) {
+            $user_id = get_current_user_id();
+        }
+
+        if ( 0 === $user_id ) {
+            wp_send_json_error( __( 'Invalid user.', 'vigilante' ) );
+        }
+
+        // Permission check: own profile or admin
+        if ( get_current_user_id() !== $user_id && ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        if ( ! class_exists( 'Vigilante_Two_Factor_TOTP' ) ) {
+            wp_send_json_error( __( 'TOTP module not available.', 'vigilante' ) );
+        }
+
+        $totp = new Vigilante_Two_Factor_TOTP( $this->settings, $this->database, $this->activity_log );
+        $data = $totp->get_setup_data( $user_id );
+
+        if ( empty( $data ) ) {
+            wp_send_json_error( __( 'Could not generate setup data. User not found.', 'vigilante' ) );
+        }
+
+        wp_send_json_success( $data );
+    }
+
+    /**
+     * AJAX: Send login URL notification to users with admin access
+     */
+    public function ajax_notify_login_url() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $login_options = $this->settings->get_section( 'login_security' );
+        $custom_url    = ! empty( $login_options['custom_login_url'] ) ? sanitize_title( $login_options['custom_login_url'] ) : '';
+
+        if ( empty( $custom_url ) ) {
+            wp_send_json_error( __( 'No custom login URL configured.', 'vigilante' ) );
+        }
+
+        $login_url = home_url( $custom_url . '/' );
+        $site_name = get_bloginfo( 'name' );
+
+        // Roles that can access wp-admin
+        $admin_roles = array( 'administrator', 'editor', 'author', 'contributor' );
+
+        $users = get_users( array(
+            'role__in' => $admin_roles,
+        ) );
+
+        if ( empty( $users ) ) {
+            wp_send_json_error( __( 'No users found.', 'vigilante' ) );
+        }
+
+        $subject = sprintf(
+            /* translators: %s: Site name */
+            __( '[%s] Your login URL has changed', 'vigilante' ),
+            $site_name
+        );
+
+        // Build email body using template
+        $body  = Vigilante_Email_Template::p( __( 'The login URL for the admin area has been changed. Please save the new URL below and use it from now on.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::url_box( $login_url, __( 'Your new login URL:', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::alert_box( __( 'The old login address (wp-login.php) will no longer work.', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::button( $login_url, __( 'Go to login', 'vigilante' ) );
+
+        $sent   = 0;
+        $failed = 0;
+
+        foreach ( $users as $user ) {
+            $result = Vigilante_Email_Template::send(
+                $user->user_email,
+                $subject,
+                __( 'Login URL changed', 'vigilante' ),
+                $body
+            );
+            if ( $result ) {
+                $sent++;
+            } else {
+                $failed++;
+            }
+        }
+
+        if ( $this->activity_log ) {
+            $this->activity_log->log(
+                'login',
+                'login_url_notified',
+                sprintf(
+                    /* translators: 1: Sent count, 2: Failed count */
+                    __( 'Login URL notification sent: %1$d sent, %2$d failed', 'vigilante' ),
+                    $sent,
+                    $failed
+                )
+            );
+        }
+
+        wp_send_json_success( array(
+            'sent'   => $sent,
+            'failed' => $failed,
+        ) );
     }
 
     /**
@@ -790,8 +1040,12 @@ trait Vigilante_Admin_Ajax {
      * @return array
      */
     private function sanitize_two_factor_data( $two_factor ) {
+        $valid_methods = array( 'email', 'totp' );
+        $method = isset( $two_factor['method'] ) ? sanitize_key( $two_factor['method'] ) : 'email';
+
         return array(
             'enabled'              => ! empty( $two_factor['enabled'] ),
+            'method'               => in_array( $method, $valid_methods, true ) ? $method : 'email',
             'enforced_roles'       => isset( $two_factor['enforced_roles'] ) 
                 ? array_map( 'sanitize_key', (array) $two_factor['enforced_roles'] ) 
                 : array( 'administrator', 'editor' ),
@@ -811,6 +1065,9 @@ trait Vigilante_Admin_Ajax {
                 ? sanitize_text_field( $two_factor['email_from_name'] ) 
                 : '',
             'notify_on_enable'     => ! empty( $two_factor['notify_on_enable'] ),
+            'grace_period_days'    => isset( $two_factor['grace_period_days'] )
+                ? min( 30, absint( $two_factor['grace_period_days'] ) )
+                : 3,
         );
     }
 
