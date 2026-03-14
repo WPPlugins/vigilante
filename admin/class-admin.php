@@ -226,7 +226,7 @@ class Vigilante_Admin {
      * Add admin menu page in last position
      */
     public function add_menu() {
-        $menu_title = __( 'Vigilante', 'vigilante' );
+        $menu_title = __( 'Vigilant', 'vigilante' );
         
         // Count pending approvals (separate concern, always red if present)
         $pending_count = $this->get_pending_approvals_count();
@@ -256,7 +256,7 @@ class Vigilante_Admin {
         }
 
         add_menu_page(
-            __( 'Vigilante', 'vigilante' ),
+            __( 'Vigilant', 'vigilante' ),
             $menu_title,
             'manage_options',
             'vigilante',
@@ -961,7 +961,7 @@ class Vigilante_Admin {
         <div class="wrap vigilante-admin-wrap">
             <h1 class="vigilante-page-title">
                 <img src="<?php echo esc_url( VIGILANTE_ASSETS_URL . 'images/icon.png' ); ?>" alt="Vigilante" class="vigilante-title-icon">
-                <?php esc_html_e( 'Vigilante', 'vigilante' ); ?>
+                <?php esc_html_e( 'Vigilant', 'vigilante' ); ?>
                 <span class="vigilante-version">v<?php echo esc_html( VIGILANTE_VERSION ); ?></span>
             </h1>
 

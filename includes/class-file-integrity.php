@@ -1234,7 +1234,7 @@ class Vigilante_File_Integrity {
         // CTA button
         $inner .= Vigilante_Email_Template::button(
             admin_url( 'admin.php?page=vigilante&tab=file-integrity' ),
-            __( 'Review in Vigilante', 'vigilante' )
+            __( 'Review in Vigilant', 'vigilante' )
         );
 
         $title = $suspicious_count > 0

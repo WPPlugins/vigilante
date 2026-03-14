@@ -1,26 +1,26 @@
-=== Vigilante - 100% Free Security Suite: Firewall, 2FA, Login, Headers, Scanner…   ===
+=== Vigilant - 100% Free Security Suite: Firewall, 2FA, Login, Headers, Scanner…   ===
 Contributors: fernandot, ayudawp
-Tags: security, firewall, 2fa, login, protection
+Tags: security, firewall, 2fa, malware, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.5.0
+Stable tag: 1.5.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Premium WordPress Security features, 100% FREE. Firewall, 2FA, Security Headers, Login Protection, File Monitor, Activity Log, Under Attack and more
+Premium WordPress Security - 100% FREE: Firewall, 2FA, Security Headers, Login and Malware Protection, File Monitor, Activity Log, Under Attack & more
 
 == Description ==
 
 ### Premium Security, Zero Cost
 
-Vigilante provides enterprise-level WordPress security features completely free. No premium version, no upsells, no hidden features behind paywalls.
+Vigilant provides enterprise-level WordPress security features completely free. No premium version, no upsells, no hidden features behind paywalls.
 
-Protect your site with a complete security suite: firewall, two-factor authentication, brute force protection, security headers, file integrity monitoring, user management, activity logging, under attack mode and much more.
+Protect your site with a complete security suite: firewall, two-factor authentication, brute force protection, security headers, file integrity monitoring, malware detection, user management, activity logging, under attack mode and much more.
 
 ### Instant Protection
 
-Once activated, Vigilante immediately applies essential security measures:
+Once activated, Vigilant immediately applies essential security measures:
 
 * Firewall rules against common attacks (SQL injection, XSS, file inclusion)
 * Security headers for browser protection
@@ -205,13 +205,25 @@ Your existing .htaccess, wp-config.php, and robots.txt are automatically backed 
 
 **Clean Rollback**
 
-When you deactivate Vigilante, all security rules are automatically removed and your original configuration files are restored. No leftover code, no broken sites.
+When you deactivate Vigilant, all security rules are automatically removed and your original configuration files are restored. No leftover code, no broken sites.
+
+### Why choose Vigilant?
+
+Most WordPress security plugins reserve their best features for paid plans. Vigilant gives you everything upfront — no premium tier, no feature locks, no upsells. Firewall, 2FA with authenticator app, security headers, file integrity scanner, activity log, and more. All free, all maintained, all following WordPress coding standards.
+
+If your current security plugin asks you to pay for features that should be basic, take a look at what Vigilant offers out of the box.
+
+### How does Vigilant compare?
+
+We maintain a detailed feature comparison between Vigilant and other popular security plugins (Wordfence, Solid Security, AIOS, Sucuri, SG Security). See what each plugin offers in its free version and where Vigilant fills the gaps.
+
+&rarr; [View the full comparison](https://vigilante.works/comparison.html)
 
 == Installation ==
 
 1. Upload the plugin files to `/wp-content/plugins/vigilante/` or install directly from the WordPress plugin repository
 2. Activate the plugin through the 'Plugins' menu in WordPress
-3. Go to 'Vigilante' in the admin menu
+3. Go to 'Vigilant' in the admin menu
 4. Apply a security preset or customize individual module settings
 
 **Requirements:**
@@ -225,23 +237,23 @@ When you deactivate Vigilante, all security rules are automatically removed and 
 
 = Will this plugin slow down my site? =
 
-No. Vigilante is optimized for performance. The firewall uses efficient pattern matching, database queries are cached with transients, and .htaccess rules execute at server level before PHP even loads.
+No. Vigilant is optimized for performance. The firewall uses efficient pattern matching, database queries are cached with transients, and .htaccess rules execute at server level before PHP even loads.
 
 = What happens when I activate the plugin? =
 
-Vigilante immediately creates a backup of your existing .htaccess and wp-config.php files, then applies default security settings. All modules are enabled with balanced defaults suitable for most sites.
+Vigilant immediately creates a backup of your existing .htaccess and wp-config.php files, then applies default security settings. All modules are enabled with balanced defaults suitable for most sites.
 
 = What happens when I deactivate the plugin? =
 
-All security modifications are automatically reverted. The .htaccess rules are removed, wp-config.php constants are restored to their original values, and scheduled tasks are cleared. Your site returns to its pre-Vigilante state.
+All security modifications are automatically reverted. The .htaccess rules are removed, wp-config.php constants are restored to their original values, and scheduled tasks are cleared. Your site returns to its pre-Vigilant state.
 
 = How does two-factor authentication work? =
 
-Vigilante supports two 2FA methods. With the **authenticator app** (TOTP), you scan a QR code in your profile to link an app like Google Authenticator or Authy, then enter a 6-digit code from the app on every login. With **email codes**, you receive a one-time code via email after entering your password. You can optionally mark your device as trusted to skip 2FA for a configurable number of days.
+Vigilant supports two 2FA methods. With the **authenticator app** (TOTP), you scan a QR code in your profile to link an app like Google Authenticator or Authy, then enter a 6-digit code from the app on every login. With **email codes**, you receive a one-time code via email after entering your password. You can optionally mark your device as trusted to skip 2FA for a configurable number of days.
 
 = What if I lose my phone or authenticator app? =
 
-When you set up TOTP, Vigilante generates 10 backup codes. You can use any of them as a one-time replacement for the authenticator code. If you run out of backup codes, an administrator can reset your TOTP from the plugin settings.
+When you set up TOTP, Vigilant generates 10 backup codes. You can use any of them as a one-time replacement for the authenticator code. If you run out of backup codes, an administrator can reset your TOTP from the plugin settings.
 
 = What if I don't receive the 2FA email code? =
 
@@ -265,15 +277,15 @@ The firewall is configured to allow normal WordPress operations, including the b
 
 = Can I use this with other security plugins? =
 
-While Vigilante works standalone, running multiple security plugins can cause conflicts. We recommend testing in a staging environment first if you need to combine security solutions.
+While Vigilant works standalone, running multiple security plugins can cause conflicts. We recommend testing in a staging environment first if you need to combine security solutions.
 
 = Does this work with caching plugins? =
 
-Yes. Vigilante is compatible with popular caching plugins. The firewall runs before cache layers, and .htaccess rules don't interfere with caching mechanisms.
+Yes. Vigilant is compatible with popular caching plugins. The firewall runs before cache layers, and .htaccess rules don't interfere with caching mechanisms.
 
 = Does this work with WooCommerce? =
 
-Yes. Vigilante includes compatibility settings for WooCommerce. The REST API security module automatically allows WooCommerce endpoints, and the firewall won't block payment gateway connections.
+Yes. Vigilant includes compatibility settings for WooCommerce. The REST API security module automatically allows WooCommerce endpoints, and the firewall won't block payment gateway connections.
 
 = How do I test my security headers? =
 
@@ -333,15 +345,15 @@ No. It operates independently from your preset configuration (Standard or Maximu
 
 = How does the database backup work? =
 
-Go to Vigilante > Tools > Database Backup. Select which tables to include (or leave all selected), then click Download. The backup is generated as a ZIP file containing a SQL dump. No files are stored on the server.
+Go to Vigilant > Tools > Database Backup. Select which tables to include (or leave all selected), then click Download. The backup is generated as a ZIP file containing a SQL dump. No files are stored on the server.
 
 = What does changing the database prefix do? =
 
-WordPress uses wp_ as default table prefix. Changing it to a random prefix adds a layer of protection against SQL injection attacks that target default table names. Go to Vigilante > WP Hardening > Database Hardening. Always create a backup before changing the prefix.
+WordPress uses wp_ as default table prefix. Changing it to a random prefix adds a layer of protection against SQL injection attacks that target default table names. Go to Vigilant > WP Hardening > Database Hardening. Always create a backup before changing the prefix.
 
 = How do I exclude management services like ManageWP from the firewall? =
 
-Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., ManageWP, MainWP, UptimeRobot) to the User-Agent Whitelist. Partial matching is used, so entering "ManageWP" will match any User-Agent string containing that keyword.
+Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., ManageWP, MainWP, UptimeRobot) to the User-Agent Whitelist. Partial matching is used, so entering "ManageWP" will match any User-Agent string containing that keyword.
 
 == Screenshots ==
 
@@ -356,6 +368,10 @@ Go to Vigilante > Firewall > User-Agent Lists and add the service name (e.g., Ma
 9. Database Backup - Download full or partial database backups with table selection
 
 == Changelog ==
+
+= 1.5.1 =
+* Improved: Plugin rebranded to "Vigilant" for better international naming
+* Improved: New brand icon and banners
 
 = 1.5.0 =
 * New: Authenticator app (TOTP) two-factor authentication - RFC 6238 compliant
@@ -549,13 +565,13 @@ Better wp-config.php constants insertion.
 New database tools: download database backups and change the default wp_ prefix for better security.
 
 = 1.1.0 =
-New Under Attack mode: One-click emergency protection with JavaScript challenge verification. Activate it from the Vigilante dashboard when your site is under attack.
+New Under Attack mode: One-click emergency protection with JavaScript challenge verification. Activate it from the Vigilant dashboard when your site is under attack.
 
 = 1.0.4 =
 File Integrity scanner improvements. Suspicious files in uploads are now detected reliably.
 
 = 1.0.1 =
-Important compatibility fix for plugins using REST API. After updating, go to Vigilante settings and save your Firewall settings to regenerate htaccess rules.
+Important compatibility fix for plugins using REST API. After updating, go to Vigilant settings and save your Firewall settings to regenerate htaccess rules.
 
 = 1.0.0 =
 Initial release. Please backup your site before installing any security plugin.

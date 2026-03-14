@@ -109,7 +109,7 @@ class Vigilante_Activator {
             add_action( 'admin_notices', function() {
                 printf(
                     '<div class="notice notice-error"><p>%s</p></div>',
-                    esc_html__( 'Vigilante requires PHP 7.4 or higher.', 'vigilante' )
+                    esc_html__( 'Vigilant requires PHP 7.4 or higher.', 'vigilante' )
                 );
             });
             return false;
@@ -121,7 +121,7 @@ class Vigilante_Activator {
             add_action( 'admin_notices', function() {
                 printf(
                     '<div class="notice notice-error"><p>%s</p></div>',
-                    esc_html__( 'Vigilante requires WordPress 5.0 or higher.', 'vigilante' )
+                    esc_html__( 'Vigilant requires WordPress 5.0 or higher.', 'vigilante' )
                 );
             });
             return false;
@@ -284,18 +284,18 @@ class Vigilante_Activator {
 
         $subject = sprintf(
             /* translators: %s: Site name */
-            __( '[%s] Vigilante Activated', 'vigilante' ),
+            __( '[%s] Vigilant Activated', 'vigilante' ),
             $site_name
         );
 
-        $body  = Vigilante_Email_Template::p( __( 'Vigilante has been activated on your website. All security modules are now enabled with default settings.', 'vigilante' ) );
+        $body  = Vigilante_Email_Template::p( __( 'Vigilant has been activated on your website. All security modules are now enabled with default settings.', 'vigilante' ) );
         $body .= Vigilante_Email_Template::data_table( array(
             __( 'Site', 'vigilante' )   => $site_name,
             __( 'URL', 'vigilante' )    => $site_url,
             __( 'Date', 'vigilante' )   => wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ) ),
         ) );
         $body .= Vigilante_Email_Template::info_box( __( 'Please review the settings in your WordPress admin panel.', 'vigilante' ) );
-        $body .= Vigilante_Email_Template::button( admin_url( 'admin.php?page=vigilante' ), __( 'Go to Vigilante', 'vigilante' ) );
+        $body .= Vigilante_Email_Template::button( admin_url( 'admin.php?page=vigilante' ), __( 'Go to Vigilant', 'vigilante' ) );
 
         Vigilante_Email_Template::send( $to, $subject, __( 'Plugin activated', 'vigilante' ), $body );
     }
