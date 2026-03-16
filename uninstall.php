@@ -83,11 +83,18 @@ function vigilante_uninstall() {
         'vigilante_hourly_check',
         'vigilante_file_integrity_scan',
         'vigilante_cleanup_logs',
+        'vigilante_password_expiry_reminder',
     );
 
     foreach ( $hooks_to_clear as $hook ) {
         wp_clear_scheduled_hook( $hook );
     }
+
+    // Delete all user meta with vigilante_ prefix
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+    $wpdb->query(
+        "DELETE FROM {$wpdb->usermeta} WHERE meta_key LIKE 'vigilante\_%'"
+    );
 }
 
 /**

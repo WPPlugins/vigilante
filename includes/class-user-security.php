@@ -126,6 +126,14 @@ class Vigilante_User_Security {
             add_action( 'profile_update', array( $this, 'update_password_change_date' ), 10, 2 );
             add_action( 'user_register', array( $this, 'set_initial_password_date' ) );
             add_action( 'user_profile_update_errors', array( $this, 'check_password_history' ), 10, 3 );
+
+            // Email reminder cron
+            if ( ! empty( $password_expiration['send_reminder'] ) ) {
+                add_action( 'vigilante_password_expiry_reminder', array( $this, 'send_password_expiry_reminders' ) );
+                if ( ! wp_next_scheduled( 'vigilante_password_expiry_reminder' ) ) {
+                    wp_schedule_event( time(), 'daily', 'vigilante_password_expiry_reminder' );
+                }
+            }
         }
 
         // Email verification
@@ -1727,10 +1735,87 @@ class Vigilante_User_Security {
         if ( $user->user_pass !== $old_user_data->user_pass ) {
             update_user_meta( $user_id, 'vigilante_password_changed', time() );
             delete_user_meta( $user_id, 'vigilante_must_change_password' );
+            delete_user_meta( $user_id, 'vigilante_password_reminder_sent' );
 
             // Store password hash in history
             $this->add_password_to_history( $user_id, $user->user_pass );
         }
+    }
+
+    /**
+     * Send password expiry reminder emails (daily cron)
+     *
+     * Sends a single reminder per user when they enter the warning period.
+     * Uses vigilante_password_reminder_sent meta to avoid duplicates.
+     */
+    public function send_password_expiry_reminders() {
+        $settings       = $this->options['password_expiration'] ?? array();
+        $affected_roles = $settings['affected_roles'] ?? array( 'administrator', 'editor' );
+        $warning_days   = absint( $settings['warning_days'] ?? 14 );
+
+        if ( empty( $affected_roles ) ) {
+            return;
+        }
+
+        $users = get_users( array(
+            'role__in' => $affected_roles,
+            'fields'   => 'ID',
+        ) );
+
+        foreach ( $users as $user_id ) {
+            // Skip if reminder already sent for this cycle
+            if ( get_user_meta( $user_id, 'vigilante_password_reminder_sent', true ) ) {
+                continue;
+            }
+
+            $days_left = $this->get_days_until_expiration( $user_id );
+
+            // Send when user enters the warning window
+            if ( $days_left > 0 && $days_left <= $warning_days ) {
+                $this->send_single_password_reminder( $user_id, $days_left );
+                update_user_meta( $user_id, 'vigilante_password_reminder_sent', time() );
+            }
+        }
+    }
+
+    /**
+     * Send password expiry reminder to a single user
+     *
+     * @param int $user_id   User ID.
+     * @param int $days_left Days until password expires.
+     */
+    private function send_single_password_reminder( $user_id, $days_left ) {
+        $user = get_userdata( $user_id );
+        if ( ! $user ) {
+            return;
+        }
+
+        $site_name = get_bloginfo( 'name' );
+
+        $subject = sprintf(
+            /* translators: 1: Site name, 2: Number of days */
+            __( '[%1$s] Your password expires in %2$d days', 'vigilante' ),
+            $site_name,
+            $days_left
+        );
+
+        $body  = Vigilante_Email_Template::p(
+            sprintf(
+                /* translators: 1: User display name, 2: Number of days */
+                __( 'Hi %1$s, your password on this site will expire in %2$d days.', 'vigilante' ),
+                $user->display_name,
+                $days_left
+            )
+        );
+        $body .= Vigilante_Email_Template::p(
+            __( 'Please update your password before it expires to avoid any interruptions.', 'vigilante' )
+        );
+        $body .= Vigilante_Email_Template::button(
+            admin_url( 'profile.php#password' ),
+            __( 'Change your password', 'vigilante' )
+        );
+
+        Vigilante_Email_Template::send( $user->user_email, $subject, __( 'Password expiry reminder', 'vigilante' ), $body );
     }
 
     /**

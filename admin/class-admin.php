@@ -1625,7 +1625,7 @@ class Vigilante_Admin {
                         <th scope="row"><?php esc_html_e( 'Login URL Slug', 'vigilante' ); ?></th>
                         <td>
                             <code><?php echo esc_url( home_url( '/' ) ); ?></code>
-                            <input type="text" name="login_security[custom_login_url]" id="vigilante_custom_login_url" value="<?php echo esc_attr( $options['custom_login_url'] ?? '' ); ?>" class="regular-text" placeholder="my-secret-login">
+                            <input type="text" name="login_security[custom_login_url]" id="vigilante_custom_login_url" value="<?php echo esc_attr( $options['custom_login_url'] ?? '' ); ?>" class="regular-text" placeholder="<?php esc_attr_e( 'my-secret-login', 'vigilante' ); ?>">
                             <p class="description">
                                 <?php esc_html_e( '&#9432; Leave empty to use default wp-login.php. Use only lowercase letters, numbers and hyphens.', 'vigilante' ); ?>
                             </p>
@@ -1970,6 +1970,26 @@ class Vigilante_Admin {
                             </div>
                         </div>
                         <p class="description"><?php esc_html_e( 'These users will not be required to use 2FA regardless of their role.', 'vigilante' ); ?></p>
+                    </td>
+                </tr>
+
+                <!-- Remember device option -->
+                <tr>
+                    <th scope="row"><?php esc_html_e( 'Remember device', 'vigilante' ); ?></th>
+                    <td>
+                        <label>
+                            <input type="checkbox" name="login_security[two_factor][allow_remember_device]" value="1" <?php checked( ! empty( $two_factor['allow_remember_device'] ) ); ?>>
+                            <?php esc_html_e( 'Allow users to skip 2FA verification on trusted devices', 'vigilante' ); ?>
+                        </label>
+                        <p class="description">
+                            <?php
+                            printf(
+                                /* translators: %d: Number of days */
+                                esc_html__( 'When enabled, users can check "Remember this device" on the verification screen to skip 2FA for %d days.', 'vigilante' ),
+                                absint( $two_factor['remember_device_days'] ?? 30 )
+                            );
+                            ?>
+                        </p>
                     </td>
                 </tr>
 
@@ -2499,6 +2519,7 @@ class Vigilante_Admin {
                                 <input type="checkbox" name="user_security[password_expiration][send_reminder]" value="1" <?php checked( ! empty( $password_exp['send_reminder'] ) ); ?>>
                                 <?php esc_html_e( 'Send email reminder when password is about to expire', 'vigilante' ); ?>
                             </label>
+                            <p class="description"><?php esc_html_e( 'The reminder is sent once when the warning period starts, using the same number of days configured above.', 'vigilante' ); ?></p>
                         </td>
                     </tr>
                     <tr>

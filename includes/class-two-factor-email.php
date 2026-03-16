@@ -708,6 +708,7 @@ class Vigilante_Two_Factor_Email {
                        required>
             </p>
 
+            <?php if ( ! empty( $this->options['allow_remember_device'] ) ) : ?>
             <p class="vigilante-2fa-field vigilante-2fa-remember">
                 <label>
                     <input type="checkbox" name="vigilante_2fa_remember" value="1">
@@ -720,6 +721,7 @@ class Vigilante_Two_Factor_Email {
                     ?>
                 </label>
             </p>
+            <?php endif; ?>
 
             <p class="vigilante-2fa-field vigilante-2fa-submit submit">
                 <input type="hidden" name="action" value="vigilante_2fa">
@@ -908,11 +910,13 @@ class Vigilante_Two_Factor_Email {
             )
         );
         $body .= Vigilante_Email_Template::info_box(
-            sprintf(
-                /* translators: %d: Remember days */
-                __( 'After entering your password, you will receive a 6-digit code via email. You can check "Remember this device" to skip verification for %d days.', 'vigilante' ),
-                $remember_days
-            )
+            ! empty( $this->options['allow_remember_device'] )
+                ? sprintf(
+                    /* translators: %d: Remember days */
+                    __( 'After entering your password, you will receive a 6-digit code via email. You can check "Remember this device" to skip verification for %d days.', 'vigilante' ),
+                    $remember_days
+                )
+                : __( 'After entering your password, you will receive a 6-digit code via email that you must enter to complete the login.', 'vigilante' )
         );
         $body .= Vigilante_Email_Template::small(
             sprintf(

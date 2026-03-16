@@ -76,6 +76,31 @@ class Vigilante_File_Integrity {
     private $max_scan_time = 60;
 
     /**
+     * Core files known to produce false positives in checksum comparison.
+     * These are skipped during core scanning (e.g. version.php is rewritten
+     * during auto-updates and localized installs, readme files vary by locale).
+     *
+     * @var array
+     */
+    private $core_known_false_positives = array(
+        'wp-includes/version.php',
+        'readme.html',
+        'license.txt',
+    );
+
+    /**
+     * Plugin files known to produce false positives in checksum comparison.
+     * Readme files frequently differ between WordPress.org API checksums and
+     * the actual installed version due to encoding, line endings, or locale.
+     *
+     * @var array
+     */
+    private $plugin_known_false_positives = array(
+        'readme.txt',
+        'readme.md',
+    );
+
+    /**
      * Constructor
      *
      * @param Vigilante_Settings          $settings     Settings instance.
@@ -268,6 +293,11 @@ class Vigilante_File_Integrity {
                 continue;
             }
 
+            // Skip known false positives (e.g. version.php, readme.html)
+            if ( in_array( $file, $this->core_known_false_positives, true ) ) {
+                continue;
+            }
+
             $results['scanned']++;
 
             if ( ! file_exists( $file_path ) ) {
@@ -396,6 +426,11 @@ class Vigilante_File_Integrity {
 
                 // Skip excluded extensions
                 if ( $this->is_extension_excluded( $file_path ) ) {
+                    continue;
+                }
+
+                // Skip known false positives (e.g. readme.txt, readme.md)
+                if ( in_array( $file, $this->plugin_known_false_positives, true ) ) {
                     continue;
                 }
 
@@ -534,6 +569,11 @@ class Vigilante_File_Integrity {
 
                 // Skip excluded extensions
                 if ( $this->is_extension_excluded( $file_path ) ) {
+                    continue;
+                }
+
+                // Skip known false positives (e.g. readme.txt, readme.md)
+                if ( in_array( $file, $this->plugin_known_false_positives, true ) ) {
                     continue;
                 }
 

@@ -207,6 +207,7 @@ class Vigilante_Settings {
                     'enforced_roles'       => array( 'administrator', 'editor' ),
                     'excluded_users'       => array(),
                     'remember_device_days' => 30,
+                    'allow_remember_device' => false,
                     'code_expiry_minutes'  => 10,
                     'max_attempts'         => 3,
                     'email_from_name'      => '',
@@ -349,7 +350,7 @@ class Vigilante_Settings {
                 'scan_uploads'            => true,
                 'auto_scan'               => true,
                 'scan_frequency'          => 'daily',
-                'notify_level'            => 'all',
+                'notify_level'            => 'suspicious_only',
                 'notify_email'            => '',
                 'excluded_paths'          => array(
                     'wp-content/cache',
@@ -572,6 +573,9 @@ class Vigilante_Settings {
                     'lockout_duration' => 1800,
                     'disable_xmlrpc'   => true,
                 ),
+                'file_integrity' => array(
+                    'notify_level' => 'suspicious_only',
+                ),
             ),
             
             'maximum' => array(
@@ -675,6 +679,9 @@ class Vigilante_Settings {
                         'allow_resend'          => true,
                         'auto_delete_days'      => 3,
                     ),
+                ),
+                'file_integrity' => array(
+                    'notify_level' => 'all',
                 ),
             ),
         );

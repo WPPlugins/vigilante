@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.5.1
+Stable tag: 1.5.2
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -67,7 +67,7 @@ Add a second verification step to your WordPress login. Choose the method that w
 * QR code setup directly in user profiles
 * 10 backup codes for emergency access if you lose your device
 * Configurable grace period for users to set up their authenticator app
-* Trusted devices feature - skip 2FA on recognized devices for configurable days
+* Trusted devices feature - optionally allow users to skip 2FA on recognized devices for 30 days
 * Role-based enforcement - require 2FA for administrators, editors, or any role
 * Exclude specific users from 2FA requirements
 * Admin tool to reset TOTP for users who lost their authenticator
@@ -249,7 +249,7 @@ All security modifications are automatically reverted. The .htaccess rules are r
 
 = How does two-factor authentication work? =
 
-Vigilant supports two 2FA methods. With the **authenticator app** (TOTP), you scan a QR code in your profile to link an app like Google Authenticator or Authy, then enter a 6-digit code from the app on every login. With **email codes**, you receive a one-time code via email after entering your password. You can optionally mark your device as trusted to skip 2FA for a configurable number of days.
+Vigilant supports two 2FA methods. With the **authenticator app** (TOTP), you scan a QR code in your profile to link an app like Google Authenticator or Authy, then enter a 6-digit code from the app on every login. With **email codes**, you receive a one-time code via email after entering your password. If enabled by the site administrator, you can mark your device as trusted to skip 2FA for 30 days.
 
 = What if I lose my phone or authenticator app? =
 
@@ -368,6 +368,15 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 9. Database Backup - Download full or partial database backups with table selection
 
 == Changelog ==
+
+= 1.5.2 =
+* New: Admin option to allow/disallow "Remember this device" checkbox on 2FA verification (disabled by default)
+* New: Password expiry email reminder - sends notification when warning period starts
+* Improved: File integrity scanner skips known false positives (version.php, readme files)
+* Improved: Default email notification level changed to "Suspicious only" for file integrity
+* Improved: Custom login URL placeholder is now translatable
+* Improved: Explanatory text for password expiry email reminder setting
+* Fix: Password expiry email reminder setting had no functional implementation
 
 = 1.5.1 =
 * Improved: Plugin rebranded to "Vigilant" for better international naming
@@ -533,6 +542,9 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.5.2 =
+2FA remember device now admin-controlled (disabled by default). Password expiry email reminders now work. File integrity scanner reduces false positives by skipping version.php and readme files. Default notification level is now "Suspicious only".
 
 = 1.5.0 =
 New TOTP authenticator app 2FA (Google Authenticator, Authy, etc.) alongside email codes. Backup codes, grace period, admin reset tool, QR setup in profiles, HTML emails, admin password change alerts, and email delivery fixes.

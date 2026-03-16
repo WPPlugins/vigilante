@@ -462,6 +462,7 @@ class Vigilante_Two_Factor_TOTP {
                        required>
             </p>
 
+            <?php if ( ! empty( $this->options['allow_remember_device'] ) ) : ?>
             <p class="vigilante-2fa-field vigilante-2fa-remember">
                 <label>
                     <input type="checkbox" name="vigilante_2fa_remember" value="1">
@@ -474,6 +475,7 @@ class Vigilante_Two_Factor_TOTP {
                     ?>
                 </label>
             </p>
+            <?php endif; ?>
 
             <p class="vigilante-2fa-field vigilante-2fa-submit submit">
                 <input type="hidden" name="action" value="vigilante_2fa">

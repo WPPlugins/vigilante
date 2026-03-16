@@ -144,6 +144,7 @@ class Vigilante_Deactivator {
             'vigilante_daily_maintenance',
             'vigilante_hourly_checks',
             'vigilante_file_integrity_scan',
+            'vigilante_password_expiry_reminder',
         );
 
         foreach ( $events as $event ) {
@@ -157,6 +158,7 @@ class Vigilante_Deactivator {
         wp_unschedule_hook( 'vigilante_daily_maintenance' );
         wp_unschedule_hook( 'vigilante_hourly_checks' );
         wp_unschedule_hook( 'vigilante_file_integrity_scan' );
+        wp_unschedule_hook( 'vigilante_password_expiry_reminder' );
     }
 
     /**
