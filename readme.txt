@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.5.2
+Stable tag: 1.5.3
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -368,6 +368,10 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 9. Database Backup - Download full or partial database backups with table selection
 
 == Changelog ==
+
+= 1.5.3 =
+* Fix: Plugin name in email header was not translatable
+* Fix: Overly broad bot detection patterns in PHP firewall that could block legitimate HTTP requests from plugins and external services
 
 = 1.5.2 =
 * New: Admin option to allow/disallow "Remember this device" checkbox on 2FA verification (disabled by default)

@@ -89,7 +89,7 @@ class Vigilante_Email_Template {
         // Header
         $html .= '<tr><td style="background:' . esc_attr( $header_bg ) . ';padding:18px 28px;">';
         $html .= '<table width="100%" cellpadding="0" cellspacing="0"><tr>';
-        $html .= '<td style="color:#ffffff;font-size:14px;font-weight:600;">Vigilant</td>';
+        $html .= '<td style="color:#ffffff;font-size:14px;font-weight:600;">' . esc_html__( 'Vigilant', 'vigilant' ) . '</td>';
         $html .= '<td align="right" style="color:rgba(255,255,255,0.6);font-size:12px;">' . esc_html( $site_name ) . '</td>';
         $html .= '</tr></table>';
         $html .= '</td></tr>';
