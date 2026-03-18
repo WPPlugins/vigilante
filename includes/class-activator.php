@@ -323,15 +323,6 @@ class Vigilante_Activator {
         if ( ! empty( $options['require_comment_moderation'] ) ) {
             update_option( 'comment_moderation', 1 );
         }
-
-        // Close comments on old posts
-        if ( ! empty( $options['close_old_comments'] ) ) {
-            update_option( 'close_comments_for_old_posts', 1 );
-            $close_days = ! empty( $options['close_comments_after_days'] ) 
-                ? intval( $options['close_comments_after_days'] ) 
-                : 30;
-            update_option( 'close_comments_days_old', $close_days );
-        }
     }
 
     /**

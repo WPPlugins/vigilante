@@ -324,7 +324,7 @@ class Vigilante_Settings {
                 'disable_pingbacks'       => true,
                 'disable_trackbacks'      => true,
                 'require_comment_moderation' => true,
-                'close_old_comments'      => true,
+                'close_old_comments'      => false,
                 'close_comments_after_days' => 30,
                 'honeypot_comments'       => true,
                 
@@ -645,6 +645,8 @@ class Vigilante_Settings {
                 'wp_hardening' => array(
                     'disallow_file_edit'  => true,
                     'disallow_file_mods'  => true,
+                    'close_old_comments'  => true,
+                    'close_comments_after_days' => 30,
                 ),
                 'user_security' => array(
                     'admin_monitoring' => array(

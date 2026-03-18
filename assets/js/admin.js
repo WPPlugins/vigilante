@@ -1619,7 +1619,7 @@
                         $.each(data.core, function(i, table) {
                             coreHtml += '<label class="vigilante-db-table-label">';
                             coreHtml += '<input type="checkbox" class="vigilante-db-table-check" value="' + table.name + '" checked>';
-                            coreHtml += '<span class="vigilante-db-table-name">' + table.short + '</span>';
+                            coreHtml += '<span class="vigilante-db-table-name" title="' + table.name + '">' + table.short + '</span>';
                             coreHtml += '<span class="vigilante-db-table-meta">' + table.rows + ' rows &middot; ' + table.size + '</span>';
                             coreHtml += '</label>';
                             totalSize += table.bytes;
@@ -1632,7 +1632,7 @@
                         $.each(data.other, function(i, table) {
                             otherHtml += '<label class="vigilante-db-table-label">';
                             otherHtml += '<input type="checkbox" class="vigilante-db-table-check" value="' + table.name + '" checked>';
-                            otherHtml += '<span class="vigilante-db-table-name">' + table.short + '</span>';
+                            otherHtml += '<span class="vigilante-db-table-name" title="' + table.name + '">' + table.short + '</span>';
                             otherHtml += '<span class="vigilante-db-table-meta">' + table.rows + ' rows &middot; ' + table.size + '</span>';
                             otherHtml += '</label>';
                             totalSize += table.bytes;

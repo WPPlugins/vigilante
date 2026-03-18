@@ -60,9 +60,9 @@ class Vigilante_Comment_Security {
             add_filter( 'pings_open', '__return_false', 9999 );
         }
 
-        // Close old comments
+        // Close old comments (high priority to override WP native if needed)
         if ( ! empty( $this->options['close_old_comments'] ) ) {
-            add_filter( 'comments_open', array( $this, 'close_old_comments' ), 10, 2 );
+            add_filter( 'comments_open', array( $this, 'close_old_comments' ), 9999, 2 );
         }
 
         // Honeypot
@@ -118,19 +118,24 @@ class Vigilante_Comment_Security {
      * @return bool
      */
     public function close_old_comments( $open, $post_id ) {
-        if ( ! $open ) {
-            return $open;
-        }
-
-        $days = absint( $this->options['close_after_days'] ?? 30 );
         $post = get_post( $post_id );
 
         if ( ! $post ) {
             return $open;
         }
 
+        // Don't close comments on WooCommerce products (reviews)
+        if ( 'product' === $post->post_type ) {
+            return 'open' === $post->comment_status;
+        }
+
+        if ( ! $open ) {
+            return $open;
+        }
+
+        $days = absint( $this->options['close_after_days'] ?? 30 );
         $post_date = strtotime( $post->post_date );
-        $cutoff = strtotime( "-{$days} days" );
+        $cutoff    = strtotime( "-{$days} days" );
 
         if ( $post_date < $cutoff ) {
             return false;

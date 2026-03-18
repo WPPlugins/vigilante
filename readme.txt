@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.5.3
+Stable tag: 1.5.4
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -369,6 +369,12 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 
 == Changelog ==
 
+= 1.5.4 =
+* Fix: Close old comments setting no longer blocks WooCommerce product reviews
+* Fix: Email header plugin name was not translatable due to wrong text domain
+* Improved: Close old comments disabled by default (only active in Maximum preset)
+* Improved: Database tables list in backup tool now has scroll, zebra striping, and better layout
+
 = 1.5.3 =
 * Fix: Plugin name in email header was not translatable
 * Fix: Overly broad bot detection patterns in PHP firewall that could block legitimate HTTP requests from plugins and external services
@@ -546,6 +552,9 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.5.4 =
+WooCommerce compatibility: close old comments no longer blocks product reviews. Email header translation fix. Database backup table list visual improvements.
 
 = 1.5.2 =
 2FA remember device now admin-controlled (disabled by default). Password expiry email reminders now work. File integrity scanner reduces false positives by skipping version.php and readme files. Default notification level is now "Suspicious only".
