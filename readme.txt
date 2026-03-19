@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, protection
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.5.4
+Stable tag: 1.5.5
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ Premium WordPress Security - 100% FREE: Firewall, 2FA, Security Headers, Login a
 
 == Description ==
 
-### Premium Security, Zero Cost
+### Premium Security. Zero Cost.
 
 Vigilant provides enterprise-level WordPress security features completely free. No premium version, no upsells, no hidden features behind paywalls.
 
@@ -369,6 +369,9 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 
 == Changelog ==
 
+= 1.5.5 =
+* Fix: Submenu links (Activity Log, File Integrity) showing blank page on some hosting environments
+
 = 1.5.4 =
 * Fix: Close old comments setting no longer blocks WooCommerce product reviews
 * Fix: Email header plugin name was not translatable due to wrong text domain
@@ -552,6 +555,9 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.5.5 =
+Fixed submenu links showing blank page on some hosts.
 
 = 1.5.4 =
 WooCommerce compatibility: close old comments no longer blocks product reviews. Email header translation fix. Database backup table list visual improvements.

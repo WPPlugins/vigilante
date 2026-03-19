@@ -101,6 +101,7 @@ class Vigilante_Admin {
      */
     private function init_hooks() {
         add_action( 'admin_menu', array( $this, 'add_menu' ) );
+        add_action( 'admin_init', array( $this, 'redirect_submenu_shortcuts' ) );
         add_action( 'admin_init', array( $this, 'register_settings' ) );
         add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
         add_action( 'admin_notices', array( $this, 'show_admin_notices' ) );
@@ -297,9 +298,9 @@ class Vigilante_Admin {
     }
 
     /**
-     * Redirect submenu shortcuts to the corresponding tab
+     * Redirect submenu shortcuts early, before headers are sent
      */
-    public function redirect_to_tab() {
+    public function redirect_submenu_shortcuts() {
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Just reading page slug for redirect
         $page = isset( $_GET['page'] ) ? sanitize_key( $_GET['page'] ) : '';
 
@@ -311,6 +312,24 @@ class Vigilante_Admin {
         if ( isset( $tab_map[ $page ] ) ) {
             wp_safe_redirect( admin_url( 'admin.php?page=vigilante&tab=' . $tab_map[ $page ] ) );
             exit;
+        }
+    }
+
+    /**
+     * Fallback redirect for submenu shortcuts (JS-based)
+     */
+    public function redirect_to_tab() {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Just reading page slug for redirect
+        $page = isset( $_GET['page'] ) ? sanitize_key( $_GET['page'] ) : '';
+
+        $tab_map = array(
+            'vigilante-activity-log'   => 'activity-log',
+            'vigilante-file-integrity' => 'file-integrity',
+        );
+
+        if ( isset( $tab_map[ $page ] ) ) {
+            $url = admin_url( 'admin.php?page=vigilante&tab=' . $tab_map[ $page ] );
+            echo '<script>window.location.replace(' . wp_json_encode( esc_url( $url ) ) . ');</script>';
         }
     }
 
