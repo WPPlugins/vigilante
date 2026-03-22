@@ -3,7 +3,7 @@
  * Plugin Name: Vigilant
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Complete security solution for WordPress. Firewall, 2FA, security headers, login protection, file integrity monitoring, activity logging and more.
- * Version: 1.5.5
+ * Version: 1.6.0
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * Text Domain: vigilante
@@ -24,7 +24,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants
  */
-define( 'VIGILANTE_VERSION', '1.5.5' );
+define( 'VIGILANTE_VERSION', '1.6.0' );
 define( 'VIGILANTE_PLUGIN_FILE', __FILE__ );
 define( 'VIGILANTE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'VIGILANTE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -335,6 +335,25 @@ final class Vigilante_Main {
         // Clean expired 2FA codes and trusted devices
         $this->database->cleanup_expired_2fa_codes();
         $this->database->cleanup_expired_trusted_devices();
+
+        // Remove sensitive files (readme.html, license.txt, licencia.txt)
+        // WordPress core updates recreate these files, so we clean them daily
+        $advanced = $this->settings->get_section( 'advanced' );
+        if ( ! empty( $advanced['remove_readme'] ) ) {
+            $readme_path = ABSPATH . 'readme.html';
+            if ( file_exists( $readme_path ) ) {
+                wp_delete_file( $readme_path );
+            }
+        }
+        if ( ! empty( $advanced['remove_license'] ) ) {
+            $license_files = array( 'license.txt', 'licencia.txt' );
+            foreach ( $license_files as $license_file ) {
+                $license_path = ABSPATH . $license_file;
+                if ( file_exists( $license_path ) ) {
+                    wp_delete_file( $license_path );
+                }
+            }
+        }
 
         // Log maintenance
         $this->activity_log->log( 'system', 'maintenance', __( 'Daily maintenance completed', 'vigilante' ) );

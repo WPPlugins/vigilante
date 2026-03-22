@@ -20,7 +20,8 @@
     "ZnNvY2tvcGVuKA==": "fsockopen()",
     "JF9SRVFVRVNUWw==": "$_REQUEST access",
     "JF9HRVRb": "$_GET access",
-    "JF9QT1NUWw==": "$_POST access"
+    "JF9QT1NUWw==": "$_POST access",
+    "cGhwaW5mbyg=": "phpinfo()"
   },
   "strict_fragments": {
     "ev": "ZXZhbA==",

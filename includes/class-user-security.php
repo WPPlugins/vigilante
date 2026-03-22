@@ -86,6 +86,13 @@ class Vigilante_User_Security {
             add_filter( 'registration_errors', array( $this, 'validate_registration_password' ), 10, 3 );
         }
 
+        // Prevent display name matching login username
+        // Also enforced during Under Attack mode regardless of setting
+        $under_attack = get_option( 'vigilante_under_attack_mode', array() );
+        if ( ! empty( $this->options['prevent_display_name_login_match'] ) || ! empty( $under_attack['active'] ) ) {
+            add_action( 'user_profile_update_errors', array( $this, 'validate_display_name' ), 10, 3 );
+        }
+
         // Log user changes and admin monitoring
         add_action( 'profile_update', array( $this, 'log_profile_update' ), 10, 2 );
         add_action( 'user_register', array( $this, 'log_user_register' ) );
@@ -334,6 +341,47 @@ class Vigilante_User_Security {
         return $endpoints;
     }
 
+    // =========================================================================
+    // Display Name Protection - Prevent display name matching login
+    // =========================================================================
+
+    /**
+     * Prevent users from saving a display name that matches their login username
+     *
+     * The display name is publicly visible (author archives, comments, REST API).
+     * If it matches the login username, the login is exposed to attackers.
+     *
+     * @param WP_Error $errors Error object.
+     * @param bool     $update Whether this is an update.
+     * @param WP_User  $user   User object.
+     */
+    public function validate_display_name( $errors, $update, $user ) {
+        if ( ! $update || ! isset( $user->ID ) ) {
+            return;
+        }
+
+        // Get the display name being saved
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing
+        $display_name = isset( $_POST['display_name'] ) ? sanitize_text_field( wp_unslash( $_POST['display_name'] ) ) : '';
+
+        if ( empty( $display_name ) ) {
+            return;
+        }
+
+        // Get the actual login username
+        $user_data = get_userdata( $user->ID );
+        if ( ! $user_data ) {
+            return;
+        }
+
+        if ( strcasecmp( $display_name, $user_data->user_login ) === 0 ) {
+            $errors->add(
+                'display_name_login_match',
+                __( '<strong>Error</strong>: Your display name cannot be the same as your login username. The display name is publicly visible and would expose your login credentials.', 'vigilante' )
+            );
+        }
+    }
+
     /**
      * Validate password strength
      *
@@ -459,6 +507,9 @@ class Vigilante_User_Security {
                 'old' => $old_user_data->display_name,
                 'new' => $user->display_name,
             );
+
+            // Invalidate cached display name check for dashboard recommendation
+            delete_transient( 'vigilante_exposed_display_names' );
         }
 
         // Determine severity - admin email change is always warning

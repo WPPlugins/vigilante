@@ -498,6 +498,17 @@ class Vigilante_Admin {
             }
         }
 
+        // Environment checks (5 points) - penalize insecure server configuration
+        $max_score += 5;
+        $env_score = 5;
+
+        // WP_DEBUG active in production is a security risk (exposes paths, errors)
+        if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+            $env_score -= 5;
+        }
+
+        $score += max( 0, $env_score );
+
         return $max_score > 0 ? round( ( $score / $max_score ) * 100 ) : 0;
     }
 
@@ -611,6 +622,31 @@ class Vigilante_Admin {
             );
         }
 
+        // High: WP_DEBUG active in production (regardless of Vigilante settings)
+        if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
+            $recommendations[] = array(
+                'icon'     => 'warning',
+                'priority' => 'high',
+                'message'  => __( 'WP_DEBUG is active. Debug mode exposes sensitive information and should be disabled in production.', 'vigilante' ),
+            );
+        }
+
+        // Low: Users with display name matching login username (only if user security active)
+        if ( ! empty( $options['modules']['user_security'] ) ) {
+            $exposed_users = $this->get_users_with_exposed_login();
+            if ( ! empty( $exposed_users ) ) {
+                $recommendations[] = array(
+                    'icon'     => 'admin-users',
+                    'priority' => 'low',
+                    'message'  => sprintf(
+                        /* translators: %s: Comma-separated list of usernames */
+                        __( 'These users have their login username as display name (publicly visible): %s', 'vigilante' ),
+                        implode( ', ', $exposed_users )
+                    ),
+                );
+            }
+        }
+
         // Sort by priority
         $priority_order = array( 'critical' => 0, 'high' => 1, 'medium' => 2, 'low' => 3 );
         usort( $recommendations, function( $a, $b ) use ( $priority_order ) {
@@ -618,6 +654,40 @@ class Vigilante_Admin {
         } );
 
         return $recommendations;
+    }
+
+    /**
+     * Get users whose display name matches their login username
+     *
+     * Limited to administrators and editors for performance and relevance.
+     * Cached with transient to avoid repeated queries on every dashboard load.
+     *
+     * @return array Array of usernames with exposed login.
+     */
+    private function get_users_with_exposed_login() {
+        $cache_key = 'vigilante_exposed_display_names';
+        $cached = get_transient( $cache_key );
+
+        if ( false !== $cached ) {
+            return $cached;
+        }
+
+        $exposed = array();
+        $users = get_users( array(
+            'role__in' => array( 'administrator', 'editor' ),
+            'fields'   => array( 'ID', 'user_login', 'display_name' ),
+        ) );
+
+        foreach ( $users as $user ) {
+            if ( strcasecmp( $user->display_name, $user->user_login ) === 0 ) {
+                $exposed[] = $user->user_login;
+            }
+        }
+
+        // Cache for 12 hours
+        set_transient( $cache_key, $exposed, 12 * HOUR_IN_SECONDS );
+
+        return $exposed;
     }
 
     /**
@@ -1540,7 +1610,7 @@ class Vigilante_Admin {
                         <td>
                             <label>
                                 <input type="checkbox" name="firewall[protect_sensitive_files]" value="1" <?php checked( ! empty( $options['protect_sensitive_files'] ) ); ?>>
-                                <?php esc_html_e( 'Block access to .sql, .bak, .log, .ini, readme.html, license.txt', 'vigilante' ); ?>
+                                <?php esc_html_e( 'Block access to .sql, .bak, .log, .ini, readme.html, license.txt, licencia.txt', 'vigilante' ); ?>
                             </label>
                         </td>
                     </tr>
@@ -2338,6 +2408,16 @@ class Vigilante_Admin {
                                 <input type="checkbox" name="user_security[block_author_scanning]" value="1" <?php checked( ! empty( $options['block_author_scanning'] ) ); ?>>
                                 <?php esc_html_e( 'Prevent username discovery via ?author=N URLs', 'vigilante' ); ?>
                             </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Display Name Protection', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="user_security[prevent_display_name_login_match]" value="1" <?php checked( ! empty( $options['prevent_display_name_login_match'] ) ); ?>>
+                                <?php esc_html_e( 'Prevent users from saving a display name that matches their login username', 'vigilante' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( 'The display name is publicly visible and should not reveal the login username.', 'vigilante' ); ?></p>
                         </td>
                     </tr>
                 </table>

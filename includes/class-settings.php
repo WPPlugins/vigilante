@@ -253,6 +253,7 @@ class Vigilante_Settings {
                 'block_author_scanning'   => true,
                 'force_strong_passwords'  => true,
                 'min_password_length'     => 12,
+                'prevent_display_name_login_match' => true,
                 
                 // Admin monitoring
                 'admin_monitoring'        => array(
@@ -573,6 +574,9 @@ class Vigilante_Settings {
                     'lockout_duration' => 1800,
                     'disable_xmlrpc'   => true,
                 ),
+                'user_security' => array(
+                    'prevent_display_name_login_match' => true,
+                ),
                 'file_integrity' => array(
                     'notify_level' => 'suspicious_only',
                 ),
@@ -649,6 +653,7 @@ class Vigilante_Settings {
                     'close_comments_after_days' => 30,
                 ),
                 'user_security' => array(
+                    'prevent_display_name_login_match' => true,
                     'admin_monitoring' => array(
                         'alert_new_admin'              => true,
                         'alert_admin_email_change'     => true,

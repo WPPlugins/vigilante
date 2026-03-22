@@ -433,7 +433,7 @@ class Vigilante_Firewall {
             '/wp-config\.php$/i',
             '/wp-config-sample\.php$/i',
             '/readme\.html$/i',
-            '/license\.txt$/i',
+            '/licen(se|cia)\.txt$/i',
             '/xmlrpc\.php$/i', // If XML-RPC is disabled
             '/\.git/i',
             '/\.svn/i',

@@ -228,18 +228,21 @@ class Vigilante_Activator {
         $advanced = $settings->get_section( 'advanced' );
 
         // Remove readme.html
-        if ( ! empty( $advanced['remove_readme_html'] ) ) {
+        if ( ! empty( $advanced['remove_readme'] ) ) {
             $readme_path = ABSPATH . 'readme.html';
             if ( file_exists( $readme_path ) ) {
                 wp_delete_file( $readme_path );
             }
         }
 
-        // Remove license.txt
-        if ( ! empty( $advanced['remove_license_txt'] ) ) {
-            $license_path = ABSPATH . 'license.txt';
-            if ( file_exists( $license_path ) ) {
-                wp_delete_file( $license_path );
+        // Remove license.txt / licencia.txt (Spanish locale)
+        if ( ! empty( $advanced['remove_license'] ) ) {
+            $license_files = array( 'license.txt', 'licencia.txt' );
+            foreach ( $license_files as $license_file ) {
+                $license_path = ABSPATH . $license_file;
+                if ( file_exists( $license_path ) ) {
+                    wp_delete_file( $license_path );
+                }
             }
         }
     }

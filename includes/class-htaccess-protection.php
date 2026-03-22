@@ -299,7 +299,7 @@ class Vigilante_Htaccess_Protection {
             
             // Also block common WordPress sensitive files
             $rules[] = '# Block access to WordPress sensitive files';
-            $rules[] = '<FilesMatch "^(readme\.html|license\.txt|debug\.log|error_log|php_error\.log|\.htaccess)$">';
+            $rules[] = '<FilesMatch "^(readme\.html|license\.txt|licencia\.txt|debug\.log|error_log|php_error\.log|\.htaccess)$">';
             $rules[] = '    <IfModule mod_authz_core.c>';
             $rules[] = '        Require all denied';
             $rules[] = '    </IfModule>';

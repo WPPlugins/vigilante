@@ -407,6 +407,7 @@ trait Vigilante_Admin_Ajax {
             'force_strong_passwords'   => ! empty( $user['force_strong_passwords'] ),
             'min_password_length'      => isset( $user['min_password_length'] ) ? absint( $user['min_password_length'] ) : 12,
             'block_author_scanning'    => ! empty( $user['block_author_scanning'] ),
+            'prevent_display_name_login_match' => ! empty( $user['prevent_display_name_login_match'] ),
         );
 
         // Admin monitoring

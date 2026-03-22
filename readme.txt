@@ -1,10 +1,10 @@
 === Vigilant - 100% Free Security Suite: Firewall, 2FA, Login, Headers, Scanner…   ===
 Contributors: fernandot, ayudawp
-Tags: security, firewall, 2fa, malware, protection
+Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.5.5
+Stable tag: 1.6.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -116,6 +116,7 @@ Comprehensive user account protection:
 * Email verification for new registrations
 * Registration approval workflow - manually approve new users
 * Admin account monitoring - alerts for new admins, email changes, password changes, privilege escalation
+* Display name protection - prevent exposing login username publicly
 
 **Security Headers**
 
@@ -141,6 +142,8 @@ Detect unauthorized changes to your files:
 * Extra file detection in plugins and themes (files not in original distribution)
 * Two-level detection: strict obfuscation combos for plugins, broad patterns for uploads
 * Uploads directory scanning for PHP files, double extensions, and .htaccess
+* Root directory scanning for non-core PHP files (common attack vector)
+* Smart .htaccess classification in uploads - distinguishes dangerous rules from protective ones
 * String concatenation obfuscation detection
 * Configurable notification levels (all issues, suspicious only, or disabled)
 * Ignore list to dismiss known files from results
@@ -171,6 +174,8 @@ Track everything happening on your site:
 Additional security measures:
 
 * wp-config.php security constants (DISALLOW_FILE_EDIT, etc.)
+* WP_DEBUG detection - dashboard warning when debug mode is active in production
+* Automatic removal of readme.html, license.txt, and licencia.txt (daily cleanup)
 * Database prefix security check and one-click change tool
 * Comment spam protection with honeypot fields
 * Disable pingbacks and trackbacks
@@ -369,6 +374,17 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 
 == Changelog ==
 
+= 1.6.0 =
+* New: Root directory scanning in file integrity - detects non-core PHP files in WordPress root (common attack vector)
+* New: phpinfo() detection pattern in file integrity scanner
+* New: WP_DEBUG active warning in security dashboard with score penalty
+* New: Display name protection - prevents saving display name matching login username (User Security)
+* New: Dashboard recommendation when users have display name equal to login
+* New: Smart .htaccess classification in uploads - dangerous rules flagged as suspicious, protective rules as additional with content summary
+* Fix: readme.html and license.txt were never deleted due to mismatched setting keys
+* Fix: Sensitive file cleanup now runs daily (WordPress core updates recreate these files)
+* Fix: Added licencia.txt (Spanish locale) to sensitive file deletion, firewall blocking, and htaccess protection
+
 = 1.5.5 =
 * Fix: Submenu links (Activity Log, File Integrity) showing blank page on some hosting environments
 
@@ -555,6 +571,9 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.6.0 =
+Root directory scanning, phpinfo() detection, smart .htaccess classification in uploads. WP_DEBUG dashboard warning. Display name protection. Fixed readme.html/license.txt deletion bug and added licencia.txt support.
 
 = 1.5.5 =
 Fixed submenu links showing blank page on some hosts.

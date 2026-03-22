@@ -86,6 +86,7 @@ class Vigilante_File_Integrity {
         'wp-includes/version.php',
         'readme.html',
         'license.txt',
+        'licencia.txt',
     );
 
     /**
@@ -98,6 +99,30 @@ class Vigilante_File_Integrity {
     private $plugin_known_false_positives = array(
         'readme.txt',
         'readme.md',
+    );
+
+    /**
+     * Legitimate non-PHP files commonly found in WordPress root.
+     * These are reported as 'additional' (informational), not suspicious.
+     * Dotfiles (e.g. .htaccess) are skipped entirely by the root scanner.
+     *
+     * @var array
+     */
+    private $known_safe_root_files = array(
+        'robots.txt',
+        'security.txt',
+        'humans.txt',
+        'llms.txt',
+        'llms-full.txt',
+        'ads.txt',
+        'app-ads.txt',
+        'favicon.ico',
+        'favicon.png',
+        'favicon.svg',
+        'apple-touch-icon.png',
+        'apple-touch-icon-precomposed.png',
+        'sitemap.xml',
+        'sitemap_index.xml',
     );
 
     /**
@@ -185,13 +210,22 @@ class Vigilante_File_Integrity {
         // PHP files in uploads are almost always malware
         if ( ! empty( $options['scan_uploads'] ) && ! $this->is_time_exceeded() ) {
             $upload_results = $this->scan_uploads();
-            $results['suspicious'] = array_merge( $results['suspicious'], $upload_results );
+            $results['suspicious'] = array_merge( $results['suspicious'], $upload_results['suspicious'] );
+            $results['extra'] = array_merge( $results['extra'], $upload_results['extra'] );
         }
 
         // Scan core files
         if ( ! empty( $options['scan_core'] ) && ! $this->is_time_exceeded() ) {
             $core_results = $this->scan_core_files();
             $results = $this->merge_results( $results, $core_results );
+        }
+
+        // Scan root directory for non-core files (PHP = suspicious, others = additional)
+        // Runs after core scan so checksums are already cached
+        if ( ! empty( $options['scan_core'] ) && ! $this->is_time_exceeded() ) {
+            $root_results = $this->scan_root_files();
+            $results['suspicious'] = array_merge( $results['suspicious'], $root_results['suspicious'] );
+            $results['extra'] = array_merge( $results['extra'], $root_results['extra'] );
         }
 
         // Scan plugins
@@ -323,6 +357,124 @@ class Vigilante_File_Integrity {
         }
 
         return $results;
+    }
+
+    /**
+     * Scan WordPress root directory for non-core files
+     *
+     * Compares files in ABSPATH (non-recursive) against the official core
+     * checksums list. PHP files not in the core distribution are flagged as
+     * suspicious (common attack vector: info.php, shell.php, backdoors).
+     * Non-PHP files not in the known safe list are flagged as extra/additional.
+     * Dotfiles and known safe files (robots.txt, etc.) are skipped.
+     *
+     * @return array Array with 'suspicious' and 'extra' sub-arrays.
+     */
+    private function scan_root_files() {
+        $found = array(
+            'suspicious' => array(),
+            'extra'      => array(),
+        );
+
+        // Get core checksums to know which root files are legitimate
+        $checksums = $this->get_core_checksums();
+        if ( is_wp_error( $checksums ) ) {
+            return $found;
+        }
+
+        // Build list of known core root files from checksums (only root-level, no directory prefix)
+        $core_root_files = array();
+        foreach ( array_keys( $checksums ) as $file ) {
+            // Only root-level files (no directory separator)
+            if ( false === strpos( $file, '/' ) ) {
+                $core_root_files[] = $file;
+            }
+        }
+
+        // Also add wp-config.php which is not in checksums but is core
+        $core_root_files[] = 'wp-config.php';
+
+        $php_extensions = array( 'php', 'php3', 'php4', 'php5', 'php7', 'phtml', 'phar', 'phps' );
+
+        // Scan only direct children of ABSPATH (not recursive)
+        $root_path = untrailingslashit( ABSPATH );
+        $handle = opendir( $root_path );
+
+        if ( ! $handle ) {
+            return $found;
+        }
+
+        while ( false !== ( $entry = readdir( $handle ) ) ) {
+            if ( $this->is_time_exceeded() ) {
+                break;
+            }
+
+            // Skip . and ..
+            if ( '.' === $entry || '..' === $entry ) {
+                continue;
+            }
+
+            // Skip dotfiles (.htaccess, .user.ini, .env, etc.) — handled by firewall protection
+            if ( 0 === strpos( $entry, '.' ) ) {
+                continue;
+            }
+
+            $full_path = $root_path . '/' . $entry;
+
+            // Skip directories — we only care about files in root
+            if ( is_dir( $full_path ) ) {
+                continue;
+            }
+
+            // Skip if this is a known core file
+            if ( in_array( $entry, $core_root_files, true ) ) {
+                continue;
+            }
+
+            // Skip excluded paths
+            if ( $this->is_path_excluded( $full_path ) ) {
+                continue;
+            }
+
+            // Skip known safe non-PHP root files
+            if ( in_array( strtolower( $entry ), $this->known_safe_root_files, true ) ) {
+                continue;
+            }
+
+            $extension = strtolower( pathinfo( $entry, PATHINFO_EXTENSION ) );
+
+            if ( in_array( $extension, $php_extensions, true ) ) {
+                // PHP file not in core = suspicious
+                $reason = __( 'Non-core PHP file in WordPress root directory', 'vigilante' );
+
+                // Scan content for specific patterns
+                if ( filesize( $full_path ) < 512000 ) {
+                    $content = file_get_contents( $full_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+                    $pattern = $this->detect_suspicious_pattern( $content );
+                    if ( $pattern ) {
+                        /* translators: %s: Suspicious pattern found */
+                        $reason = sprintf( __( 'Non-core PHP in root with suspicious code: %s', 'vigilante' ), $pattern );
+                    }
+                }
+
+                $found['suspicious'][] = array(
+                    'file'   => $entry,
+                    'type'   => 'php_in_root',
+                    'reason' => $reason,
+                );
+            } else {
+                // Non-PHP, non-known-safe file = additional (informational)
+                $found['extra'][] = array(
+                    'file'   => $entry,
+                    'type'   => 'extra_root',
+                    'reason' => __( 'Non-core file in WordPress root directory', 'vigilante' ),
+                );
+            }
+        }
+
+        closedir( $handle );
+
+        return $found;
     }
 
     /**
@@ -666,10 +818,13 @@ class Vigilante_File_Integrity {
     /**
      * Scan uploads directory for suspicious files
      *
-     * @return array Array of suspicious files.
+     * @return array Array with 'suspicious' and 'extra' sub-arrays.
      */
     private function scan_uploads() {
-        $suspicious = array();
+        $found = array(
+            'suspicious' => array(),
+            'extra'      => array(),
+        );
         $upload_dir = wp_upload_dir();
         $base_dir = $upload_dir['basedir'];
         $max_files = 10000; // Increased limit for thorough scanning
@@ -679,7 +834,7 @@ class Vigilante_File_Integrity {
         $dangerous_extensions = array( 'php', 'php3', 'php4', 'php5', 'php7', 'phtml', 'phar', 'phps' );
 
         if ( ! is_dir( $base_dir ) ) {
-            return $suspicious;
+            return $found;
         }
 
         try {
@@ -724,7 +879,7 @@ class Vigilante_File_Integrity {
                         }
                     }
 
-                    $suspicious[] = array(
+                    $found['suspicious'][] = array(
                         'file'   => $relative,
                         'type'   => 'php_in_uploads',
                         'reason' => $reason,
@@ -734,7 +889,7 @@ class Vigilante_File_Integrity {
 
                 // 2. Check for double extensions (image.php.jpg, file.phtml.png)
                 if ( preg_match( '/\.(' . implode( '|', $dangerous_extensions ) . ')\.[a-z]{2,4}$/i', $basename ) ) {
-                    $suspicious[] = array(
+                    $found['suspicious'][] = array(
                         'file'   => $relative,
                         'type'   => 'double_extension',
                         'reason' => __( 'Double extension detected (possible disguised executable)', 'vigilante' ),
@@ -742,20 +897,109 @@ class Vigilante_File_Integrity {
                     continue;
                 }
 
-                // 3. Check for .htaccess files in uploads (common attack vector)
+                // 3. Check for .htaccess files in uploads
+                // Read content to classify: dangerous rules = suspicious, protective rules = extra
                 if ( '.htaccess' === $basename ) {
-                    $suspicious[] = array(
-                        'file'   => $relative,
-                        'type'   => 'htaccess_in_uploads',
-                        'reason' => __( '.htaccess file in uploads directory (may override security rules)', 'vigilante' ),
-                    );
+                    $htaccess_result = $this->classify_htaccess_in_uploads( $file_path, $relative );
+                    $found[ $htaccess_result['category'] ][] = $htaccess_result['item'];
                 }
             }
         } catch ( Exception $e ) {
             // Ignore iterator errors
         }
 
-        return $suspicious;
+        return $found;
+    }
+
+    /**
+     * Classify a .htaccess file found in uploads directory
+     *
+     * Reads the file content to determine if it contains dangerous rules
+     * (enabling PHP execution, rewriting to executables) or protective rules
+     * (deny access, disable indexes). Dangerous = suspicious, protective = extra.
+     *
+     * @param string $file_path Absolute file path.
+     * @param string $relative  Relative file path for display.
+     * @return array Array with 'category' ('suspicious' or 'extra') and 'item' data.
+     */
+    private function classify_htaccess_in_uploads( $file_path, $relative ) {
+        $content = '';
+
+        if ( filesize( $file_path ) < 65536 ) { // Only read files < 64KB
+            $content = file_get_contents( $file_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+        }
+
+        // If we can't read it or it's empty, treat as suspicious (unknown)
+        if ( empty( trim( $content ) ) ) {
+            return array(
+                'category' => 'suspicious',
+                'item'     => array(
+                    'file'   => $relative,
+                    'type'   => 'htaccess_in_uploads',
+                    'reason' => __( '.htaccess file in uploads directory (empty or unreadable)', 'vigilante' ),
+                ),
+            );
+        }
+
+        // Dangerous patterns: rules that enable code execution or rewrite to executables
+        $dangerous_patterns = array(
+            '/AddHandler\s+.*(php|cgi|pl|py)/i'          => 'AddHandler enabling script execution',
+            '/AddType\s+application\/x-httpd-php/i'       => 'AddType enabling PHP execution',
+            '/SetHandler\s+.*(php|cgi)/i'                 => 'SetHandler enabling script execution',
+            '/php_flag\s+engine\s+on/i'                   => 'PHP engine enabled',
+            '/php_admin_flag\s+engine\s+on/i'             => 'PHP admin engine enabled',
+            '/RewriteRule\s+.*\.(php|phtml|phar)/i'       => 'Rewrite rule targeting PHP files',
+            '/auto_prepend_file/i'                        => 'auto_prepend_file directive',
+            '/auto_append_file/i'                         => 'auto_append_file directive',
+        );
+
+        foreach ( $dangerous_patterns as $pattern => $label ) {
+            if ( preg_match( $pattern, $content ) ) {
+                return array(
+                    'category' => 'suspicious',
+                    'item'     => array(
+                        'file'   => $relative,
+                        'type'   => 'htaccess_in_uploads',
+                        /* translators: %s: Dangerous rule description */
+                        'reason' => sprintf( __( '.htaccess with dangerous rule: %s', 'vigilante' ), $label ),
+                    ),
+                );
+            }
+        }
+
+        // Identify what protective/benign rules it contains for informational display
+        $found_rules = array();
+
+        $benign_patterns = array(
+            '/Deny\s+from\s+all/i'             => 'Deny from all',
+            '/Require\s+all\s+denied/i'        => 'Require all denied',
+            '/Options\s+.*-Indexes/i'          => 'Options -Indexes',
+            '/Header\s+set/i'                  => 'Header rules',
+            '/ExpiresActive/i'                 => 'Expires/cache rules',
+            '/RewriteEngine/i'                 => 'Rewrite rules',
+            '/FilesMatch/i'                    => 'FilesMatch rules',
+            '/ForceType\s+application\/octet/i' => 'ForceType (force download)',
+        );
+
+        foreach ( $benign_patterns as $pattern => $label ) {
+            if ( preg_match( $pattern, $content ) ) {
+                $found_rules[] = $label;
+            }
+        }
+
+        $rules_summary = ! empty( $found_rules )
+            ? implode( ', ', $found_rules )
+            : __( 'Custom rules', 'vigilante' );
+
+        return array(
+            'category' => 'extra',
+            'item'     => array(
+                'file'   => $relative,
+                'type'   => 'htaccess_in_uploads',
+                /* translators: %s: Summary of rules found in the .htaccess file */
+                'reason' => sprintf( __( '.htaccess in uploads (likely from plugin). Contains: %s', 'vigilante' ), $rules_summary ),
+            ),
+        );
     }
 
     /**
