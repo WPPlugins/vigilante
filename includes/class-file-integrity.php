@@ -123,6 +123,30 @@ class Vigilante_File_Integrity {
         'apple-touch-icon-precomposed.png',
         'sitemap.xml',
         'sitemap_index.xml',
+        'bingsiteauth.xml',
+        'livesearchsiteauth.xml',
+        'google-site-verification.html',
+        'php.ini',
+    );
+
+    /**
+     * Legacy WordPress core files removed from newer versions but kept on
+     * existing installs to prevent breakage. These are dead code, not malware.
+     * Marked as 'extra' (additional) instead of 'suspicious' with advice to delete.
+     *
+     * @see https://core.trac.wordpress.org/ticket/48540
+     * @see https://core.trac.wordpress.org/ticket/18384
+     * @var array
+     */
+    private $legacy_core_root_files = array(
+        'wp-feed.php',
+        'wp-rss.php',
+        'wp-rss2.php',
+        'wp-rdf.php',
+        'wp-atom.php',
+        'wp-commentsrss2.php',
+        'wp-pass.php',
+        'wp-register.php',
     );
 
     /**
@@ -444,6 +468,16 @@ class Vigilante_File_Integrity {
             $extension = strtolower( pathinfo( $entry, PATHINFO_EXTENSION ) );
 
             if ( in_array( $extension, $php_extensions, true ) ) {
+                // Check if this is a legacy WordPress core file (removed from newer versions)
+                if ( in_array( $entry, $this->legacy_core_root_files, true ) ) {
+                    $found['extra'][] = array(
+                        'file'   => $entry,
+                        'type'   => 'legacy_core',
+                        'reason' => __( 'Legacy WordPress core file, removed in newer versions. Safe to delete.', 'vigilante' ),
+                    );
+                    continue;
+                }
+
                 // PHP file not in core = suspicious
                 $reason = __( 'Non-core PHP file in WordPress root directory', 'vigilante' );
 

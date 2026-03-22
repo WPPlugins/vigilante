@@ -109,6 +109,9 @@ class Vigilante_Admin {
         // Highlight correct submenu based on active tab
         add_filter( 'submenu_file', array( $this, 'highlight_submenu_tab' ) );
 
+        // Set browser tab title to show plugin name and active tab
+        add_filter( 'admin_title', array( $this, 'set_admin_page_title' ), 10, 2 );
+
         // AJAX handlers
         add_action( 'wp_ajax_vigilante_save_settings', array( $this, 'ajax_save_settings' ) );
         add_action( 'wp_ajax_vigilante_apply_preset', array( $this, 'ajax_apply_preset' ) );
@@ -359,6 +362,40 @@ class Vigilante_Admin {
         }
 
         return $submenu_file;
+    }
+
+    /**
+     * Set browser tab title to show plugin name and active tab
+     *
+     * Changes "Dashboard ‹ Site Name — WordPress" to
+     * "Vigilant > Dashboard ‹ Site Name — WordPress"
+     *
+     * @param string $admin_title Full admin title.
+     * @param string $title       Page title from add_menu_page/add_submenu_page.
+     * @return string Modified title.
+     */
+    public function set_admin_page_title( $admin_title, $title ) {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Reading page slug for title only
+        $page = isset( $_GET['page'] ) ? sanitize_key( $_GET['page'] ) : '';
+
+        // Only modify on Vigilante pages
+        if ( 0 !== strpos( $page, 'vigilante' ) ) {
+            return $admin_title;
+        }
+
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        $tab = isset( $_GET['tab'] ) ? sanitize_key( $_GET['tab'] ) : 'dashboard';
+
+        if ( isset( $this->tabs[ $tab ] ) ) {
+            $tab_label = $this->tabs[ $tab ];
+        } else {
+            $tab_label = __( 'Dashboard', 'vigilante' );
+        }
+
+        $plugin_title = 'Vigilant &rsaquo; ' . $tab_label;
+
+        // Replace the original page title portion
+        return str_replace( $title, $plugin_title, $admin_title );
     }
 
     /**

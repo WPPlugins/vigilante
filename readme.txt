@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.6.0
+Stable tag: 1.6.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -374,6 +374,11 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 
 == Changelog ==
 
+= 1.6.1 =
+* New: Legacy WordPress core file detection in root scanner (wp-feed.php, wp-pass.php, etc.) - marked as additional instead of suspicious
+* New: Browser tab title now shows plugin name and active tab (e.g. "Vigilant > Firewall")
+* Improved: Search engine verification files (BingSiteAuth.xml, LiveSearchSiteAuth.xml) and php.ini excluded from root directory scan
+
 = 1.6.0 =
 * New: Root directory scanning in file integrity - detects non-core PHP files in WordPress root (common attack vector)
 * New: phpinfo() detection pattern in file integrity scanner
@@ -571,6 +576,9 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.6.1 =
+Root scanner now recognizes legacy WordPress core files and search engine verification files. Browser tab shows plugin name and active tab.
 
 = 1.6.0 =
 Root directory scanning, phpinfo() detection, smart .htaccess classification in uploads. WP_DEBUG dashboard warning. Display name protection. Fixed readme.html/license.txt deletion bug and added licencia.txt support.
