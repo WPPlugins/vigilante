@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.6.1
+Stable tag: 1.7.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -374,6 +374,16 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 
 == Changelog ==
 
+= 1.7.0 =
+* New: Activity log search — find entries by IP, user agent, username, message, or any text. Minimum 3 characters, 400ms debounce. Works combined with existing type, severity, and method filters. Export respects active search and filters.
+* New: Activity log type and severity columns now display translated labels instead of raw database values.
+* Fix: Insecure username detection (admin, root, test, etc.) now checks all user roles, not just administrators. Consistent with username creation blocking which already prevents these names regardless of role.
+* Fix: Insecure username warning now always active, independent of the "block insecure usernames" setting. Previously, disabling the setting also silenced the warning.
+* Fix: Security score now penalizes installations with accounts using insecure usernames (-3 points).
+* Fix: Insecure usernames now appear in dashboard security recommendations with high priority.
+* Fix: Plugin name in browser tab titles is now translatable instead of hardcoded.
+* Fix: Activity log table no longer crushes the Message column on narrow screens. Uses auto layout with horizontal scroll instead of fixed layout.
+
 = 1.6.1 =
 * New: Legacy WordPress core file detection in root scanner (wp-feed.php, wp-pass.php, etc.) - marked as additional instead of suspicious
 * New: Browser tab title now shows plugin name and active tab (e.g. "Vigilant > Firewall")
@@ -576,6 +586,9 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.7.0 =
+Security score calculation updated. Accounts with common usernames (admin, root, test) now reduce your score and trigger a dashboard recommendation regardless of their role. Activity log includes a new search box.
 
 = 1.6.1 =
 Root scanner now recognizes legacy WordPress core files and search engine verification files. Browser tab shows plugin name and active tab.

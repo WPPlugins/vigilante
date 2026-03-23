@@ -20,6 +20,7 @@
             // Activity log pagination state
             this.logPage = 1;
             this.logPerPage = 20;
+            this.logSearchTimer = null;
         },
 
         /**
@@ -72,6 +73,9 @@
             // Activity log filters
             $(document).on('change', '#vigilante-log-type-filter, #vigilante-log-severity-filter, #vigilante-log-method-filter', this.handleLogFilter.bind(this));
             $(document).on('click', '#vigilante-log-refresh', this.handleLogFilter.bind(this));
+
+            // Activity log search (debounced, min 3 chars)
+            $(document).on('input', '#vigilante-log-search', this.handleLogSearch.bind(this));
 
             // Activity log pagination
             $(document).on('click', '#vigilante-log-pagination .vigilante-page-first', function() { Vigilante_Admin.goToLogPage('first'); });
@@ -1316,12 +1320,29 @@
         },
 
         /**
+         * Handle activity log search with debounce (400ms, min 3 chars)
+         */
+        handleLogSearch: function() {
+            var self = this;
+            clearTimeout(this.logSearchTimer);
+            this.logSearchTimer = setTimeout(function() {
+                var term = $('#vigilante-log-search').val().trim();
+                // Only search with 3+ chars, or clear search when empty
+                if (term.length >= 3 || term.length === 0) {
+                    self.logPage = 1;
+                    self.loadActivityLogs();
+                }
+            }, 400);
+        },
+
+        /**
          * Load activity logs via AJAX (with filters and pagination)
          */
         loadActivityLogs: function() {
             var type = $('#vigilante-log-type-filter').val();
             var severity = $('#vigilante-log-severity-filter').val();
             var method = $('#vigilante-log-method-filter').val();
+            var search = $('#vigilante-log-search').val();
 
             var data = {
                 action: 'vigilante_get_logs',
@@ -1334,6 +1355,10 @@
 
             if (method) {
                 data.request_method = method;
+            }
+
+            if (search && search.trim().length >= 3) {
+                data.search = search.trim();
             }
 
             $.ajax({
@@ -1416,6 +1441,9 @@
             }
 
             var self = this;
+            var typeLabels = (vigilanteAdmin.strings && vigilanteAdmin.strings.eventTypeLabels) || {};
+            var severityLabels = (vigilanteAdmin.strings && vigilanteAdmin.strings.severityLabels) || {};
+
             logs.forEach(function(log) {
                 var extraData = {};
                 if (log.extra_data) {
@@ -1436,6 +1464,9 @@
                     extra: extraData
                 };
 
+                var displayType = typeLabels[log.event_type] || log.event_type;
+                var displaySeverity = severityLabels[log.severity] || log.severity;
+
                 var methodHtml = '-';
                 if (log.request_method) {
                     methodHtml = '<span class="vigilante-method-label vigilante-method-' + self.escapeHtml(log.request_method.toLowerCase()) + '">' + self.escapeHtml(log.request_method) + '</span>';
@@ -1443,9 +1474,9 @@
 
                 var row = '<tr class="vigilante-severity-' + self.escapeHtml(log.severity) + '">';
                 row += '<td>' + self.escapeHtml(log.created_at) + '</td>';
-                row += '<td>' + self.escapeHtml(log.event_type) + '</td>';
+                row += '<td>' + self.escapeHtml(displayType) + '</td>';
                 row += '<td>' + methodHtml + '</td>';
-                row += '<td><span class="vigilante-badge vigilante-badge-' + self.escapeHtml(log.severity) + '">' + self.escapeHtml(log.severity) + '</span></td>';
+                row += '<td><span class="vigilante-badge vigilante-badge-' + self.escapeHtml(log.severity) + '">' + self.escapeHtml(displaySeverity) + '</span></td>';
                 row += '<td>' + self.escapeHtml(log.event_message) + '</td>';
                 row += '<td>' + self.escapeHtml(log.user_login || '-') + '</td>';
                 row += '<td><code>' + self.escapeHtml(log.ip_address) + '</code></td>';
@@ -1465,6 +1496,7 @@
             var type = $('#vigilante-log-type-filter').val();
             var severity = $('#vigilante-log-severity-filter').val();
             var method = $('#vigilante-log-method-filter').val();
+            var search = $('#vigilante-log-search').val();
 
             var data = {
                 action: 'vigilante_get_logs',
@@ -1481,6 +1513,9 @@
             }
             if (method && method !== '') {
                 data.request_method = method;
+            }
+            if (search && search.trim().length >= 3) {
+                data.search = search.trim();
             }
 
             $btn.prop('disabled', true).text(vigilanteAdmin.strings.exporting || 'Exporting...');

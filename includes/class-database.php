@@ -510,6 +510,7 @@ class Vigilante_Database {
             'event_type'     => '',
             'severity'       => '',
             'request_method' => '',
+            'search'         => '',
             'date_from'      => '',
             'date_to'        => '',
         );
@@ -521,6 +522,7 @@ class Vigilante_Database {
         $event_type     = sanitize_key( $args['event_type'] );
         $severity       = sanitize_key( $args['severity'] );
         $request_method = sanitize_text_field( $args['request_method'] );
+        $search         = sanitize_text_field( $args['search'] );
         
         // Use default dates for empty values (MySQL requires valid DATETIME)
         $date_from = ! empty( $args['date_from'] ) ? sanitize_text_field( $args['date_from'] ) : '1970-01-01 00:00:00';
@@ -530,8 +532,14 @@ class Vigilante_Database {
         $per_page = absint( $args['per_page'] );
         $offset   = ( absint( $args['page'] ) - 1 ) * $per_page;
 
-        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-        $results = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i WHERE (event_type = %s OR %s = '') AND (severity = %s OR %s = '') AND (request_method = %s OR %s = '') AND created_at >= %s AND created_at <= %s ORDER BY created_at DESC LIMIT %d OFFSET %d", $table, $event_type, $event_type, $severity, $severity, $request_method, $request_method, $date_from, $date_to, $per_page, $offset ) );
+        if ( ! empty( $search ) ) {
+            $like = '%' . $this->wpdb->esc_like( $search ) . '%';
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+            $results = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i WHERE (event_type = %s OR %s = '') AND (severity = %s OR %s = '') AND (request_method = %s OR %s = '') AND created_at >= %s AND created_at <= %s AND (event_message LIKE %s OR user_login LIKE %s OR ip_address LIKE %s OR user_agent LIKE %s OR object_name LIKE %s OR extra_data LIKE %s) ORDER BY created_at DESC LIMIT %d OFFSET %d", $table, $event_type, $event_type, $severity, $severity, $request_method, $request_method, $date_from, $date_to, $like, $like, $like, $like, $like, $like, $per_page, $offset ) );
+        } else {
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+            $results = $this->wpdb->get_results( $this->wpdb->prepare( "SELECT * FROM %i WHERE (event_type = %s OR %s = '') AND (severity = %s OR %s = '') AND (request_method = %s OR %s = '') AND created_at >= %s AND created_at <= %s ORDER BY created_at DESC LIMIT %d OFFSET %d", $table, $event_type, $event_type, $severity, $severity, $request_method, $request_method, $date_from, $date_to, $per_page, $offset ) );
+        }
 
         return $results ? $results : array();
     }
@@ -549,13 +557,20 @@ class Vigilante_Database {
         $event_type     = isset( $args['event_type'] ) ? sanitize_key( $args['event_type'] ) : '';
         $severity       = isset( $args['severity'] ) ? sanitize_key( $args['severity'] ) : '';
         $request_method = isset( $args['request_method'] ) ? sanitize_text_field( $args['request_method'] ) : '';
+        $search         = isset( $args['search'] ) ? sanitize_text_field( $args['search'] ) : '';
         
         // Use default dates for empty values (MySQL requires valid DATETIME)
         $date_from = ! empty( $args['date_from'] ) ? sanitize_text_field( $args['date_from'] ) : '1970-01-01 00:00:00';
         $date_to   = ! empty( $args['date_to'] ) ? sanitize_text_field( $args['date_to'] ) : '9999-12-31 23:59:59';
 
-        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-        $count = $this->wpdb->get_var( $this->wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE (event_type = %s OR %s = '') AND (severity = %s OR %s = '') AND (request_method = %s OR %s = '') AND created_at >= %s AND created_at <= %s", $table, $event_type, $event_type, $severity, $severity, $request_method, $request_method, $date_from, $date_to ) );
+        if ( ! empty( $search ) ) {
+            $like = '%' . $this->wpdb->esc_like( $search ) . '%';
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+            $count = $this->wpdb->get_var( $this->wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE (event_type = %s OR %s = '') AND (severity = %s OR %s = '') AND (request_method = %s OR %s = '') AND created_at >= %s AND created_at <= %s AND (event_message LIKE %s OR user_login LIKE %s OR ip_address LIKE %s OR user_agent LIKE %s OR object_name LIKE %s OR extra_data LIKE %s)", $table, $event_type, $event_type, $severity, $severity, $request_method, $request_method, $date_from, $date_to, $like, $like, $like, $like, $like, $like ) );
+        } else {
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+            $count = $this->wpdb->get_var( $this->wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE (event_type = %s OR %s = '') AND (severity = %s OR %s = '') AND (request_method = %s OR %s = '') AND created_at >= %s AND created_at <= %s", $table, $event_type, $event_type, $severity, $severity, $request_method, $request_method, $date_from, $date_to ) );
+        }
 
         return absint( $count );
     }

@@ -392,7 +392,7 @@ class Vigilante_Admin {
             $tab_label = __( 'Dashboard', 'vigilante' );
         }
 
-        $plugin_title = 'Vigilant &rsaquo; ' . $tab_label;
+        $plugin_title = __( 'Vigilant', 'vigilante' ) . ' &rsaquo; ' . $tab_label;
 
         // Replace the original page title portion
         return str_replace( $title, $plugin_title, $admin_title );
@@ -535,13 +535,19 @@ class Vigilante_Admin {
             }
         }
 
-        // Environment checks (5 points) - penalize insecure server configuration
-        $max_score += 5;
-        $env_score = 5;
+        // Environment checks (8 points) - penalize insecure server configuration
+        $max_score += 8;
+        $env_score = 8;
 
         // WP_DEBUG active in production is a security risk (exposes paths, errors)
         if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
             $env_score -= 5;
+        }
+
+        // Accounts with insecure usernames (targeted by brute force attacks)
+        $insecure_admins = $this->get_insecure_admin_usernames();
+        if ( ! empty( $insecure_admins ) ) {
+            $env_score -= 3;
         }
 
         $score += max( 0, $env_score );
@@ -684,6 +690,20 @@ class Vigilante_Admin {
             }
         }
 
+        // High: Accounts with insecure usernames (regardless of module status)
+        $insecure_admins = $this->get_insecure_admin_usernames();
+        if ( ! empty( $insecure_admins ) ) {
+            $recommendations[] = array(
+                'icon'     => 'warning',
+                'priority' => 'high',
+                'message'  => sprintf(
+                    /* translators: %s: Comma-separated list of usernames */
+                    __( 'Insecure usernames detected: %s. These are commonly targeted in brute force attacks. Create new accounts with unique usernames and remove these.', 'vigilante' ),
+                    implode( ', ', $insecure_admins )
+                ),
+            );
+        }
+
         // Sort by priority
         $priority_order = array( 'critical' => 0, 'high' => 1, 'medium' => 2, 'low' => 3 );
         usort( $recommendations, function( $a, $b ) use ( $priority_order ) {
@@ -725,6 +745,29 @@ class Vigilante_Admin {
         set_transient( $cache_key, $exposed, 12 * HOUR_IN_SECONDS );
 
         return $exposed;
+    }
+
+    /**
+     * Get accounts with insecure usernames
+     *
+     * Checks for common default usernames that are targeted by brute force attacks.
+     * Detects any user regardless of role (consistent with username creation blocking).
+     * Uses WordPress object cache via get_user_by() so no transient needed.
+     *
+     * @return array Array of insecure usernames found.
+     */
+    private function get_insecure_admin_usernames() {
+        $priority_usernames = array( 'admin', 'administrator', 'root', 'test', 'user', 'guest', 'info', 'sysadmin', 'webmaster' );
+        $found = array();
+
+        foreach ( $priority_usernames as $username ) {
+            $user = get_user_by( 'login', $username );
+            if ( $user ) {
+                $found[] = $username;
+            }
+        }
+
+        return $found;
     }
 
     /**
@@ -956,6 +999,25 @@ class Vigilante_Admin {
                 // Modules string
                 /* translators: 1: enabled count, 2: total count */
                 'modulesEnabled'               => __( '%1$d / %2$d modules enabled', 'vigilante' ),
+                // Activity log label maps for JS rendering
+                'eventTypeLabels'              => array(
+                    'login'    => __( 'Login', 'vigilante' ),
+                    'user'     => __( 'User', 'vigilante' ),
+                    'content'  => __( 'Content', 'vigilante' ),
+                    'plugin'   => __( 'Plugin', 'vigilante' ),
+                    'theme'    => __( 'Theme', 'vigilante' ),
+                    'settings' => __( 'Settings', 'vigilante' ),
+                    'comment'  => __( 'Comment', 'vigilante' ),
+                    'media'    => __( 'Media', 'vigilante' ),
+                    'firewall' => __( 'Firewall', 'vigilante' ),
+                    'file'     => __( 'File', 'vigilante' ),
+                    'system'   => __( 'System', 'vigilante' ),
+                ),
+                'severityLabels'               => array(
+                    'info'     => __( 'Info', 'vigilante' ),
+                    'warning'  => __( 'Warning', 'vigilante' ),
+                    'critical' => __( 'Critical', 'vigilante' ),
+                ),
                 // Password reset strings
                 'noUsersFoundSearch'           => __( 'No users found', 'vigilante' ),
                 /* translators: %d: number of users */
@@ -3372,9 +3434,30 @@ class Vigilante_Admin {
             <?php
             $logs = $this->activity_log->get_logs( array( 'per_page' => 20 ) );
             $total_logs = $this->activity_log->get_logs_count();
+
+            // Label maps for translated display
+            $type_labels = array(
+                'login'    => __( 'Login', 'vigilante' ),
+                'user'     => __( 'User', 'vigilante' ),
+                'content'  => __( 'Content', 'vigilante' ),
+                'plugin'   => __( 'Plugin', 'vigilante' ),
+                'theme'    => __( 'Theme', 'vigilante' ),
+                'settings' => __( 'Settings', 'vigilante' ),
+                'comment'  => __( 'Comment', 'vigilante' ),
+                'media'    => __( 'Media', 'vigilante' ),
+                'firewall' => __( 'Firewall', 'vigilante' ),
+                'file'     => __( 'File', 'vigilante' ),
+                'system'   => __( 'System', 'vigilante' ),
+            );
+            $severity_labels = array(
+                'info'     => __( 'Info', 'vigilante' ),
+                'warning'  => __( 'Warning', 'vigilante' ),
+                'critical' => __( 'Critical', 'vigilante' ),
+            );
             ?>
 
             <div class="vigilante-log-filters">
+                <input type="text" id="vigilante-log-search" size="1" placeholder="<?php esc_attr_e( 'Search logs (min. 3 characters)...', 'vigilante' ); ?>" class="vigilante-log-search-input">
                 <select id="vigilante-log-type-filter">
                     <option value=""><?php esc_html_e( 'All Types', 'vigilante' ); ?></option>
                     <option value="login"><?php esc_html_e( 'Login', 'vigilante' ); ?></option>
@@ -3430,17 +3513,18 @@ class Vigilante_Admin {
                 </span>
             </div>
 
-            <table id="vigilante-activity-log-table" class="wp-list-table widefat fixed striped">
+            <div class="vigilante-log-table-wrap">
+            <table id="vigilante-activity-log-table" class="wp-list-table widefat striped">
                 <thead>
                     <tr>
-                        <th style="width: 140px;"><?php esc_html_e( 'Date', 'vigilante' ); ?></th>
-                        <th style="width: 80px;"><?php esc_html_e( 'Type', 'vigilante' ); ?></th>
-                        <th style="width: 55px;"><?php esc_html_e( 'Method', 'vigilante' ); ?></th>
-                        <th style="width: 70px;"><?php esc_html_e( 'Severity', 'vigilante' ); ?></th>
-                        <th><?php esc_html_e( 'Message', 'vigilante' ); ?></th>
-                        <th style="width: 100px;"><?php esc_html_e( 'User', 'vigilante' ); ?></th>
-                        <th style="width: 120px;"><?php esc_html_e( 'IP', 'vigilante' ); ?></th>
-                        <th style="width: 70px;"><?php esc_html_e( 'Details', 'vigilante' ); ?></th>
+                        <th class="column-date"><?php esc_html_e( 'Date', 'vigilante' ); ?></th>
+                        <th class="column-type"><?php esc_html_e( 'Type', 'vigilante' ); ?></th>
+                        <th class="column-method"><?php esc_html_e( 'Method', 'vigilante' ); ?></th>
+                        <th class="column-severity"><?php esc_html_e( 'Severity', 'vigilante' ); ?></th>
+                        <th class="column-message"><?php esc_html_e( 'Message', 'vigilante' ); ?></th>
+                        <th class="column-user"><?php esc_html_e( 'User', 'vigilante' ); ?></th>
+                        <th class="column-ip"><?php esc_html_e( 'IP', 'vigilante' ); ?></th>
+                        <th class="column-details"><?php esc_html_e( 'Details', 'vigilante' ); ?></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -3469,12 +3553,14 @@ class Vigilante_Admin {
                                 'severity'       => (string) ( $log->severity ?? 'info' ),
                                 'extra'          => $extra_data,
                             );
+                            $display_type = isset( $type_labels[ $log->event_type ] ) ? $type_labels[ $log->event_type ] : $log->event_type;
+                            $display_severity = isset( $severity_labels[ $log->severity ] ) ? $severity_labels[ $log->severity ] : $log->severity;
                             ?>
                         <tr class="vigilante-severity-<?php echo esc_attr( $log->severity ); ?>">
                             <td><?php echo esc_html( $log->created_at ); ?></td>
-                            <td><?php echo esc_html( $log->event_type ); ?></td>
+                            <td><?php echo esc_html( $display_type ); ?></td>
                             <td><?php if ( ! empty( $request_method ) ) : ?><span class="vigilante-method-label vigilante-method-<?php echo esc_attr( strtolower( $request_method ) ); ?>"><?php echo esc_html( $request_method ); ?></span><?php else : ?>-<?php endif; ?></td>
-                            <td><span class="vigilante-badge vigilante-badge-<?php echo esc_attr( $log->severity ); ?>"><?php echo esc_html( $log->severity ); ?></span></td>
+                            <td><span class="vigilante-badge vigilante-badge-<?php echo esc_attr( $log->severity ); ?>"><?php echo esc_html( $display_severity ); ?></span></td>
                             <td><?php echo esc_html( $log->event_message ); ?></td>
                             <td><?php echo esc_html( $log->user_login ?? '-' ); ?></td>
                             <td><code><?php echo esc_html( $log->ip_address ); ?></code></td>
@@ -3489,6 +3575,7 @@ class Vigilante_Admin {
                     <?php endif; ?>
                 </tbody>
             </table>
+            </div>
 
             <!-- Log Details Modal -->
             <div id="vigilante-log-details-modal" class="vigilante-modal" style="display: none;">

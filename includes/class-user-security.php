@@ -65,10 +65,8 @@ class Vigilante_User_Security {
             add_action( 'register_post', array( $this, 'validate_registration_username' ), 10, 3 );
         }
 
-        // Warn about existing insecure users
-        if ( ! empty( $this->options['warn_existing_insecure'] ) ) {
-            add_action( 'admin_notices', array( $this, 'show_insecure_user_warning' ) );
-        }
+        // Warn about existing insecure users (always active, independent of settings)
+        add_action( 'admin_notices', array( $this, 'show_insecure_user_warning' ) );
 
         // Block author scanning
         if ( ! empty( $this->options['block_author_scanning'] ) ) {
@@ -261,7 +259,7 @@ class Vigilante_User_Security {
 
         foreach ( $priority_usernames as $username ) {
             $user = get_user_by( 'login', $username );
-            if ( $user && user_can( $user, 'administrator' ) ) {
+            if ( $user ) {
                 $found_users[] = $username;
             }
         }
@@ -276,13 +274,13 @@ class Vigilante_User_Security {
                     <?php
                     printf(
                         /* translators: %s: Comma-separated list of usernames */
-                        esc_html__( 'The following administrator accounts use insecure usernames: %s', 'vigilante' ),
+                        esc_html__( 'The following accounts use insecure usernames that are commonly targeted in brute force attacks: %s', 'vigilante' ),
                         '<code>' . esc_html( implode( '</code>, <code>', $found_users ) ) . '</code>'
                     );
                     ?>
                 </p>
                 <p>
-                    <?php esc_html_e( 'For security, create a new administrator with a unique username and delete these accounts.', 'vigilante' ); ?>
+                    <?php esc_html_e( 'For security, create new accounts with unique usernames and delete these.', 'vigilante' ); ?>
                 </p>
             </div>
             <?php
@@ -773,7 +771,7 @@ class Vigilante_User_Security {
 
         foreach ( $insecure_usernames as $username ) {
             $user = get_user_by( 'login', $username );
-            if ( $user && user_can( $user, 'administrator' ) ) {
+            if ( $user ) {
                 $insecure_users[] = array(
                     'id'       => $user->ID,
                     'username' => $user->user_login,

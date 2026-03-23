@@ -219,6 +219,10 @@ trait Vigilante_Admin_Ajax {
             $args['request_method'] = sanitize_text_field( wp_unslash( $_POST['request_method'] ) );
         }
 
+        if ( ! empty( $_POST['search'] ) ) {
+            $args['search'] = sanitize_text_field( wp_unslash( $_POST['search'] ) );
+        }
+
         if ( ! $this->activity_log ) {
             wp_send_json_error( 'Activity log not initialized' );
         }
