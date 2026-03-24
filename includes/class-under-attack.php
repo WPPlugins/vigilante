@@ -41,6 +41,12 @@ class Vigilante_Under_Attack {
     const CHALLENGE_DIFFICULTY = 4;
 
     /**
+     * .htaccess block markers for cache bypass
+     */
+    const HTACCESS_MARKER_START = '# BEGIN Vigilante Under Attack';
+    const HTACCESS_MARKER_END   = '# END Vigilante Under Attack';
+
+    /**
      * Settings instance
      *
      * @var Vigilante_Settings
@@ -64,6 +70,10 @@ class Vigilante_Under_Attack {
     /**
      * Constructor
      *
+     * Hooks are registered on wp_loaded/template_redirect to avoid
+     * the init-within-init timing issue where callbacks registered
+     * during init execution are silently skipped by WordPress.
+     *
      * @param Vigilante_Settings     $settings     Settings instance.
      * @param Vigilante_Activity_Log $activity_log Activity log instance.
      */
@@ -71,26 +81,18 @@ class Vigilante_Under_Attack {
         $this->settings     = $settings;
         $this->activity_log = $activity_log;
 
-        // Check expiration early
-        add_action( 'init', array( $this, 'check_expiration' ), 1 );
-
-        // Apply restrictions when active
+        // Apply restrictions when active (is_active() auto-deactivates if expired)
         if ( $this->is_active() ) {
-            // JS challenge for frontend visitors
+            // JS challenge for frontend visitors + challenge response handler
             add_action( 'template_redirect', array( $this, 'maybe_serve_challenge' ), 1 );
-
-            // Handle challenge verification POST
-            add_action( 'init', array( $this, 'handle_challenge_response' ), 2 );
 
             // Override rate limiting to aggressive values
             add_filter( 'vigilante_rate_limit_requests', array( $this, 'aggressive_rate_limit' ) );
             add_filter( 'vigilante_rate_limit_duration', array( $this, 'aggressive_block_duration' ) );
 
-            // Block restricted HTTP methods
-            add_action( 'init', array( $this, 'restrict_http_methods' ), 2 );
-
-            // Block empty user agents
-            add_action( 'init', array( $this, 'block_empty_user_agent' ), 2 );
+            // Block restricted HTTP methods and empty user agents (wp_loaded fires after init)
+            add_action( 'wp_loaded', array( $this, 'restrict_http_methods' ) );
+            add_action( 'wp_loaded', array( $this, 'block_empty_user_agent' ) );
 
             // Block XML-RPC completely
             add_filter( 'xmlrpc_enabled', '__return_false' );
@@ -98,17 +100,37 @@ class Vigilante_Under_Attack {
 
             // Restrict REST API to authenticated users only
             add_filter( 'rest_authentication_errors', array( $this, 'restrict_rest_api' ), 99 );
+
+            // Tell caching plugins to stop serving cached pages
+            $this->send_nocache_headers_for_plugins();
         }
     }
 
     /**
      * Check if Under Attack mode is currently active
      *
+     * Self-correcting: if the mode has expired, it deactivates automatically
+     * and returns false. This replaces the old check_expiration hook that
+     * never fired due to the init-within-init timing issue.
+     *
      * @return bool
      */
     public function is_active() {
         $status = $this->get_status();
-        return ! empty( $status['active'] );
+
+        if ( empty( $status['active'] ) ) {
+            return false;
+        }
+
+        // Auto-deactivate if expired
+        $expires_at = ( $status['activated_at'] ?? 0 ) + ( $status['duration'] ?? 0 );
+
+        if ( $expires_at <= time() ) {
+            $this->deactivate( 'expired' );
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -170,18 +192,23 @@ class Vigilante_Under_Attack {
         $result = update_option( self::OPTION_NAME, $status );
         $this->status = null;
 
-        if ( $result && $this->activity_log ) {
-            $this->activity_log->log(
-                'security',
-                'under_attack_activated',
-                sprintf(
-                    /* translators: %s: Duration in hours */
-                    __( 'Under Attack mode activated for %s hours', 'vigilante' ),
-                    round( $duration / 3600, 1 )
-                ),
-                array( 'duration' => $duration ),
-                'warning'
-            );
+        if ( $result ) {
+            // Cache bypass - best-effort, must not break activation AJAX response
+            $this->safe_manage_cache( 'activate' );
+
+            if ( $this->activity_log ) {
+                $this->activity_log->log(
+                    'security',
+                    'under_attack_activated',
+                    sprintf(
+                        /* translators: %s: Duration in hours */
+                        __( 'Under Attack mode activated for %s hours', 'vigilante' ),
+                        round( $duration / 3600, 1 )
+                    ),
+                    array( 'duration' => $duration ),
+                    'warning'
+                );
+            }
         }
 
         // Send notification email
@@ -207,18 +234,23 @@ class Vigilante_Under_Attack {
         $result = update_option( self::OPTION_NAME, $status );
         $this->status = null;
 
-        if ( $result && $this->activity_log ) {
-            $this->activity_log->log(
-                'security',
-                'under_attack_deactivated',
-                sprintf(
-                    /* translators: %s: Reason */
-                    __( 'Under Attack mode deactivated (%s)', 'vigilante' ),
-                    $reason
-                ),
-                array( 'reason' => $reason ),
-                'info'
-            );
+        if ( $result ) {
+            // Remove cache bypass rules - best-effort
+            $this->safe_manage_cache( 'deactivate' );
+
+            if ( $this->activity_log ) {
+                $this->activity_log->log(
+                    'security',
+                    'under_attack_deactivated',
+                    sprintf(
+                        /* translators: %s: Reason */
+                        __( 'Under Attack mode deactivated (%s)', 'vigilante' ),
+                        $reason
+                    ),
+                    array( 'reason' => $reason ),
+                    'info'
+                );
+            }
         }
 
         // Send notification email
@@ -227,21 +259,296 @@ class Vigilante_Under_Attack {
         return $result;
     }
 
+    // =========================================================================
+    // CACHE MANAGEMENT
+    // =========================================================================
+
     /**
-     * Check if mode has expired and auto-deactivate
+     * Safely run cache operations without breaking the calling flow
+     *
+     * Wraps cache operations in output buffering and try/catch to prevent
+     * WP_Filesystem credential forms or PHP errors from corrupting
+     * AJAX responses.
+     *
+     * @param string $action Either 'activate' or 'deactivate'.
      */
-    public function check_expiration() {
-        if ( ! $this->is_active() ) {
+    private function safe_manage_cache( $action ) {
+        ob_start();
+        try {
+            if ( 'activate' === $action ) {
+                $this->add_cache_bypass_rules();
+                $this->purge_page_caches();
+            } else {
+                $this->remove_cache_bypass_rules();
+            }
+        } catch ( \Throwable $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
+            // Cache operations are best-effort, must not break activation/deactivation
+        }
+        ob_end_clean();
+    }
+
+    /**
+     * Add .htaccess rules to bypass full-page caching during Under Attack mode
+     *
+     * Uses direct file I/O instead of WP_Filesystem to avoid the credential
+     * form issue that causes silent failures during AJAX requests.
+     * The .htaccess must be writable by the web server for WordPress rewrite
+     * rules to work, so direct PHP writes are safe here.
+     */
+    private function add_cache_bypass_rules() {
+        $htaccess_path = ABSPATH . '.htaccess';
+
+        // Only proceed if .htaccess exists and is writable
+        // Direct I/O used because WP_Filesystem requires credentials form in AJAX context.
+        if ( ! file_exists( $htaccess_path ) || ! is_writable( $htaccess_path ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- WP_Filesystem fails in AJAX context (credential form)
             return;
         }
 
-        if ( 0 === $this->get_remaining_time() ) {
-            $this->deactivate( 'expired' );
+        $content = file_get_contents( $htaccess_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+
+        if ( false === $content ) {
+            return;
+        }
+
+        // Remove existing block if present (avoid duplicates)
+        $content = $this->remove_htaccess_block( $content );
+
+        // Build the cache bypass block
+        $block  = self::HTACCESS_MARKER_START . "\n";
+        $block .= '<IfModule mod_headers.c>' . "\n";
+        $block .= '    Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"' . "\n";
+        $block .= '    Header set Pragma "no-cache"' . "\n";
+        $block .= '</IfModule>' . "\n";
+        $block .= '<IfModule LiteSpeed>' . "\n";
+        $block .= '    CacheDisable public /' . "\n";
+        $block .= '</IfModule>' . "\n";
+        $block .= self::HTACCESS_MARKER_END;
+
+        // Insert at top
+        $new_content = $block . "\n\n" . ltrim( $content );
+
+        file_put_contents( $htaccess_path, $new_content, LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+    }
+
+    /**
+     * Remove .htaccess cache bypass rules when mode is deactivated
+     *
+     * Uses direct file I/O for the same reasons as add_cache_bypass_rules().
+     */
+    private function remove_cache_bypass_rules() {
+        $htaccess_path = ABSPATH . '.htaccess';
+
+        if ( ! file_exists( $htaccess_path ) || ! is_writable( $htaccess_path ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- WP_Filesystem fails in AJAX context (credential form)
+            return;
+        }
+
+        $content = file_get_contents( $htaccess_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+
+        if ( false === $content ) {
+            return;
+        }
+
+        // Only write if block actually exists
+        if ( false === strpos( $content, self::HTACCESS_MARKER_START ) ) {
+            return;
+        }
+
+        $new_content = $this->remove_htaccess_block( $content );
+
+        file_put_contents( $htaccess_path, $new_content, LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+    }
+
+    /**
+     * Remove the Under Attack block from .htaccess content string
+     *
+     * @param string $content Current .htaccess content.
+     * @return string Content without the Under Attack block.
+     */
+    private function remove_htaccess_block( $content ) {
+        if ( false === strpos( $content, self::HTACCESS_MARKER_START ) ) {
+            return $content;
+        }
+
+        $lines      = explode( "\n", $content );
+        $new_lines  = array();
+        $inside     = false;
+
+        foreach ( $lines as $line ) {
+            if ( trim( $line ) === self::HTACCESS_MARKER_START ) {
+                $inside = true;
+                continue;
+            }
+
+            if ( trim( $line ) === self::HTACCESS_MARKER_END ) {
+                $inside = false;
+                continue;
+            }
+
+            if ( ! $inside ) {
+                $new_lines[] = $line;
+            }
+        }
+
+        // Clean up multiple empty lines
+        $result = implode( "\n", $new_lines );
+        $result = preg_replace( '/\n{3,}/', "\n\n", $result );
+
+        return trim( $result ) . "\n";
+    }
+
+    /**
+     * Purge known page caches so existing cached pages are cleared
+     *
+     * Fires hooks and calls functions for common caching plugins.
+     * Failures are silently ignored (cache purge is best-effort).
+     */
+    private function purge_page_caches() {
+        // WordPress object cache
+        wp_cache_flush();
+
+        // Third-party cache plugin hooks - these are the official hook names
+        // defined by each plugin, not ours to prefix.
+
+        // LiteSpeed Cache
+        if ( has_action( 'litespeed_purge_all' ) ) {
+            do_action( 'litespeed_purge_all' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Third-party hook
+        }
+
+        // WP Super Cache
+        if ( function_exists( 'wp_cache_clear_cache' ) ) {
+            wp_cache_clear_cache();
+        }
+
+        // W3 Total Cache
+        if ( function_exists( 'w3tc_flush_all' ) ) {
+            w3tc_flush_all();
+        }
+
+        // WP Rocket
+        if ( function_exists( 'rocket_clean_domain' ) ) {
+            rocket_clean_domain();
+        }
+
+        // WP Fastest Cache
+        if ( has_action( 'wpfc_clear_all_cache' ) ) {
+            do_action( 'wpfc_clear_all_cache' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Third-party hook
+        }
+
+        // Autoptimize
+        if ( class_exists( 'autoptimizeCache' ) && method_exists( 'autoptimizeCache', 'clearall' ) ) {
+            autoptimizeCache::clearall();
+        }
+
+        // SG Optimizer / Speed Optimizer (SiteGround) - multiple purge methods
+        // Public API function (purges Dynamic + File-based + Object caches)
+        if ( function_exists( 'sg_cachepress_purge_cache' ) ) {
+            sg_cachepress_purge_cache();
+        }
+
+        // Modern SG Optimizer (7.x+) internal Supercacher class
+        if ( class_exists( '\SiteGround_Optimizer\Supercacher\Supercacher' ) ) {
+            if ( method_exists( '\SiteGround_Optimizer\Supercacher\Supercacher', 'purge_cache' ) ) {
+                \SiteGround_Optimizer\Supercacher\Supercacher::purge_cache();
+            }
+            if ( method_exists( '\SiteGround_Optimizer\Supercacher\Supercacher', 'delete_assets' ) ) {
+                \SiteGround_Optimizer\Supercacher\Supercacher::delete_assets();
+            }
+        }
+
+        // SG file-based cache directory cleanup
+        $sg_file_cache_dir = WP_CONTENT_DIR . '/cache/sg-optimizer';
+        if ( is_dir( $sg_file_cache_dir ) ) {
+            $this->recursive_delete_dir( $sg_file_cache_dir );
+        }
+
+        // Hummingbird
+        if ( has_action( 'wphb_clear_page_cache' ) ) {
+            do_action( 'wphb_clear_page_cache' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Third-party hook
+        }
+
+        // Cache Enabler
+        if ( has_action( 'ce_clear_cache' ) ) {
+            do_action( 'ce_clear_cache' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Third-party hook
+        }
+
+        // Breeze (Cloudways)
+        if ( has_action( 'breeze_clear_all_cache' ) ) {
+            do_action( 'breeze_clear_all_cache' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Third-party hook
+        }
+
+        // Generic hook used by some plugins
+        if ( has_action( 'cachify_flush_cache' ) ) {
+            do_action( 'cachify_flush_cache' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Third-party hook
         }
     }
 
     /**
+     * Set constants and headers that tell caching plugins to skip caching
+     *
+     * Called during constructor when mode is active, so every PHP request
+     * signals to caching layers not to serve or store cached responses.
+     */
+    private function send_nocache_headers_for_plugins() {
+        // Standard cache-control constants recognized by caching plugins.
+
+        // DONOTCACHEPAGE is respected by WP Super Cache, W3TC, WP Rocket, Batcache and others
+        if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+            define( 'DONOTCACHEPAGE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- Industry-standard constant
+        }
+
+        // DONOTCACHEOBJECT is respected by W3TC
+        if ( ! defined( 'DONOTCACHEOBJECT' ) ) {
+            define( 'DONOTCACHEOBJECT', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- Industry-standard constant
+        }
+
+        // DONOTCACHEDB is respected by W3TC
+        if ( ! defined( 'DONOTCACHEDB' ) ) {
+            define( 'DONOTCACHEDB', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- Industry-standard constant
+        }
+
+        // LiteSpeed Cache
+        if ( ! defined( 'LSCACHE_NO_CACHE' ) ) {
+            define( 'LSCACHE_NO_CACHE', true ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- LiteSpeed standard constant
+        }
+
+        // Send nocache headers early for any PHP-served response
+        if ( ! headers_sent() ) {
+            nocache_headers();
+            // NGINX reverse proxy directive - do not cache this response
+            header( 'X-Accel-Expires: 0' );
+            // Generic CDN/reverse proxy directive
+            header( 'Surrogate-Control: no-store' );
+        }
+
+        // SG Optimizer: register our verification cookie as bypass cookie
+        // When a verified visitor has this cookie, SG NGINX skips its cache
+        // and lets PHP handle the request (where has_valid_cookie() returns true)
+        add_filter( 'sgo_bypass_cookies', array( $this, 'add_sg_bypass_cookie' ) );
+    }
+
+    /**
+     * Add Vigilante verification cookie to SG Optimizer bypass list
+     *
+     * When SG NGINX sees this cookie in a request, it bypasses its cache
+     * and lets PHP handle the request directly.
+     *
+     * @param array $cookies Existing bypass cookies.
+     * @return array Modified bypass cookies.
+     */
+    public function add_sg_bypass_cookie( $cookies ) {
+        $cookies[] = self::COOKIE_NAME;
+        return $cookies;
+    }
+
+    // =========================================================================
+    // JS CHALLENGE
+    // =========================================================================
+
+    /**
      * Serve JS challenge page if visitor is not verified
+     *
+     * Also handles challenge response POST inline to avoid
+     * the init-within-init timing issue.
      */
     public function maybe_serve_challenge() {
         // Never challenge logged-in users
@@ -256,6 +563,11 @@ class Vigilante_Under_Attack {
 
         // Check if request is for wp-login.php
         if ( isset( $GLOBALS['pagenow'] ) && 'wp-login.php' === $GLOBALS['pagenow'] ) {
+            return;
+        }
+
+        // Handle challenge response POST first (before serving a new challenge)
+        if ( $this->process_challenge_response() ) {
             return;
         }
 
@@ -275,12 +587,17 @@ class Vigilante_Under_Attack {
     }
 
     /**
-     * Handle challenge response POST
+     * Process challenge response POST
+     *
+     * Called from maybe_serve_challenge() to handle the proof-of-work
+     * response inline at template_redirect, avoiding the init timing issue.
+     *
+     * @return bool True if response was valid and redirect happened.
      */
-    public function handle_challenge_response() {
+    private function process_challenge_response() {
         // phpcs:ignore WordPress.Security.NonceVerification.Missing
         if ( ! isset( $_SERVER['REQUEST_METHOD'] ) || 'POST' !== $_SERVER['REQUEST_METHOD'] || empty( $_POST['vigilante_ua_response'] ) ) {
-            return;
+            return false;
         }
 
         // phpcs:ignore WordPress.Security.NonceVerification.Missing
@@ -294,7 +611,7 @@ class Vigilante_Under_Attack {
         $stored_nonce = get_transient( 'vigilante_ua_nonce_' . $this->get_visitor_ip_hash() );
 
         if ( ! $stored_nonce || ! hash_equals( $stored_nonce, $nonce_val ) ) {
-            return;
+            return false;
         }
 
         // Delete used nonce
@@ -312,6 +629,8 @@ class Vigilante_Under_Attack {
             wp_safe_redirect( $redirect );
             exit;
         }
+
+        return false;
     }
 
     /**
@@ -413,6 +732,8 @@ class Vigilante_Under_Attack {
 
     /**
      * Render the JS challenge page
+     *
+     * Uses external CSS/JS files for CSP compatibility.
      */
     private function render_challenge_page() {
         $site_name = get_bloginfo( 'name' );
@@ -430,9 +751,14 @@ class Vigilante_Under_Attack {
         // Get current URL for redirect after verification
         $current_url = ( is_ssl() ? 'https' : 'http' ) . '://' . sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ?? '' ) ) . sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ?? '/' ) );
 
+        // Asset URLs (external files for CSP compatibility)
+        $css_url = VIGILANTE_ASSETS_URL . 'css/under-attack-challenge.css?ver=' . VIGILANTE_VERSION;
+        $js_url  = VIGILANTE_ASSETS_URL . 'js/under-attack-challenge.js?ver=' . VIGILANTE_VERSION;
+
         status_header( 503 );
         header( 'Retry-After: 5' );
         header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
+        header( 'Pragma: no-cache' );
 
         ?><!DOCTYPE html>
 <html lang="<?php echo esc_attr( get_bloginfo( 'language' ) ); ?>">
@@ -441,65 +767,8 @@ class Vigilante_Under_Attack {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
     <title><?php echo esc_html( $site_name ); ?></title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background: #f0f0f0;
-            color: #333;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-        }
-        .challenge-container {
-            text-align: center;
-            padding: 40px 30px;
-            max-width: 420px;
-            width: 100%;
-        }
-        .site-name {
-            font-size: 22px;
-            font-weight: 600;
-            color: #1d2327;
-            margin-bottom: 40px;
-        }
-        .spinner {
-            width: 40px;
-            height: 40px;
-            border: 3px solid #ddd;
-            border-top-color: #888;
-            border-radius: 50%;
-            animation: spin 0.8s linear infinite;
-            margin: 0 auto 24px;
-        }
-        @keyframes spin {
-            to { transform: rotate(360deg); }
-        }
-        .message {
-            font-size: 15px;
-            color: #666;
-            line-height: 1.5;
-        }
-        .message-sub {
-            font-size: 13px;
-            color: #999;
-            margin-top: 8px;
-        }
-        .error-msg {
-            display: none;
-            margin-top: 20px;
-            padding: 12px 16px;
-            background: #fff;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-            font-size: 13px;
-            color: #666;
-        }
-        noscript .error-msg {
-            display: block;
-        }
-    </style>
+    <?php // phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedStylesheet -- Standalone challenge page served with exit, outside WP enqueue cycle. ?>
+    <link rel="stylesheet" href="<?php echo esc_url( $css_url ); ?>">
 </head>
 <body>
     <div class="challenge-container">
@@ -514,64 +783,22 @@ class Vigilante_Under_Attack {
         </noscript>
     </div>
 
-    <form id="ua-form" method="POST" style="display:none">
+    <form id="ua-form" method="POST" style="display:none" data-nonce="<?php echo esc_attr( $challenge_nonce ); ?>" data-difficulty="<?php echo absint( self::CHALLENGE_DIFFICULTY ); ?>">
         <input type="hidden" name="vigilante_ua_nonce" value="<?php echo esc_attr( $challenge_nonce ); ?>">
         <input type="hidden" name="vigilante_ua_response" id="ua-response" value="">
         <input type="hidden" name="vigilante_ua_redirect" value="<?php echo esc_attr( esc_url( $current_url ) ); ?>">
     </form>
 
-    <script>
-    (function() {
-        var nonce = <?php echo wp_json_encode( $challenge_nonce ); ?>;
-        var difficulty = <?php echo absint( self::CHALLENGE_DIFFICULTY ); ?>;
-        var prefix = '';
-        for (var p = 0; p < difficulty; p++) prefix += '0';
-
-        var counter = 0;
-
-        function solve() {
-            var batch = 5000;
-            for (var i = 0; i < batch; i++) {
-                var attempt = counter.toString(36);
-                // Simple SHA-256 via SubtleCrypto
-                counter++;
-            }
-        }
-
-        // Use SubtleCrypto for SHA-256
-        async function findSolution() {
-            var encoder = new TextEncoder();
-            var c = 0;
-            while (true) {
-                var attempt = c.toString(36);
-                var data = encoder.encode(nonce + attempt);
-                var hashBuffer = await crypto.subtle.digest('SHA-256', data);
-                var hashArray = new Uint8Array(hashBuffer);
-                var hex = '';
-                for (var j = 0; j < hashArray.length; j++) {
-                    hex += ('0' + hashArray[j].toString(16)).slice(-2);
-                }
-                if (hex.substring(0, difficulty) === prefix) {
-                    document.getElementById('ua-response').value = attempt;
-                    document.getElementById('ua-form').submit();
-                    return;
-                }
-                c++;
-                // Yield every 1000 iterations to keep UI responsive
-                if (c % 1000 === 0) {
-                    await new Promise(function(r) { setTimeout(r, 0); });
-                }
-            }
-        }
-
-        // Start after a small delay for visual feedback
-        setTimeout(findSolution, 500);
-    })();
-    </script>
+    <?php // phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedScript -- Standalone challenge page served with exit, outside WP enqueue cycle. ?>
+    <script src="<?php echo esc_url( $js_url ); ?>"></script>
 </body>
 </html>
         <?php
     }
+
+    // =========================================================================
+    // RATE LIMITING AND RESTRICTIONS
+    // =========================================================================
 
     /**
      * Override rate limiting to aggressive values
@@ -654,6 +881,10 @@ class Vigilante_Under_Attack {
         );
     }
 
+    // =========================================================================
+    // HELPER METHODS
+    // =========================================================================
+
     /**
      * Check if IP is in the firewall whitelist
      *
@@ -707,6 +938,41 @@ class Vigilante_Under_Attack {
      */
     private function get_visitor_ip_hash() {
         return hash( 'sha256', $this->get_visitor_ip() . wp_salt( 'auth' ) );
+    }
+
+    /**
+     * Recursively delete contents of a directory (files and subdirectories)
+     *
+     * Used for cleaning file-based cache directories.
+     * Only deletes contents, preserves the top-level directory.
+     *
+     * @param string $dir Directory path to clean.
+     */
+    private function recursive_delete_dir( $dir ) {
+        if ( ! is_dir( $dir ) ) {
+            return;
+        }
+
+        $items = scandir( $dir );
+
+        if ( false === $items ) {
+            return;
+        }
+
+        foreach ( $items as $item ) {
+            if ( '.' === $item || '..' === $item ) {
+                continue;
+            }
+
+            $path = $dir . '/' . $item;
+
+            if ( is_dir( $path ) ) {
+                $this->recursive_delete_dir( $path );
+                @rmdir( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir, WordPress.PHP.NoSilencedErrors.Discouraged -- No WP equivalent for rmdir
+            } else {
+                wp_delete_file( $path );
+            }
+        }
     }
 
     /**

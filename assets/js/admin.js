@@ -505,7 +505,8 @@
                 $timeEl.text(text);
             };
 
-            // Update every minute
+            // Run immediately, then update every minute
+            updateCountdown();
             setInterval(updateCountdown, 60000);
         },
 

@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.7.0
+Stable tag: 1.7.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -374,6 +374,15 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 
 == Changelog ==
 
+= 1.7.1 =
+* Fixed: Under Attack mode now correctly auto-deactivates when the timer expires
+* Fixed: JavaScript challenge no longer loops indefinitely - visitors pass through and get redirected properly
+* Fixed: Challenge page assets externalized to CSS/JS files for Content Security Policy compatibility
+* Fixed: Cache bypass on activation now works correctly with SiteGround (NGINX + Memcached + file-based cache), LiteSpeed, WP Rocket, WP Super Cache, W3 Total Cache, and other major caching solutions
+* Fixed: Admin countdown timer now updates immediately on page load
+* Improved: Added .htaccess cache-busting rules during Under Attack mode (auto-removed on deactivation)
+* Improved: Added NGINX and CDN no-cache headers (X-Accel-Expires, Surrogate-Control) for reverse proxy environments
+
 = 1.7.0 =
 * New: Activity log search — find entries by IP, user agent, username, message, or any text. Minimum 3 characters, 400ms debounce. Works combined with existing type, severity, and method filters. Export respects active search and filters.
 * New: Activity log type and severity columns now display translated labels instead of raw database values.
@@ -586,6 +595,9 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.7.1 =
+Under Attack mode has been significantly improved. Auto-deactivation, JavaScript challenge, and cache management have been fixed. If you use any reverse proxy setup the challenge page now works correctly for all visitors.
 
 = 1.7.0 =
 Security score calculation updated. Accounts with common usernames (admin, root, test) now reduce your score and trigger a dashboard recommendation regardless of their role. Activity log includes a new search box.
