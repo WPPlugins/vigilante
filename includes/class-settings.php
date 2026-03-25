@@ -708,7 +708,7 @@ class Vigilante_Settings {
             'user_security'    => __( 'User Security', 'vigilante' ),
             'wp_hardening'     => __( 'WordPress Hardening', 'vigilante' ),
             'file_integrity'   => __( 'File Integrity', 'vigilante' ),
-            'activity_log'     => __( 'Activity Log', 'vigilante' ),
+            'activity_log'     => __( 'Security Audit', 'vigilante' ),
         );
     }
 
@@ -726,7 +726,7 @@ class Vigilante_Settings {
             'user_security'    => __( 'Blocks insecure usernames, enforces strong passwords, and prevents author scanning.', 'vigilante' ),
             'wp_hardening'     => __( 'Hardens wp-config.php, manages comments, cleans header output, and controls feeds.', 'vigilante' ),
             'file_integrity'   => __( 'Scans WordPress core, plugins, and themes for unauthorized changes and suspicious code.', 'vigilante' ),
-            'activity_log'     => __( 'Records user actions, logins, content changes, and security events for auditing.', 'vigilante' ),
+            'activity_log'     => __( 'Records user actions, logins, content changes, and security events for security auditing.', 'vigilante' ),
         );
     }
 

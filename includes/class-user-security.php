@@ -267,22 +267,24 @@ class Vigilante_User_Security {
         if ( ! empty( $found_users ) ) {
             ?>
             <div class="notice notice-error is-dismissible" data-notice-id="insecure_users">
-                <p>
+                            <p>
                     <strong><?php esc_html_e( 'Security Alert!', 'vigilante' ); ?></strong>
                 </p>
                 <p>
                     <?php
+                    $escaped_users = array_map( 'esc_html', $found_users );
+                    $usernames_html = '<code>' . implode( '</code>, <code>', $escaped_users ) . '</code>';
                     printf(
-                        /* translators: %s: Comma-separated list of usernames */
+                        /* translators: %s: Comma-separated list of usernames in <code> tags */
                         esc_html__( 'The following accounts use insecure usernames that are commonly targeted in brute force attacks: %s', 'vigilante' ),
-                        '<code>' . esc_html( implode( '</code>, <code>', $found_users ) ) . '</code>'
+                        wp_kses( $usernames_html, array( 'code' => array() ) )
                     );
                     ?>
                 </p>
                 <p>
                     <?php esc_html_e( 'For security, create new accounts with unique usernames and delete these.', 'vigilante' ); ?>
                 </p>
-            </div>
+            </div>                      
             <?php
         }
     }

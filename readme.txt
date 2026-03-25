@@ -4,11 +4,11 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.7.1
+Stable tag: 1.7.2
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Premium WordPress Security - 100% FREE: Firewall, 2FA, Security Headers, Login and Malware Protection, File Monitor, Activity Log, Under Attack & more
+Premium WordPress Security - 100% FREE: Firewall, 2FA, Security Headers, Login and Malware Protection, File Monitor, Security Audit & more
 
 == Description ==
 
@@ -16,7 +16,7 @@ Premium WordPress Security - 100% FREE: Firewall, 2FA, Security Headers, Login a
 
 Vigilant provides enterprise-level WordPress security features completely free. No premium version, no upsells, no hidden features behind paywalls.
 
-Protect your site with a complete security suite: firewall, two-factor authentication, brute force protection, security headers, file integrity monitoring, malware detection, user management, activity logging, under attack mode and much more.
+Protect your site with a complete security suite: firewall, two-factor authentication, brute force protection, security headers, file integrity monitoring, malware detection, user management, security audit logging, under attack mode and much more.
 
 ### Instant Protection
 
@@ -151,7 +151,7 @@ Detect unauthorized changes to your files:
 * Scheduled automatic scans (daily, weekly)
 * HTML formatted email alerts with severity sections
 
-**Activity Log**
+**Security Audit**
 
 Track everything happening on your site:
 
@@ -214,7 +214,7 @@ When you deactivate Vigilant, all security rules are automatically removed and y
 
 ### Why choose Vigilant?
 
-Most WordPress security plugins reserve their best features for paid plans. Vigilant gives you everything upfront — no premium tier, no feature locks, no upsells. Firewall, 2FA with authenticator app, security headers, file integrity scanner, activity log, and more. All free, all maintained, all following WordPress coding standards.
+Most WordPress security plugins reserve their best features for paid plans. Vigilant gives you everything upfront — no premium tier, no feature locks, no upsells. Firewall, 2FA with authenticator app, security headers, file integrity scanner, security audit, and more. All free, all maintained, all following WordPress coding standards.
 
 If your current security plugin asks you to pay for features that should be basic, take a look at what Vigilant offers out of the box.
 
@@ -312,9 +312,9 @@ New users must verify their email address by clicking a link before their accoun
 
 You can limit how many concurrent sessions each user can have. When the limit is reached, either the new login is blocked or the oldest session is terminated, depending on your configuration.
 
-= Can I export the activity log? =
+= Can I export the security audit log? =
 
-Yes. The activity log can be exported to CSV format for external analysis or compliance reporting. You can also filter logs by event type, user, or date range before exporting.
+Yes. The security audit log can be exported to CSV format for external analysis or compliance reporting. You can also filter logs by event type, user, or date range before exporting.
 
 = What files does the integrity scanner check? =
 
@@ -369,10 +369,19 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 5. Password Expiration - Force periodic password changes with history
 6. Registration Approval and Session Limits - Control new users and concurrent logins
 7. File Integrity - Scanner settings and verification results
-8. Activity Log - Filterable event viewer with export option
+8. Security Audit - Filterable event viewer with export option
 9. Database Backup - Download full or partial database backups with table selection
 
 == Changelog ==
+
+= 1.7.2 =
+* Improved: Dashboard recommendations now include a direct link to the relevant settings tab
+* Improved: Your current IP address is displayed in the firewall IP management section
+* Improved: wp-config.php settings now visually separated into Security and Performance sections
+* Improved: File integrity scan summary stats are now centered for better visual consistency
+* Improved: Firewall description includes a compatibility note about full page caching systems (Varnish, LiteSpeed Cache, NGINX FastCGI, Cloudflare APO)
+* Improved: Activity Log renamed to Security Audit across the entire admin interface (internal slugs unchanged)
+* Fixed: File integrity scan totals now include an Ignored count so the summary numbers add up correctly
 
 = 1.7.1 =
 * Fixed: Under Attack mode now correctly auto-deactivates when the timer expires
@@ -595,6 +604,9 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.7.2 =
+Dashboard recommendations now link directly to settings. Security scan totals include ignored files count. Activity Log tab renamed to Security Audit. Firewall shows your current IP and cache compatibility notes.
 
 = 1.7.1 =
 Under Attack mode has been significantly improved. Auto-deactivation, JavaScript challenge, and cache management have been fixed. If you use any reverse proxy setup the challenge page now works correctly for all visitors.

@@ -91,7 +91,7 @@ class Vigilante_Admin {
             'users'          => __( 'User Security', 'vigilante' ),
             'wp-hardening'   => __( 'WP Hardening', 'vigilante' ),
             'file-integrity' => __( 'File Integrity', 'vigilante' ),
-            'activity-log'   => __( 'Activity Log', 'vigilante' ),
+            'activity-log'   => __( 'Security Audit', 'vigilante' ),
             'tools'          => __( 'Tools', 'vigilante' ),
         );
     }
@@ -279,11 +279,11 @@ class Vigilante_Admin {
             array( $this, 'render_settings_page' )
         );
 
-        // Activity Log shortcut
+        // Security Audit shortcut
         add_submenu_page(
             'vigilante',
-            __( 'Activity Log', 'vigilante' ),
-            __( 'Activity Log', 'vigilante' ),
+            __( 'Security Audit', 'vigilante' ),
+            __( 'Security Audit', 'vigilante' ),
             'manage_options',
             'vigilante-activity-log',
             array( $this, 'redirect_to_tab' )
@@ -607,6 +607,7 @@ class Vigilante_Admin {
                 'icon'     => 'shield',
                 'priority' => 'high',
                 'message'  => __( 'Enable Two-Factor Authentication for enhanced login security.', 'vigilante' ),
+                'tab'      => 'login',
             );
         }
 
@@ -637,12 +638,12 @@ class Vigilante_Admin {
             );
         }
 
-        // Medium: Activity log disabled
+        // Medium: Security Audit disabled
         if ( empty( $options['modules']['activity_log'] ) ) {
             $recommendations[] = array(
                 'icon'     => 'list-view',
                 'priority' => 'medium',
-                'message'  => __( 'Enable Activity Log to track security events.', 'vigilante' ),
+                'message'  => __( 'Enable Security Audit to track security events.', 'vigilante' ),
             );
         }
 
@@ -652,6 +653,7 @@ class Vigilante_Admin {
                 'icon'     => 'info',
                 'priority' => 'low',
                 'message'  => __( 'Disable XML-RPC if not needed (reduces attack surface).', 'vigilante' ),
+                'tab'      => 'login',
             );
         }
 
@@ -662,6 +664,7 @@ class Vigilante_Admin {
                 'icon'     => 'admin-users',
                 'priority' => 'low',
                 'message'  => __( 'Enforce strong passwords for all users.', 'vigilante' ),
+                'tab'      => 'users',
             );
         }
 
@@ -671,6 +674,7 @@ class Vigilante_Admin {
                 'icon'     => 'warning',
                 'priority' => 'high',
                 'message'  => __( 'WP_DEBUG is active. Debug mode exposes sensitive information and should be disabled in production.', 'vigilante' ),
+                'tab'      => 'wp-hardening',
             );
         }
 
@@ -686,6 +690,7 @@ class Vigilante_Admin {
                         __( 'These users have their login username as display name (publicly visible): %s', 'vigilante' ),
                         implode( ', ', $exposed_users )
                     ),
+                    'tab'      => 'users',
                 );
             }
         }
@@ -908,6 +913,7 @@ class Vigilante_Admin {
                 'modifiedDescription' => __( 'These files (apparently) differ from the original WordPress or plugin versions.', 'vigilante' ),
                 'extraFiles'          => __( 'Extra Files', 'vigilante' ),
                 'extra'               => __( 'Extra', 'vigilante' ),
+                'ignored'             => __( 'Ignored', 'vigilante' ),
                 'extraDescription'    => __( 'PHP files found in plugins or themes that are not part of the original distribution from WordPress.org.', 'vigilante' ),
                 'actions'             => __( 'Actions', 'vigilante' ),
                 'ignore'              => __( 'Ignore', 'vigilante' ),
@@ -982,7 +988,7 @@ class Vigilante_Admin {
                 // Activity log table strings
                 'noLogEntries'                 => __( 'No log entries found.', 'vigilante' ),
                 'view'                         => __( 'View', 'vigilante' ),
-                'confirmClearLogs'             => __( 'This will delete all activity logs.', 'vigilante' ),
+                'confirmClearLogs'             => __( 'This will delete all audit logs.', 'vigilante' ),
                 // Export logs strings
                 'exporting'                    => __( 'Exporting...', 'vigilante' ),
                 /* translators: %d: number of entries */
@@ -1323,6 +1329,9 @@ class Vigilante_Admin {
                         <li>
                             <span class="dashicons dashicons-<?php echo esc_attr( $rec['icon'] ); ?> vigilante-priority-<?php echo esc_attr( $rec['priority'] ); ?>"></span>
                             <?php echo esc_html( $rec['message'] ); ?>
+                            <?php if ( ! empty( $rec['tab'] ) ) : ?>
+                                <a href="<?php echo esc_url( admin_url( 'admin.php?page=vigilante&tab=' . $rec['tab'] ) ); ?>" class="vigilante-rec-link" title="<?php esc_attr_e( 'Go to settings', 'vigilante' ); ?>"><span class="dashicons dashicons-arrow-right-alt2"></span></a>
+                            <?php endif; ?>
                         </li>
                         <?php endforeach; ?>
                     </ul>
@@ -1521,6 +1530,10 @@ class Vigilante_Admin {
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
                 </h2>
                 <p><?php esc_html_e( 'PHP-based request filtering. Analyzes each request before WordPress loads.', 'vigilante' ); ?></p>
+                <div class="vigilante-inline-notice">
+                    <span class="dashicons dashicons-info"></span>
+                    <?php esc_html_e( 'Full page caching systems that serve cached pages before PHP executes (Varnish, LiteSpeed Cache, NGINX FastCGI Cache, Cloudflare APO) may bypass PHP-level firewall rules for cached requests. The .htaccess rules will still apply on Apache/LiteSpeed servers.', 'vigilante' ); ?>
+                </div>
 
                 <table class="form-table">
                     <tr>
@@ -1605,6 +1618,15 @@ class Vigilante_Admin {
                 </table>
 
                 <h3><?php esc_html_e( 'IP Lists', 'vigilante' ); ?></h3>
+                <p class="description">
+                    <?php
+                    printf(
+                        /* translators: %s: Current visitor IP address */
+                        esc_html__( 'Your current IP address: %s', 'vigilante' ),
+                        '<code>' . esc_html( $this->database->get_client_ip() ) . '</code>'
+                    );
+                    ?>
+                </p>
                 <table class="form-table">
                     <tr>
                         <th scope="row"><?php esc_html_e( 'IP Whitelist', 'vigilante' ); ?></th>
@@ -2528,7 +2550,7 @@ class Vigilante_Admin {
                     <?php esc_html_e( 'Admin monitoring', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
                 </h2>
-                <p><?php esc_html_e( 'Receive email alerts when administrator accounts are modified. All events are always logged to Activity Log.', 'vigilante' ); ?></p>
+                <p><?php esc_html_e( 'Receive email alerts when administrator accounts are modified. All events are always logged to the Security Audit.', 'vigilante' ); ?></p>
 
                 <table class="form-table">
                     <tr>
@@ -3180,6 +3202,12 @@ class Vigilante_Admin {
                             </label>
                         </td>
                     </tr>
+                </table>
+
+                <h3><?php esc_html_e( 'Performance Settings', 'vigilante' ); ?></h3>
+                <p class="description"><?php esc_html_e( 'These settings optimize WordPress performance by managing revisions, autosave intervals, trash retention, and memory limits.', 'vigilante' ); ?></p>
+
+                <table class="form-table">
                     <tr>
                         <th scope="row"><?php esc_html_e( 'Post Revisions', 'vigilante' ); ?></th>
                         <td>
@@ -3388,11 +3416,11 @@ class Vigilante_Admin {
         <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="activity_log" <?php echo $is_disabled ? 'inert' : ''; ?>>
             <div class="vigilante-settings-section">
                 <h2>
-                    <?php esc_html_e( 'Activity Log Settings', 'vigilante' ); ?>
+                    <?php esc_html_e( 'Security Audit Settings', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
                     <span class="vigilante-method-badge database"><?php esc_html_e( 'Database', 'vigilante' ); ?></span>
                 </h2>
-                <p><?php esc_html_e( 'Security event logging.', 'vigilante' ); ?></p>
+                <p><?php esc_html_e( 'Security event logging and auditing.', 'vigilante' ); ?></p>
 
                 <table class="form-table">
                     <tr>
@@ -3587,7 +3615,7 @@ class Vigilante_Admin {
             </div>
 
             <p>
-                <button type="button" class="button vigilante-export-logs"><?php esc_html_e( 'Export Activity Log', 'vigilante' ); ?></button>
+                <button type="button" class="button vigilante-export-logs"><?php esc_html_e( 'Export Audit Log', 'vigilante' ); ?></button>
                 <button type="button" class="button vigilante-clear-logs" style="color: #a00;"><?php esc_html_e( 'Clear All Logs', 'vigilante' ); ?></button>
             </p>
         </div>
@@ -3741,6 +3769,12 @@ class Vigilante_Admin {
                             <span class="vigilante-stat-number"><?php echo esc_html( count( $last_results['extra'] ?? array() ) ); ?></span>
                             <span class="vigilante-stat-label"><?php esc_html_e( 'Extra', 'vigilante' ); ?></span>
                         </div>
+                        <?php if ( ! empty( $ignored_files ) ) : ?>
+                        <div class="vigilante-scan-stat vigilante-stat-ignored">
+                            <span class="vigilante-stat-number"><?php echo esc_html( count( $ignored_files ) ); ?></span>
+                            <span class="vigilante-stat-label"><?php esc_html_e( 'Ignored', 'vigilante' ); ?></span>
+                        </div>
+                        <?php endif; ?>
                         <div class="vigilante-scan-stat">
                             <span class="vigilante-stat-number"><?php echo esc_html( $last_results['scanned'] ?? 0 ); ?></span>
                             <span class="vigilante-stat-label"><?php esc_html_e( 'Total Scanned', 'vigilante' ); ?></span>
@@ -4577,8 +4611,9 @@ class Vigilante_Admin {
         update_option( 'vigilante_last_integrity_results', $results );
 
         wp_send_json_success( array(
-            'message' => __( 'Scan completed.', 'vigilante' ),
-            'results' => $results,
+            'message'      => __( 'Scan completed.', 'vigilante' ),
+            'results'      => $results,
+            'ignored_count' => count( get_option( 'vigilante_ignored_files', array() ) ),
         ) );
     }
 

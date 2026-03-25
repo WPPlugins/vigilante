@@ -673,7 +673,8 @@
                     if (response.success) {
                         // Handle both structures: response.data.results or response.data directly
                         var scanData = response.data.results || response.data;
-                        Vigilante_Admin.displayScanResults(scanData, $results);
+                        var ignoredCount = response.data.ignored_count || 0;
+                        Vigilante_Admin.displayScanResults(scanData, $results, ignoredCount);
                         $results.show();
                         Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.scanComplete);
                     } else {
@@ -840,7 +841,7 @@
         /**
          * Display scan results
          */
-        displayScanResults: function(results, $container) {
+        displayScanResults: function(results, $container, ignoredCount) {
             // Ensure arrays exist
             results.modified = results.modified || [];
             results.suspicious = results.suspicious || [];
@@ -867,6 +868,12 @@
             html += '<span class="vigilante-stat-number">' + results.extra.length + '</span>';
             html += '<span class="vigilante-stat-label">' + (strings.extra || 'Extra') + '</span>';
             html += '</div>';
+            if (ignoredCount > 0) {
+                html += '<div class="vigilante-scan-stat vigilante-stat-ignored">';
+                html += '<span class="vigilante-stat-number">' + ignoredCount + '</span>';
+                html += '<span class="vigilante-stat-label">' + (strings.ignored || 'Ignored') + '</span>';
+                html += '</div>';
+            }
             html += '<div class="vigilante-scan-stat">';
             html += '<span class="vigilante-stat-number">' + (results.scanned || 0) + '</span>';
             html += '<span class="vigilante-stat-label">' + strings.totalScanned + '</span>';
