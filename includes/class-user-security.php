@@ -156,6 +156,10 @@ class Vigilante_User_Security {
             add_filter( 'registration_redirect', array( $this, 'custom_registration_redirect' ) );
             add_action( 'login_message', array( $this, 'show_registration_pending_message' ) );
         }
+
+        // Force password reset login message (always active, independent of settings)
+        add_filter( 'authenticate', array( $this, 'check_force_reset_on_login' ), 30, 3 );
+        add_action( 'after_password_reset', array( $this, 'clear_force_reset_meta' ), 10, 1 );
     }
 
     /**
@@ -822,6 +826,9 @@ class Vigilante_User_Security {
         // This forces the user to use the reset link
         wp_set_password( wp_generate_password( 32, true, true ), $user_id );
 
+        // Flag user so login page shows an informative message instead of generic error
+        update_user_meta( $user_id, 'vigilante_force_reset_pending', time() );
+
         // Send the native WordPress password reset email
         $email_sent = $this->send_native_reset_email( $user, $reset_key );
 
@@ -939,6 +946,109 @@ class Vigilante_User_Security {
         $user_ids = get_users( $args );
 
         return $this->force_password_reset_bulk( $user_ids, $reset_by_user_id );
+    }
+
+    /**
+     * Force password reset for users with specific roles
+     *
+     * @param array $roles            Array of role slugs.
+     * @param int   $reset_by_user_id User ID who initiated the reset.
+     * @param bool  $exclude_current  Whether to exclude current user.
+     * @return array Results with counts and affected roles.
+     */
+    public function force_password_reset_by_roles( $roles, $reset_by_user_id = 0, $exclude_current = true ) {
+        if ( empty( $roles ) ) {
+            return array(
+                'success'     => 0,
+                'failed'      => 0,
+                'emails_sent' => 0,
+                'total'       => 0,
+                'roles'       => array(),
+            );
+        }
+
+        $user_ids = array();
+
+        foreach ( $roles as $role ) {
+            $role_users = get_users( array(
+                'role'   => $role,
+                'fields' => 'ID',
+            ) );
+            $user_ids = array_merge( $user_ids, $role_users );
+        }
+
+        // Remove duplicates (users with multiple roles).
+        $user_ids = array_unique( array_map( 'absint', $user_ids ) );
+
+        // phpcs:disable WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_exclude -- Excluding single user is acceptable here.
+        if ( $exclude_current && $reset_by_user_id ) {
+            $user_ids = array_diff( $user_ids, array( $reset_by_user_id ) );
+        }
+        // phpcs:enable WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_exclude
+
+        $results          = $this->force_password_reset_bulk( array_values( $user_ids ), $reset_by_user_id );
+        $results['roles'] = $roles;
+
+        return $results;
+    }
+
+    /**
+     * Show informative message when a user with a forced reset tries to log in
+     *
+     * Hooked to 'authenticate' at priority 30 (after default password check at 20).
+     * When login fails and the user has a pending forced reset, replaces the generic
+     * "incorrect password" error with an explanation and instructions.
+     *
+     * @param WP_User|WP_Error|null $user     User object, error, or null.
+     * @param string                $username Username or email.
+     * @param string                $password Password.
+     * @return WP_User|WP_Error|null
+     */
+    public function check_force_reset_on_login( $user, $username, $password ) {
+        // Only act on failed login attempts.
+        if ( ! is_wp_error( $user ) ) {
+            return $user;
+        }
+
+        // Only replace "incorrect_password" errors.
+        if ( ! in_array( 'incorrect_password', $user->get_error_codes(), true ) ) {
+            return $user;
+        }
+
+        // Resolve the user by login or email.
+        $login_user = get_user_by( 'login', $username );
+        if ( ! $login_user ) {
+            $login_user = get_user_by( 'email', $username );
+        }
+
+        if ( ! $login_user ) {
+            return $user;
+        }
+
+        // Check if this user has a pending forced reset.
+        $force_reset = get_user_meta( $login_user->ID, 'vigilante_force_reset_pending', true );
+        if ( ! $force_reset ) {
+            return $user;
+        }
+
+        // Skip brute force counter for this controlled rejection.
+        add_filter( 'vigilante_skip_failed_login_count', '__return_true' );
+
+        return new WP_Error(
+            'vigilante_force_reset',
+            __( '<strong>Password reset required:</strong> Your password has been reset by the site administrator for security reasons. Please check your email for a link to set a new password.', 'vigilante' )
+        );
+    }
+
+    /**
+     * Clear force reset meta after user successfully resets their password
+     *
+     * Hooked to 'after_password_reset'.
+     *
+     * @param WP_User $user User object.
+     */
+    public function clear_force_reset_meta( $user ) {
+        delete_user_meta( $user->ID, 'vigilante_force_reset_pending' );
     }
 
     // =========================================================================

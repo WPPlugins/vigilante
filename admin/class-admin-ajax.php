@@ -1228,6 +1228,107 @@ trait Vigilante_Admin_Ajax {
     }
 
     /**
+     * AJAX: Force password reset by role
+     * Resets passwords for all users with the selected roles
+     */
+    public function ajax_force_password_reset_by_role() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $roles = isset( $_POST['roles'] ) ? array_map( 'sanitize_key', (array) $_POST['roles'] ) : array();
+
+        if ( empty( $roles ) ) {
+            wp_send_json_error( __( 'No roles selected.', 'vigilante' ) );
+        }
+
+        // Validate that submitted roles actually exist.
+        $wp_roles = wp_roles();
+        foreach ( $roles as $role ) {
+            if ( ! isset( $wp_roles->roles[ $role ] ) ) {
+                wp_send_json_error(
+                    sprintf(
+                        /* translators: %s: Role slug */
+                        __( 'Invalid role: %s', 'vigilante' ),
+                        $role
+                    )
+                );
+            }
+        }
+
+        $include_self    = ! empty( $_POST['include_self'] );
+        $current_user_id = get_current_user_id();
+
+        $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
+
+        $results = $user_security->force_password_reset_by_roles(
+            $roles,
+            $current_user_id,
+            ! $include_self
+        );
+
+        // Log the action.
+        if ( $this->activity_log ) {
+            $reset_by_user = get_userdata( $current_user_id );
+            $role_names    = array();
+
+            foreach ( $roles as $role ) {
+                $role_names[] = isset( $wp_roles->roles[ $role ] )
+                    ? translate_user_role( $wp_roles->roles[ $role ]['name'] )
+                    : $role;
+            }
+
+            $this->activity_log->log(
+                'user',
+                'force_password_reset_by_role',
+                sprintf(
+                    /* translators: 1: Number of users, 2: Role names, 3: Admin username */
+                    __( 'Password reset forced for %1$d users (roles: %2$s) by %3$s', 'vigilante' ),
+                    $results['success'],
+                    implode( ', ', $role_names ),
+                    $reset_by_user ? $reset_by_user->user_login : __( 'System', 'vigilante' )
+                ),
+                array(
+                    'count'        => $results['success'],
+                    'roles'        => $roles,
+                    'reset_by'     => $current_user_id,
+                    'include_self' => $include_self,
+                ),
+                'warning'
+            );
+        }
+
+        $message = sprintf(
+            /* translators: %d: Number of users */
+            __( 'Password reset forced for %d user(s). Reset emails sent.', 'vigilante' ),
+            $results['success']
+        );
+
+        if ( $results['failed'] > 0 ) {
+            $message .= ' ' . sprintf(
+                /* translators: %d: Number of failures */
+                __( '%d failed.', 'vigilante' ),
+                $results['failed']
+            );
+        }
+
+        // Check if current user was included via role membership.
+        $resetting_self = false;
+        if ( $include_self ) {
+            $current_user   = wp_get_current_user();
+            $resetting_self = ! empty( array_intersect( $roles, $current_user->roles ) );
+        }
+
+        wp_send_json_success( array(
+            'message'        => $message,
+            'results'        => $results,
+            'resetting_self' => $resetting_self,
+        ) );
+    }
+
+    /**
      * AJAX: Approve pending user
      */
     public function ajax_approve_user() {

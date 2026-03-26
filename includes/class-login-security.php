@@ -841,6 +841,7 @@ class Vigilante_Login_Security {
             'authenticator app',      // TOTP verification
             'two-factor',             // TOTP setup required
             'grace period',           // TOTP grace period expired
+            'Password reset required', // Force password reset by admin
         );
 
         foreach ( $allowed_patterns as $pattern ) {

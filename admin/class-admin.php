@@ -141,6 +141,7 @@ class Vigilante_Admin {
         add_action( 'wp_ajax_vigilante_search_users_password_reset', array( $this, 'ajax_search_users_password_reset' ) );
         add_action( 'wp_ajax_vigilante_force_password_reset', array( $this, 'ajax_force_password_reset' ) );
         add_action( 'wp_ajax_vigilante_force_password_reset_all', array( $this, 'ajax_force_password_reset_all' ) );
+        add_action( 'wp_ajax_vigilante_force_password_reset_by_role', array( $this, 'ajax_force_password_reset_by_role' ) );
 
         // User approval AJAX handlers
         add_action( 'wp_ajax_vigilante_approve_user', array( $this, 'ajax_approve_user' ) );
@@ -1035,6 +1036,11 @@ class Vigilante_Admin {
                 'confirmForceResetAll'         => __( 'This will force ALL users to reset their password. All users will receive a password reset email. Are you sure you want to continue?', 'vigilante' ),
                 'warningResettingSelfAll'      => __( 'WARNING: You are including yourself. Your session will end immediately.', 'vigilante' ),
                 'forceResetAll'                => __( 'Force Reset for ALL Users', 'vigilante' ),
+                // Role-based password reset strings
+                /* translators: %d: number of users */
+                'confirmForceResetByRole'      => __( 'Force password reset for %d user(s) with the selected roles? A password reset email will be sent to each user.', 'vigilante' ),
+                'noRolesSelected'              => __( 'Please select at least one role.', 'vigilante' ),
+                'forceResetByRole'             => __( 'Force Reset for Selected Roles', 'vigilante' ),
                 // User approval strings
                 'confirmApprove'               => __( 'Approve this user?', 'vigilante' ),
                 'approve'                      => __( 'Approve', 'vigilante' ),
@@ -2850,6 +2856,69 @@ class Vigilante_Admin {
                     <p class="submit">
                         <button type="button" id="vigilante-reset-selected-users" class="button button-primary" disabled>
                             <?php esc_html_e( 'Force Reset for Selected Users', 'vigilante' ); ?>
+                        </button>
+                    </p>
+                </div>
+
+                <!-- Reset by Role -->
+                <div class="vigilante-password-reset-box" style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #ddd;">
+                    <h4><?php esc_html_e( 'Reset by role', 'vigilante' ); ?></h4>
+                    <p class="description"><?php esc_html_e( 'Select one or more roles to force a password reset for all users with those roles. Ideal for security incidents where you need to reset access quickly.', 'vigilante' ); ?></p>
+
+                    <?php
+                    $wp_roles      = wp_roles();
+                    $user_counts   = count_users();
+                    $avail_roles   = $user_counts['avail_roles'] ?? array();
+                    $current_user  = wp_get_current_user();
+                    $current_roles = $current_user->roles;
+                    ?>
+
+                    <fieldset class="vigilante-role-checkboxes" style="margin-top: 10px;">
+                        <?php foreach ( $wp_roles->roles as $role_slug => $role_data ) :
+                            $count = $avail_roles[ $role_slug ] ?? 0;
+                            if ( 0 === $count ) {
+                                continue;
+                            }
+                            $role_name = translate_user_role( $role_data['name'] );
+                        ?>
+                            <label style="display: block; margin-bottom: 6px;">
+                                <input type="checkbox"
+                                    class="vigilante-reset-role-checkbox"
+                                    value="<?php echo esc_attr( $role_slug ); ?>"
+                                    data-count="<?php echo absint( $count ); ?>">
+                                <?php
+                                printf(
+                                    /* translators: 1: Role name, 2: Number of users */
+                                    '%1$s <span class="description">(%2$d)</span>',
+                                    esc_html( $role_name ),
+                                    absint( $count )
+                                );
+                                ?>
+                                <?php if ( in_array( $role_slug, $current_roles, true ) ) : ?>
+                                    <em class="description"><?php esc_html_e( '(includes you)', 'vigilante' ); ?></em>
+                                <?php endif; ?>
+                            </label>
+                        <?php endforeach; ?>
+                    </fieldset>
+
+                    <div id="vigilante-reset-role-summary" style="display: none; margin-top: 10px;">
+                        <p>
+                            <span class="dashicons dashicons-groups" style="color: #2271b1;"></span>
+                            <strong id="vigilante-reset-role-count">0</strong>
+                            <?php esc_html_e( 'user(s) will be affected.', 'vigilante' ); ?>
+                        </p>
+                    </div>
+
+                    <div class="vigilante-password-reset-options" id="vigilante-reset-role-self-option" style="display: none; margin-top: 10px;">
+                        <label>
+                            <input type="checkbox" id="vigilante-reset-role-include-self" value="1">
+                            <?php esc_html_e( 'Include myself (your current session will end)', 'vigilante' ); ?>
+                        </label>
+                    </div>
+
+                    <p class="submit">
+                        <button type="button" id="vigilante-reset-by-role" class="button button-primary" disabled>
+                            <?php esc_html_e( 'Force Reset for Selected Roles', 'vigilante' ); ?>
                         </button>
                     </p>
                 </div>

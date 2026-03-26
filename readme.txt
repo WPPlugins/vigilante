@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.7.2
+Stable tag: 1.8.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -110,7 +110,7 @@ Comprehensive user account protection:
 * Force strong passwords with minimum length
 * Password expiration with configurable intervals
 * Password history - prevent reusing old passwords
-* Force password reset for all users (post-hack recovery)
+* Force password reset — by specific users, by role, or all users (post-hack recovery)
 * Session limits - control concurrent logins per user
 * Session management - view and revoke active sessions
 * Email verification for new registrations
@@ -374,6 +374,10 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 
 == Changelog ==
 
+= 1.8.0 =
+* New - Force password reset by role: select one or more roles to reset all their users at once, ideal for security incidents
+* New - Informative login message when a user tries to log in after a forced password reset
+
 = 1.7.2 =
 * Improved: Dashboard recommendations now include a direct link to the relevant settings tab
 * Improved: Your current IP address is displayed in the firewall IP management section
@@ -604,6 +608,9 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.8.0 =
+Added role-based password reset tool for faster incident response and informative login message for users affected by a forced reset.
 
 = 1.7.2 =
 Dashboard recommendations now link directly to settings. Security scan totals include ignored files count. Activity Log tab renamed to Security Audit. Firewall shows your current IP and cache compatibility notes.

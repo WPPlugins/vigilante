@@ -2085,6 +2085,17 @@
                 e.preventDefault();
                 self.forceResetAllUsers();
             });
+
+            // Reset by role - checkbox change
+            $(document).on('change', '.vigilante-reset-role-checkbox', function() {
+                self.updateRoleResetSummary();
+            });
+
+            // Reset by role button
+            $(document).on('click', '#vigilante-reset-by-role', function(e) {
+                e.preventDefault();
+                self.forceResetByRoles();
+            });
         },
 
         /**
@@ -2300,6 +2311,115 @@
                 },
                 complete: function() {
                     $btn.prop('disabled', false).text(vigilanteAdmin.strings.forceResetAll || 'Force Reset for ALL Users');
+                }
+            });
+        },
+
+        /**
+         * Update role reset summary when checkboxes change
+         */
+        updateRoleResetSummary: function() {
+            var totalCount = 0;
+            var includesSelf = false;
+
+            $('.vigilante-reset-role-checkbox:checked').each(function() {
+                totalCount += parseInt($(this).data('count') || 0);
+                if ($(this).closest('label').find('em').length > 0) {
+                    includesSelf = true;
+                }
+            });
+
+            var $summary = $('#vigilante-reset-role-summary');
+            var $selfOption = $('#vigilante-reset-role-self-option');
+            var $btn = $('#vigilante-reset-by-role');
+
+            if (totalCount > 0) {
+                $('#vigilante-reset-role-count').text(totalCount);
+                $summary.show();
+                $btn.prop('disabled', false);
+            } else {
+                $summary.hide();
+                $btn.prop('disabled', true);
+            }
+
+            if (includesSelf) {
+                $selfOption.show();
+            } else {
+                $selfOption.hide();
+                $('#vigilante-reset-role-include-self').prop('checked', false);
+            }
+        },
+
+        /**
+         * Force reset for users with selected roles
+         */
+        forceResetByRoles: function() {
+            var self = this;
+            var roles = [];
+
+            $('.vigilante-reset-role-checkbox:checked').each(function() {
+                roles.push($(this).val());
+            });
+
+            if (roles.length === 0) {
+                self.showNotice('error', vigilanteAdmin.strings.noRolesSelected || 'Please select at least one role.');
+                return;
+            }
+
+            var totalCount = 0;
+            $('.vigilante-reset-role-checkbox:checked').each(function() {
+                totalCount += parseInt($(this).data('count') || 0);
+            });
+
+            var includeSelf = $('#vigilante-reset-role-include-self').is(':checked');
+
+            var confirmMsg = (vigilanteAdmin.strings.confirmForceResetByRole || 'Force password reset for %d user(s) with the selected roles? A password reset email will be sent to each user.').replace('%d', totalCount);
+            if (includeSelf) {
+                confirmMsg += '\n\n' + (vigilanteAdmin.strings.warningResettingSelfAll || 'WARNING: You are including yourself. Your session will end immediately.');
+            }
+
+            if (!confirm(confirmMsg)) {
+                return;
+            }
+
+            var $btn = $('#vigilante-reset-by-role');
+            $btn.prop('disabled', true).text(vigilanteAdmin.strings.processing || 'Processing...');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_force_password_reset_by_role',
+                    nonce: vigilanteAdmin.nonce,
+                    roles: roles,
+                    include_self: includeSelf ? 1 : 0
+                },
+                success: function(response) {
+                    if (response.success) {
+                        self.showNotice('success', response.data.message);
+
+                        // Clear role checkboxes
+                        $('.vigilante-reset-role-checkbox').prop('checked', false);
+                        self.updateRoleResetSummary();
+
+                        if (response.data.resetting_self) {
+                            setTimeout(function() {
+                                window.location.href = vigilanteAdmin.logoutUrl || '/wp-login.php';
+                            }, 2000);
+                        } else {
+                            setTimeout(function() {
+                                location.reload();
+                            }, 1500);
+                        }
+                    } else {
+                        self.showNotice('error', response.data);
+                    }
+                },
+                error: function() {
+                    self.showNotice('error', vigilanteAdmin.strings.anErrorOccurred || 'An error occurred');
+                },
+                complete: function() {
+                    $btn.prop('disabled', false).text(vigilanteAdmin.strings.forceResetByRole || 'Force Reset for Selected Roles');
                 }
             });
         },
