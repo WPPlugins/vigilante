@@ -315,11 +315,6 @@ class Vigilante_Settings {
                 'disallow_file_mods'    => false,
                 'force_ssl_admin'       => true,
                 'wp_debug'              => true,
-                'post_revisions'        => 5,
-                'autosave_interval'     => 60,
-                'empty_trash_days'      => 7,
-                'wp_memory_limit'       => '1024M',
-                'auto_update_core'      => 'minor',
                 
                 // Comment security
                 'disable_pingbacks'       => true,

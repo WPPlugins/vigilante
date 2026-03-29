@@ -77,13 +77,6 @@ class Vigilante_Wpconfig_Security {
         'WP_DEBUG_LOG',
         'WP_DEBUG_DISPLAY',
         'SCRIPT_DEBUG',
-        'WP_POST_REVISIONS',
-        'AUTOSAVE_INTERVAL',
-        'EMPTY_TRASH_DAYS',
-        'WP_MEMORY_LIMIT',
-        'WP_MAX_MEMORY_LIMIT',
-        'WP_AUTO_UPDATE_CORE',
-        'CONCATENATE_SCRIPTS',
     );
 
     /**
@@ -116,6 +109,10 @@ class Vigilante_Wpconfig_Security {
 
         // First clean up old plugin constants
         $this->remove_old_constants();
+
+        // Restore any previously commented constants (clean slate for upgrades)
+        // This ensures constants no longer managed by current version get uncommented
+        $this->uncomment_original_constants();
 
         // Comment out existing managed constants
         $comment_result = $this->comment_existing_constants();
@@ -231,14 +228,19 @@ class Vigilante_Wpconfig_Security {
         foreach ( $this->managed_constants as $constant ) {
             // Pattern to match define statements for this constant
             // Matches: define( 'CONSTANT', value ); or define('CONSTANT', value);
-            // Does NOT match already commented lines or lines inside our block
+            // Does NOT match already commented lines (commented lines have // prefix before define)
             $pattern = '/^(\s*)(define\s*\(\s*[\'"]' . preg_quote( $constant, '/' ) . '[\'"]\s*,\s*[^)]+\)\s*;)/m';
             
-            if ( preg_match( $pattern, $content, $matches ) ) {
-                // Check if this line is already commented by us
+            // Loop to comment ALL occurrences, not just the first
+            // wp-config.php files may have duplicate defines (e.g. multiple WP_DEBUG)
+            $safety = 0;
+            while ( preg_match( $pattern, $content, $matches ) && $safety < 20 ) {
+                $safety++;
                 $full_line = $matches[0];
+
+                // Already commented by us — no more uncommented matches possible
                 if ( strpos( $full_line, self::ORIGINAL_MARKER ) !== false ) {
-                    continue; // Already commented by us
+                    break;
                 }
                 
                 // Check if this line is inside our Vigilante block (skip it)
@@ -247,11 +249,11 @@ class Vigilante_Wpconfig_Security {
                     $line_pos = strpos( $content, $full_line );
                     $end_marker_pos = strpos( $content, self::MARKER_END );
                     if ( $line_pos > $marker_pos && $line_pos < $end_marker_pos ) {
-                        continue; // Inside our block, skip
+                        break; // Inside our block, stop processing this constant
                     }
                 }
 
-                // Comment out the line
+                // Comment out this occurrence
                 $replacement = $matches[1] . self::ORIGINAL_MARKER . $matches[2];
                 $content = preg_replace( $pattern, $replacement, $content, 1 );
                 $modified = true;
@@ -429,67 +431,9 @@ class Vigilante_Wpconfig_Security {
             $constants[] = "define( 'WP_DEBUG_DISPLAY', false );";
             $constants[] = "define( 'SCRIPT_DEBUG', false );";
             $constants[] = '';
-        }
-
-        // Post revisions
-        if ( isset( $this->options['post_revisions'] ) && '' !== $this->options['post_revisions'] ) {
-            $revisions = absint( $this->options['post_revisions'] );
-            $constants[] = "// Limit post revisions";
-            $constants[] = "define( 'WP_POST_REVISIONS', {$revisions} );";
-            $constants[] = '';
-        }
-
-        // Autosave interval
-        if ( isset( $this->options['autosave_interval'] ) && '' !== $this->options['autosave_interval'] ) {
-            $autosave = absint( $this->options['autosave_interval'] );
-            $constants[] = "// Autosave interval (seconds)";
-            $constants[] = "define( 'AUTOSAVE_INTERVAL', {$autosave} );";
-            $constants[] = '';
-        }
-
-        // Empty trash days
-        if ( isset( $this->options['empty_trash_days'] ) && '' !== $this->options['empty_trash_days'] ) {
-            $trash_days = absint( $this->options['empty_trash_days'] );
-            $constants[] = "// Auto-empty trash after days";
-            $constants[] = "define( 'EMPTY_TRASH_DAYS', {$trash_days} );";
-            $constants[] = '';
-        }
-
-        // Memory limits
-        if ( ! empty( $this->options['wp_memory_limit'] ) ) {
-            $memory = sanitize_text_field( $this->options['wp_memory_limit'] );
-            $constants[] = "// WordPress memory limit";
-            $constants[] = "define( 'WP_MEMORY_LIMIT', '{$memory}' );";
-            $constants[] = '';
-        }
-
-        if ( ! empty( $this->options['wp_max_memory_limit'] ) ) {
-            $max_memory = sanitize_text_field( $this->options['wp_max_memory_limit'] );
-            $constants[] = "// WordPress max memory limit (admin)";
-            $constants[] = "define( 'WP_MAX_MEMORY_LIMIT', '{$max_memory}' );";
-            $constants[] = '';
-        }
-
-        // Auto updates
-        if ( isset( $this->options['auto_update_core'] ) && '' !== $this->options['auto_update_core'] ) {
-            $auto_update = $this->options['auto_update_core'];
-            $constants[] = "// Automatic core updates";
-            
-            if ( 'minor' === $auto_update ) {
-                $constants[] = "define( 'WP_AUTO_UPDATE_CORE', 'minor' );";
-            } elseif ( true === $auto_update || 'true' === $auto_update || '1' === $auto_update ) {
-                $constants[] = "define( 'WP_AUTO_UPDATE_CORE', true );";
-            } else {
-                $constants[] = "define( 'WP_AUTO_UPDATE_CORE', false );";
-            }
-            $constants[] = '';
-        }
-
-        // Concatenate scripts
-        if ( isset( $this->options['concatenate_scripts'] ) ) {
-            $concat = ! empty( $this->options['concatenate_scripts'] ) ? 'true' : 'false';
-            $constants[] = "// Script concatenation";
-            $constants[] = "define( 'CONCATENATE_SCRIPTS', {$concat} );";
+        } else {
+            $constants[] = "// Debug disabled (production)";
+            $constants[] = "define( 'WP_DEBUG', false );";
             $constants[] = '';
         }
 
@@ -691,12 +635,6 @@ class Vigilante_Wpconfig_Security {
             'WP_DEBUG'              => defined( 'WP_DEBUG' ) ? WP_DEBUG : null,
             'WP_DEBUG_LOG'          => defined( 'WP_DEBUG_LOG' ) ? WP_DEBUG_LOG : null,
             'WP_DEBUG_DISPLAY'      => defined( 'WP_DEBUG_DISPLAY' ) ? WP_DEBUG_DISPLAY : null,
-            'WP_POST_REVISIONS'     => defined( 'WP_POST_REVISIONS' ) ? WP_POST_REVISIONS : null,
-            'AUTOSAVE_INTERVAL'     => defined( 'AUTOSAVE_INTERVAL' ) ? AUTOSAVE_INTERVAL : null,
-            'EMPTY_TRASH_DAYS'      => defined( 'EMPTY_TRASH_DAYS' ) ? EMPTY_TRASH_DAYS : null,
-            'WP_MEMORY_LIMIT'       => defined( 'WP_MEMORY_LIMIT' ) ? WP_MEMORY_LIMIT : null,
-            'WP_MAX_MEMORY_LIMIT'   => defined( 'WP_MAX_MEMORY_LIMIT' ) ? WP_MAX_MEMORY_LIMIT : null,
-            'WP_AUTO_UPDATE_CORE'   => defined( 'WP_AUTO_UPDATE_CORE' ) ? WP_AUTO_UPDATE_CORE : null,
         );
     }
 

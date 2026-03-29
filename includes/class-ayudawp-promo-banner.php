@@ -1,11 +1,10 @@
 <?php
 /**
- * AyudaWP Promo Banner Class
+ * Vigilante Promotional Banner
  *
- * Reusable promotional banner system with random plugin/service rotation
- * for AyudaWP WordPress plugins.
+ * Promotional banner for Vigilante plugin.
  *
- * @package AyudaWP
+ * @package Vigilante
  */
 
 // Prevent direct access.
@@ -14,11 +13,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Class AyudaWP_Promo_Banner
- *
- * Renders promotional widgets with random rotation of plugins and services.
+ * Vigilante Promo Banner class
  */
-class AyudaWP_Promo_Banner {
+class Vigilante_Promo_Banner {
 
     /**
      * Current plugin slug to exclude from recommendations
@@ -26,13 +23,6 @@ class AyudaWP_Promo_Banner {
      * @var string
      */
     private $current_plugin_slug;
-
-    /**
-     * Text domain for translations
-     *
-     * @var string
-     */
-    private $textdomain;
 
     /**
      * CSS class prefix for styling
@@ -45,12 +35,10 @@ class AyudaWP_Promo_Banner {
      * Constructor
      *
      * @param string $current_plugin_slug Slug of the current plugin to exclude.
-     * @param string $textdomain          Text domain for translations.
      * @param string $css_prefix          CSS class prefix for styling.
      */
-    public function __construct( $current_plugin_slug, $textdomain, $css_prefix ) {
+    public function __construct( $current_plugin_slug, $css_prefix ) {
         $this->current_plugin_slug = $current_plugin_slug;
-        $this->textdomain          = $textdomain;
         $this->css_prefix          = $css_prefix;
     }
 
@@ -86,7 +74,7 @@ class AyudaWP_Promo_Banner {
                 'button'      => __( 'Install AI Share & Summarize', 'vigilante' ),
             ),
             'ai-content-signals' => array(
-                'icon'        => 'dashicons-shield',
+                'icon'        => 'dashicons-flag',
                 'title'       => __( 'Control AI content usage', 'vigilante' ),
                 'description' => __( 'Cloudflare-endorsed plugin to define how AI systems can use your content: for training, search results, or both.', 'vigilante' ),
                 'button'      => __( 'Install AI Content Signals', 'vigilante' ),
@@ -95,7 +83,7 @@ class AyudaWP_Promo_Banner {
                 'icon'        => 'dashicons-performance',
                 'title'       => __( 'Speed up your WordPress', 'vigilante' ),
                 'description' => __( 'Comprehensive performance optimizations: critical CSS, lazy loading, cache rules, and 30+ tweaks with zero configuration.', 'vigilante' ),
-                'button'      => __( 'Install WPO Tweaks', 'vigilante' ),
+                'button'      => __( 'Install Zero Config Performance', 'vigilante' ),
             ),
             'no-gutenberg' => array(
                 'icon'        => 'dashicons-edit-page',
@@ -166,26 +154,26 @@ class AyudaWP_Promo_Banner {
             'easy-store-management-ayudawp' => array(
                 'icon'        => 'dashicons-store',
                 'title'       => __( 'Simplify store management', 'vigilante' ),
-                'description' => __( 'Clean up WordPress admin for Store Managers. Hide unnecessary menus, keep only orders, products, and customers.', 'vigilante' ),
+                'description' => __( 'Clean up WordPress admin for Store Managers. Hide unnecessary menus, keep only orders, products, and customers, plus quick access shortcuts.', 'vigilante' ),
                 'button'      => __( 'Install Easy Store', 'vigilante' ),
-            ),
-            'scheduled-posts-showcase' => array(
-            'icon'        => 'dashicons-clock',
-            'title'       => __( 'Show visitors what is coming up next', 'vigilante' ),
-            'description' => __( 'Display your scheduled and future posts on the frontend to gain and retain visits.', 'vigilante' ),
-            'button'      => __( 'Install Scheduled Posts Showcase', 'vigilante' ),
-            ),
-            'periscopio' => array(
-                'icon'        => 'dashicons-rss',
-                'title'       => __( 'Custom Dashboard News', 'vigilante' ),
-                'description' => __( 'Add your own custom feeds and links to the news and events dashboard widget and replace WordPress default one.', 'vigilante' ),
-                'button'      => __( 'Install Periscopio', 'vigilante' ),
             ),
             'lightbox-images-for-divi' => array(
                 'icon'        => 'dashicons-format-gallery',
                 'title'       => __( 'Lightbox for Divi', 'vigilante' ),
                 'description' => __( 'Add native lightbox functionality to Divi theme images. No jQuery, fast loading, fully customizable.', 'vigilante' ),
                 'button'      => __( 'Install Divi Lightbox', 'vigilante' ),
+            ),
+            'scheduled-posts-showcase' => array(
+                'icon'        => 'dashicons-clock',
+                'title'       => __( 'Show visitors what is coming up next', 'vigilante' ),
+                'description' => __( 'Display your scheduled and future posts on the frontend to gain and retain visits.', 'vigilante' ),
+                'button'      => __( 'Install Scheduled Posts Showcase', 'vigilante' ),
+            ),
+            'periscopio' => array(
+                'icon'        => 'dashicons-rss',
+                'title'       => __( 'Custom Dashboard News', 'vigilante' ),
+                'description' => __( 'Add your own custom feeds and links to the news and events dashboard widget and replace WordPress default one.', 'vigilante' ),
+                'button'      => __( 'Install Periscopio', 'vigilante' ),
             ),
         );
     }
@@ -199,7 +187,7 @@ class AyudaWP_Promo_Banner {
         return array(
             'maintenance' => array(
                 'icon'        => 'dashicons-admin-tools',
-                'title'       => __( 'WordPress Maintenance Services', 'vigilante' ),
+                'title'       => __( 'Need help with your website?', 'vigilante' ),
                 'description' => __( 'Professional WordPress maintenance: security monitoring, regular backups, performance optimization, and priority support.', 'vigilante' ),
                 'button'      => __( 'Learn more', 'vigilante' ),
                 'url'         => 'https://mantenimiento.ayudawp.com',
@@ -224,6 +212,14 @@ class AyudaWP_Promo_Banner {
                 'description' => __( 'Need a custom plugin, theme modifications, or specific functionality? We build tailored WordPress solutions for your needs.', 'vigilante' ),
                 'button'      => __( 'Request a quote', 'vigilante' ),
                 'url'         => 'https://servicios.ayudawp.com/producto/desarrollo-wordpress/',
+            ),
+            'hosting' => array(
+                'icon'        => 'dashicons-cloud-saved',
+                'title'       => __( 'Hosting built for WordPress', 'vigilante' ),
+                'description' => __( 'Google Cloud servers, automatic geo-located daily backups, and 24/7 expert support. Speed, security, and migration tools included.', 'vigilante' ),
+                'button'      => __( 'Learn more', 'vigilante' ),
+                /* translators: SiteGround affiliate URL. Change this URL in translations to use a localized landing page. */
+                'url'         => __( 'https://stgrnd.co/telladowpbox', 'vigilante' ),
             ),
         );
     }

@@ -188,6 +188,16 @@ class Vigilante_Admin {
         if ( version_compare( $db_version, '1.3.0', '<' ) ) {
             $this->database->run_migrations();
         }
+
+        // 1.9.0: Re-apply wp-config constants (performance constants removed from managed list)
+        if ( version_compare( $db_version, '1.9.0', '<' ) ) {
+            if ( $this->settings->is_module_enabled( 'wp_hardening' ) ) {
+                require_once VIGILANTE_INCLUDES_DIR . 'class-wpconfig-security.php';
+                $wpconfig = new Vigilante_Wpconfig_Security( $this->settings );
+                $wpconfig->apply_security_constants();
+            }
+            update_option( 'vigilante_db_version', '1.9.0' );
+        }
     }
 
     /**
@@ -3272,38 +3282,6 @@ class Vigilante_Admin {
                         </td>
                     </tr>
                 </table>
-
-                <h3><?php esc_html_e( 'Performance Settings', 'vigilante' ); ?></h3>
-                <p class="description"><?php esc_html_e( 'These settings optimize WordPress performance by managing revisions, autosave intervals, trash retention, and memory limits.', 'vigilante' ); ?></p>
-
-                <table class="form-table">
-                    <tr>
-                        <th scope="row"><?php esc_html_e( 'Post Revisions', 'vigilante' ); ?></th>
-                        <td>
-                            <input type="number" name="wp_hardening[post_revisions]" value="<?php echo esc_attr( $options['post_revisions'] ?? 5 ); ?>" min="0" max="50" class="small-text">
-                            <p class="description"><?php esc_html_e( 'Limit post revisions (0 = disabled).', 'vigilante' ); ?></p>
-                        </td>
-                    </tr>
-                    <tr>
-                        <th scope="row"><?php esc_html_e( 'Empty Trash', 'vigilante' ); ?></th>
-                        <td>
-                            <input type="number" name="wp_hardening[empty_trash_days]" value="<?php echo esc_attr( $options['empty_trash_days'] ?? 7 ); ?>" min="1" max="365" class="small-text">
-                            <?php esc_html_e( 'days', 'vigilante' ); ?>
-                        </td>
-                    </tr>
-                    <tr>
-                        <th scope="row"><?php esc_html_e( 'Memory Limit', 'vigilante' ); ?></th>
-                        <td>
-                            <select name="wp_hardening[wp_memory_limit]">
-                                <option value="128M" <?php selected( $options['wp_memory_limit'] ?? '1024M', '128M' ); ?>>128 MB</option>
-                                <option value="256M" <?php selected( $options['wp_memory_limit'] ?? '1024M', '256M' ); ?>>256 MB</option>
-                                <option value="512M" <?php selected( $options['wp_memory_limit'] ?? '1024M', '512M' ); ?>>512 MB</option>
-                                <option value="1024M" <?php selected( $options['wp_memory_limit'] ?? '1024M', '1024M' ); ?>>1024 MB</option>
-                                <option value="2048M" <?php selected( $options['wp_memory_limit'] ?? '1024M', '2048M' ); ?>>2048 MB</option>
-                            </select>
-                        </td>
-                    </tr>
-                </table>
             </div>
 
             <!-- Comment Security -->
@@ -4022,7 +4000,7 @@ class Vigilante_Admin {
      * Render sidebar with promotional widgets
      */
     private function render_sidebar() {
-        $promo_banner = new AyudaWP_Promo_Banner( 'vigilante', 'vigilante', 'vigilante' );
+        $promo_banner = new Vigilante_Promo_Banner( 'vigilante', 'vigilante' );
         $promo_banner->render();
     }
 

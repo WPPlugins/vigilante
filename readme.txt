@@ -2,9 +2,9 @@
 Contributors: fernandot, ayudawp
 Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
-Tested up to: 6.9
+Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.8.0
+Stable tag: 1.9.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -374,6 +374,14 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 
 == Changelog ==
 
+= 1.9.0 =
+* Removed: Performance settings section from WP Hardening (post revisions, autosave interval, trash days, memory limit, auto updates). These are outside the scope of a security plugin and could cause conflicts with hosting configurations.
+* Removed: CONCATENATE_SCRIPTS, WP_POST_REVISIONS, AUTOSAVE_INTERVAL, EMPTY_TRASH_DAYS, WP_MEMORY_LIMIT, WP_MAX_MEMORY_LIMIT, and WP_AUTO_UPDATE_CORE from wp-config.php managed constants. Vigilante no longer comments out or overwrites these constants.
+* Fix: wp-config.php constants with multiple occurrences (e.g. duplicate WP_DEBUG defines) are now all properly commented. Previously only the first occurrence was handled, leaving duplicates active and causing conflicts.
+* Fix: WP_DEBUG is now explicitly set to false in wp-config.php when debug mode is disabled, instead of relying on WordPress implicit defaults.
+* Improved: Updated promotional banner with latest plugin and service catalog.
+* Tested up to WordPress 7.0
+
 = 1.8.0 =
 * New - Force password reset by role: select one or more roles to reset all their users at once, ideal for security incidents
 * New - Informative login message when a user tries to log in after a forced password reset
@@ -608,6 +616,9 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.9.0 =
+"Performance settings removed from WP Hardening. Critical fix for wp-config.php with duplicate constants. CONCATENATE_SCRIPTS no longer managed, fixing admin breakage on IONOS, Plesk, and Nginx."
 
 = 1.8.0 =
 Added role-based password reset tool for faster incident response and informative login message for users affected by a forced reset.
