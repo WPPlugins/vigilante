@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.10.0
+Stable tag: 1.10.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -386,6 +386,9 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 9. Database Backup - Download full or partial database backups with table selection
 
 == Changelog ==
+
+= 1.10.1 =
+* Improved: Notification table status column now adjusts to text width to prevent wrapping
 
 = 1.10.0 =
 * New: Centralized notification recipients - configure who receives all administrative emails from a single location in Settings & Tools

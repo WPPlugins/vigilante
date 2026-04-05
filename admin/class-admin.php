@@ -1583,7 +1583,7 @@ class Vigilante_Admin {
                         <thead>
                             <tr>
                                 <th><?php esc_html_e( 'Notification', 'vigilante' ); ?></th>
-                                <th style="width: 80px; text-align: center;"><?php esc_html_e( 'Status', 'vigilante' ); ?></th>
+                                <th style="white-space: nowrap; text-align: center;"><?php esc_html_e( 'Status', 'vigilante' ); ?></th>
                                 <th style="width: 50px; text-align: center;"></th>
                             </tr>
                         </thead>
