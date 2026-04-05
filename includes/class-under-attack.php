@@ -982,24 +982,10 @@ class Vigilante_Under_Attack {
      * @param int    $duration Duration in seconds (only for activation).
      */
     private function send_notification( $action, $duration = 0 ) {
-        // Get all administrator emails
-        $admins = get_users( array(
-            'role'   => 'administrator',
-            'fields' => array( 'user_email' ),
-        ) );
+        // Use centralized notification recipients
+        $recipients = Vigilante_Email_Template::get_admin_recipients();
 
-        if ( empty( $admins ) ) {
-            return;
-        }
-
-        $admin_emails = array();
-        foreach ( $admins as $admin ) {
-            if ( ! empty( $admin->user_email ) && is_email( $admin->user_email ) ) {
-                $admin_emails[] = $admin->user_email;
-            }
-        }
-
-        if ( empty( $admin_emails ) ) {
+        if ( empty( $recipients ) ) {
             return;
         }
 
@@ -1035,9 +1021,7 @@ class Vigilante_Under_Attack {
             $alert = false;
         }
 
-        // Send one email per admin (more reliable than array)
-        foreach ( $admin_emails as $email ) {
-            Vigilante_Email_Template::send( $email, $subject, $title, $body, $alert );
-        }
+        // Send to centralized recipients
+        Vigilante_Email_Template::send( $recipients, $subject, $title, $body, $alert );
     }
 }

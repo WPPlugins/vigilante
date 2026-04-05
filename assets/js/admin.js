@@ -875,7 +875,8 @@
                 html += '</div>';
             }
             html += '<div class="vigilante-scan-stat">';
-            html += '<span class="vigilante-stat-number">' + (results.scanned || 0) + '</span>';
+            var computedTotal = (results.ok || 0) + results.modified.length + results.suspicious.length + results.extra.length + (ignoredCount || 0);
+            html += '<span class="vigilante-stat-number">' + computedTotal + '</span>';
             html += '<span class="vigilante-stat-label">' + strings.totalScanned + '</span>';
             html += '</div>';
             html += '</div>';

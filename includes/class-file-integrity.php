@@ -1410,6 +1410,16 @@ class Vigilante_File_Integrity {
     private function maybe_send_notification( $results ) {
         $options = is_array( $this->options ) ? $this->options : array();
 
+        $has_suspicious = ! empty( $results['suspicious'] ) || ! empty( $results['extra'] );
+        $has_modified   = ! empty( $results['modified'] );
+
+        // Instant alert: always send for suspicious/extra, regardless of notify_level
+        $instant_alert = ! empty( $options['instant_alert'] );
+        if ( $instant_alert && $has_suspicious ) {
+            $this->send_notification( $results, 'suspicious_only' );
+            return;
+        }
+
         // Determine notify level with backward compatibility
         $notify_level = $options['notify_level'] ?? '';
 
@@ -1425,9 +1435,6 @@ class Vigilante_File_Integrity {
         if ( 'disabled' === $notify_level ) {
             return;
         }
-
-        $has_suspicious = ! empty( $results['suspicious'] ) || ! empty( $results['extra'] );
-        $has_modified   = ! empty( $results['modified'] );
 
         // Determine if we should send based on level
         if ( 'suspicious_only' === $notify_level && ! $has_suspicious ) {
@@ -1470,7 +1477,7 @@ class Vigilante_File_Integrity {
      * @param string $notify_level Notification level ('all' or 'suspicious_only').
      */
     private function send_notification( $results, $notify_level = 'all' ) {
-        $to = ! empty( $this->options['notify_email'] ) ? $this->options['notify_email'] : get_option( 'admin_email' );
+        $to = Vigilante_Email_Template::get_admin_recipients();
         $site_name = get_bloginfo( 'name' );
 
         $suspicious_count = count( $results['suspicious'] ?? array() );

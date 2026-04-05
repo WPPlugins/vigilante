@@ -1045,9 +1045,13 @@ class Vigilante_Login_Security {
      *
      * @return string
      */
+    /**
+     * Get notification recipients (centralized)
+     *
+     * @return array Array of email addresses.
+     */
     private function get_notification_email() {
-        $email = $this->options['notify_email'] ?? '';
-        return ! empty( $email ) ? $email : get_option( 'admin_email' );
+        return Vigilante_Email_Template::get_admin_recipients();
     }
 
     /**

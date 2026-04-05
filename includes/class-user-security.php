@@ -709,13 +709,10 @@ class Vigilante_User_Security {
      * @param array  $data       Additional data.
      */
     private function send_admin_monitoring_alert( $alert_type, $message, $data = array() ) {
-        // Get alert email - use login_security notify_email if set, otherwise admin_email
-        $login_options = $this->settings->get_section( 'login_security' );
-        $alert_email = ! empty( $login_options['notify_email'] ) 
-            ? $login_options['notify_email'] 
-            : get_option( 'admin_email' );
+        // Use centralized notification recipients
+        $recipients = Vigilante_Email_Template::get_admin_recipients();
 
-        if ( empty( $alert_email ) ) {
+        if ( empty( $recipients ) ) {
             return;
         }
 
@@ -754,7 +751,7 @@ class Vigilante_User_Security {
         $body .= Vigilante_Email_Template::data_table( $table_data );
         $body .= Vigilante_Email_Template::warning_box( __( 'If you did not make this change, please review your site security immediately.', 'vigilante' ) );
 
-        Vigilante_Email_Template::send( $alert_email, $subject, __( 'Security alert', 'vigilante' ), $body, true );
+        Vigilante_Email_Template::send( $recipients, $subject, __( 'Security alert', 'vigilante' ), $body, true );
     }
 
     /**
@@ -1278,8 +1275,7 @@ class Vigilante_User_Security {
      * @param WP_User $user User object.
      */
     private function notify_admin_pending_user( $user ) {
-        $login_options = $this->settings->get_section( 'login_security' );
-        $admin_email = ! empty( $login_options['notify_email'] ) ? $login_options['notify_email'] : get_option( 'admin_email' );
+        $recipients = Vigilante_Email_Template::get_admin_recipients();
         $site_name = wp_specialchars_decode( get_option( 'blogname' ), ENT_QUOTES );
 
         $subject = sprintf(
@@ -1297,7 +1293,7 @@ class Vigilante_User_Security {
         ) );
         $body .= Vigilante_Email_Template::button( $approve_url, __( 'Review registration', 'vigilante' ) );
 
-        Vigilante_Email_Template::send( $admin_email, $subject, __( 'New registration pending', 'vigilante' ), $body );
+        Vigilante_Email_Template::send( $recipients, $subject, __( 'New registration pending', 'vigilante' ), $body );
     }
 
     /**

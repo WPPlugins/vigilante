@@ -196,7 +196,6 @@ class Vigilante_Settings {
                 'disable_application_passwords' => false,
                 'notify_on_lockout'           => false,
                 'notify_on_admin_login'       => false,
-                'notify_email'                => '',
                 'ip_whitelist'                => array(),
                 'custom_login_url'            => '',
                 'notify_on_login_url_change'  => true,
@@ -347,7 +346,7 @@ class Vigilante_Settings {
                 'auto_scan'               => true,
                 'scan_frequency'          => 'daily',
                 'notify_level'            => 'suspicious_only',
-                'notify_email'            => '',
+                'instant_alert'           => false,
                 'excluded_paths'          => array(
                     'wp-content/cache',
                 ),
@@ -389,13 +388,10 @@ class Vigilante_Settings {
                 'keep_backups'           => 5,
             ),
 
-            // Email settings
+            // Notification settings (centralized recipients for all admin emails)
             'email' => array(
-                'enabled'                  => true,
-                'from_name'                => '',
-                'from_email'               => '',
-                'admin_email'              => '',
-                'send_activation_email'    => false,
+                'send_to_admin_email'      => true,
+                'additional_recipients'    => '',
                 'send_deactivation_email'  => true,
             ),
 

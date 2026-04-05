@@ -69,6 +69,67 @@ class Vigilante_Email_Template {
     }
 
     /**
+     * Get centralized admin notification recipients
+     *
+     * Reads from the email settings section and builds the
+     * recipient list. All admin notifications should use this
+     * method instead of resolving recipients individually.
+     *
+     * @return array Array of valid email addresses.
+     */
+    public static function get_admin_recipients() {
+        $options       = get_option( 'vigilante_options', array() );
+        $email_settings = isset( $options['email'] ) ? $options['email'] : array();
+
+        $recipients = array();
+
+        // Include WordPress admin email if enabled (default: true)
+        $send_to_admin = isset( $email_settings['send_to_admin_email'] )
+            ? (bool) $email_settings['send_to_admin_email']
+            : true;
+
+        if ( $send_to_admin ) {
+            $admin_email = get_option( 'admin_email' );
+            if ( ! empty( $admin_email ) && is_email( $admin_email ) ) {
+                $recipients[] = $admin_email;
+            }
+        }
+
+        // Parse additional recipients (one per line)
+        $additional = isset( $email_settings['additional_recipients'] )
+            ? trim( $email_settings['additional_recipients'] )
+            : '';
+
+        if ( ! empty( $additional ) ) {
+            $lines = preg_split( '/[\r\n]+/', $additional );
+            foreach ( $lines as $line ) {
+                $email = sanitize_email( trim( $line ) );
+                if ( ! empty( $email ) && is_email( $email ) && ! in_array( $email, $recipients, true ) ) {
+                    $recipients[] = $email;
+                }
+            }
+        }
+
+        // Fallback: if no recipients at all, use admin email
+        if ( empty( $recipients ) ) {
+            $fallback = get_option( 'admin_email' );
+            if ( ! empty( $fallback ) && is_email( $fallback ) ) {
+                $recipients[] = $fallback;
+            }
+        }
+
+        /**
+         * Filters the admin notification recipients.
+         *
+         * Allows developers to modify the recipient list for
+         * all administrative email notifications.
+         *
+         * @param array $recipients Array of email addresses.
+         */
+        return apply_filters( 'vigilante_notification_recipients', $recipients );
+    }
+
+    /**
      * Wrap body content in the standard email shell
      *
      * @param string $title Header title.

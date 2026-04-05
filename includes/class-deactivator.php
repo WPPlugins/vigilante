@@ -172,9 +172,11 @@ class Vigilante_Deactivator {
             return;
         }
 
-        $to = ! empty( $email_settings['custom_email'] ) 
-            ? $email_settings['custom_email'] 
-            : get_option( 'admin_email' );
+        if ( ! class_exists( 'Vigilante_Email_Template' ) ) {
+            require_once VIGILANTE_INCLUDES_DIR . 'class-email-template.php';
+        }
+
+        $to = Vigilante_Email_Template::get_admin_recipients();
 
         $site_name = get_bloginfo( 'name' );
         $site_url = get_site_url();
@@ -190,10 +192,6 @@ class Vigilante_Deactivator {
             __( '[%s] Vigilante Deactivated', 'vigilante' ),
             $site_name
         );
-
-        if ( ! class_exists( 'Vigilante_Email_Template' ) ) {
-            require_once VIGILANTE_INCLUDES_DIR . 'class-email-template.php';
-        }
 
         $body  = Vigilante_Email_Template::warning_box( __( 'Security protection has been disabled. Please ensure you have alternative security measures in place.', 'vigilante' ) );
         $body .= Vigilante_Email_Template::data_table( array(

@@ -92,7 +92,7 @@ class Vigilante_Admin {
             'wp-hardening'   => __( 'WP Hardening', 'vigilante' ),
             'file-integrity' => __( 'File Integrity', 'vigilante' ),
             'activity-log'   => __( 'Security Audit', 'vigilante' ),
-            'tools'          => __( 'Tools', 'vigilante' ),
+            'tools'          => __( 'Settings & Tools', 'vigilante' ),
         );
     }
 
@@ -197,6 +197,62 @@ class Vigilante_Admin {
                 $wpconfig->apply_security_constants();
             }
             update_option( 'vigilante_db_version', '1.9.0' );
+        }
+
+        // 1.10.0: Clean up orphaned email fields (centralized notification recipients)
+        if ( version_compare( $db_version, '1.10.0', '<' ) ) {
+            $this->migrate_cleanup_email_fields();
+            update_option( 'vigilante_db_version', '1.10.0' );
+        }
+    }
+
+    /**
+     * Migration: Remove orphaned email fields from saved options
+     *
+     * v1.10.0 centralized notification recipients into email section.
+     * Old per-module notify_email fields and dead email section fields
+     * are removed to avoid confusion.
+     */
+    private function migrate_cleanup_email_fields() {
+        $options = get_option( Vigilante_Settings::OPTION_NAME, array() );
+        $modified = false;
+
+        // Remove orphaned fields from email section
+        $dead_email_keys = array( 'enabled', 'from_name', 'from_email', 'admin_email', 'send_activation_email', 'custom_email' );
+        if ( isset( $options['email'] ) && is_array( $options['email'] ) ) {
+            foreach ( $dead_email_keys as $key ) {
+                if ( array_key_exists( $key, $options['email'] ) ) {
+                    unset( $options['email'][ $key ] );
+                    $modified = true;
+                }
+            }
+            // Ensure new fields exist with defaults
+            if ( ! array_key_exists( 'send_to_admin_email', $options['email'] ) ) {
+                $options['email']['send_to_admin_email'] = true;
+                $modified = true;
+            }
+            if ( ! array_key_exists( 'additional_recipients', $options['email'] ) ) {
+                $options['email']['additional_recipients'] = '';
+                $modified = true;
+            }
+        }
+
+        // Remove notify_email from login_security
+        if ( isset( $options['login_security']['notify_email'] ) ) {
+            unset( $options['login_security']['notify_email'] );
+            $modified = true;
+        }
+
+        // Remove notify_email from file_integrity
+        if ( isset( $options['file_integrity']['notify_email'] ) ) {
+            unset( $options['file_integrity']['notify_email'] );
+            $modified = true;
+        }
+
+        if ( $modified ) {
+            update_option( Vigilante_Settings::OPTION_NAME, $options );
+            // Clear settings cache so the plugin uses clean data immediately
+            $this->settings->clear_cache();
         }
     }
 
@@ -1453,7 +1509,177 @@ class Vigilante_Admin {
      * Render tools tab
      */
     private function render_tab_tools() {
+        // Get current settings for notification summary
+        $email_options     = $this->settings->get_section( 'email' );
+        $login_options     = $this->settings->get_section( 'login_security' );
+        $user_options      = $this->settings->get_section( 'user_security' );
+        $fi_options        = $this->settings->get_section( 'file_integrity' );
+        $monitoring        = $user_options['admin_monitoring'] ?? array();
+        $registration      = $user_options['registration_approval'] ?? array();
+        $current_admin     = get_option( 'admin_email' );
+        $send_to_admin     = ! isset( $email_options['send_to_admin_email'] ) || ! empty( $email_options['send_to_admin_email'] );
+        $additional        = ! empty( $email_options['additional_recipients'] ) ? trim( $email_options['additional_recipients'] ) : '';
         ?>
+
+        <!-- Notification Settings -->
+        <div class="vigilante-settings-section vigilante-notification-section">
+            <h2><?php esc_html_e( 'Notification settings', 'vigilante' ); ?></h2>
+            <p><?php esc_html_e( 'Configure who receives all administrative email notifications from Vigilant. Individual notifications are enabled in their respective tabs.', 'vigilante' ); ?></p>
+
+            <div class="vigilante-notification-layout">
+
+                <!-- Left column: Recipients settings -->
+                <div class="vigilante-notification-settings">
+                    <form class="vigilante-settings-form" data-section="email">
+
+                        <table class="form-table vigilante-compact-form">
+                            <tr>
+                                <th scope="row"><?php esc_html_e( 'WordPress Admin Email', 'vigilante' ); ?></th>
+                                <td>
+                                    <label>
+                                        <input type="checkbox" name="email[send_to_admin_email]" value="1" <?php checked( $send_to_admin ); ?>>
+                                        <?php
+                                        printf(
+                                            /* translators: %s: Admin email address */
+                                            esc_html__( 'Send to admin email (%s)', 'vigilante' ),
+                                            '<code>' . esc_html( $current_admin ) . '</code>'
+                                        );
+                                        ?>
+                                    </label>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><?php esc_html_e( 'Additional Recipients', 'vigilante' ); ?></th>
+                                <td>
+                                    <textarea name="email[additional_recipients]" rows="3" class="large-text code" placeholder="maintenance@example.com&#10;security@example.com"><?php echo esc_textarea( $additional ); ?></textarea>
+                                    <p class="description"><?php esc_html_e( 'One email per line.', 'vigilante' ); ?></p>
+                                </td>
+                            </tr>
+                            <tr>
+                                <th scope="row"><?php esc_html_e( 'Plugin Deactivation', 'vigilante' ); ?></th>
+                                <td>
+                                    <label>
+                                        <input type="checkbox" name="email[send_deactivation_email]" value="1" <?php checked( ! empty( $email_options['send_deactivation_email'] ) ); ?>>
+                                        <?php esc_html_e( 'Send email when Vigilant is deactivated', 'vigilante' ); ?>
+                                    </label>
+                                </td>
+                            </tr>
+                        </table>
+
+                        <p class="submit vigilante-notification-submit">
+                            <button type="submit" class="button button-primary vigilante-save-btn" data-original-text="<?php esc_attr_e( 'Save Settings', 'vigilante' ); ?>">
+                                <?php esc_html_e( 'Save Settings', 'vigilante' ); ?>
+                            </button>
+                        </p>
+
+                    </form>
+                </div>
+
+                <!-- Right column: Active notifications summary -->
+                <div class="vigilante-notification-summary">
+                    <h4><?php esc_html_e( 'Active notifications', 'vigilante' ); ?></h4>
+
+                    <table class="widefat striped">
+                        <thead>
+                            <tr>
+                                <th><?php esc_html_e( 'Notification', 'vigilante' ); ?></th>
+                                <th style="width: 80px; text-align: center;"><?php esc_html_e( 'Status', 'vigilante' ); ?></th>
+                                <th style="width: 50px; text-align: center;"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php
+                            $notifications = array(
+                                array(
+                                    'label'  => __( 'Login lockout', 'vigilante' ),
+                                    'active' => ! empty( $login_options['notify_on_lockout'] ),
+                                    'tab'    => 'login',
+                                ),
+                                array(
+                                    'label'  => __( 'Administrator login', 'vigilante' ),
+                                    'active' => ! empty( $login_options['notify_on_admin_login'] ),
+                                    'tab'    => 'login',
+                                ),
+                                array(
+                                    'label'  => __( 'New administrator created', 'vigilante' ),
+                                    'active' => ! empty( $monitoring['alert_new_admin'] ),
+                                    'tab'    => 'users',
+                                ),
+                                array(
+                                    'label'  => __( 'Administrator email changed', 'vigilante' ),
+                                    'active' => ! empty( $monitoring['alert_admin_email_change'] ),
+                                    'tab'    => 'users',
+                                ),
+                                array(
+                                    'label'  => __( 'Permission elevation', 'vigilante' ),
+                                    'active' => ! empty( $monitoring['alert_permission_elevation'] ),
+                                    'tab'    => 'users',
+                                ),
+                                array(
+                                    'label'  => __( 'Admin password changed', 'vigilante' ),
+                                    'active' => ! empty( $monitoring['alert_admin_password_change'] ),
+                                    'tab'    => 'users',
+                                ),
+                                array(
+                                    'label'  => __( 'Registration pending approval', 'vigilante' ),
+                                    'active' => ! empty( $registration['enabled'] ) && ! empty( $registration['notify_admin'] ),
+                                    'tab'    => 'users',
+                                ),
+                                array(
+                                    'label'  => __( 'File integrity scan report', 'vigilante' ),
+                                    'active' => ( $fi_options['notify_level'] ?? 'disabled' ) !== 'disabled',
+                                    'tab'    => 'file-integrity',
+                                ),
+                                array(
+                                    'label'  => __( 'File integrity instant alert', 'vigilante' ),
+                                    'active' => ! empty( $fi_options['instant_alert'] ),
+                                    'tab'    => 'file-integrity',
+                                ),
+                                array(
+                                    'label'  => __( 'Under Attack mode', 'vigilante' ),
+                                    'active' => true,
+                                    'tab'    => '',
+                                    'note'   => __( 'Always active', 'vigilante' ),
+                                ),
+                                array(
+                                    'label'  => __( 'Plugin deactivation', 'vigilante' ),
+                                    'active' => ! empty( $email_options['send_deactivation_email'] ),
+                                    'tab'    => 'tools',
+                                ),
+                            );
+
+                            foreach ( $notifications as $notif ) :
+                                $status_class = $notif['active'] ? 'vigilante-status-active' : 'vigilante-status-inactive';
+                                $status_label = $notif['active'] ? __( 'Active', 'vigilante' ) : __( 'Inactive', 'vigilante' );
+                                if ( ! empty( $notif['note'] ) ) {
+                                    $status_label = $notif['note'];
+                                }
+                            ?>
+                            <tr>
+                                <td><?php echo esc_html( $notif['label'] ); ?></td>
+                                <td style="text-align: center;">
+                                    <span class="<?php echo esc_attr( $status_class ); ?>"><?php echo esc_html( $status_label ); ?></span>
+                                </td>
+                                <td style="text-align: center;">
+                                    <?php if ( ! empty( $notif['tab'] ) ) : ?>
+                                        <a href="<?php echo esc_url( admin_url( 'admin.php?page=vigilante&tab=' . $notif['tab'] ) ); ?>" class="button button-small">
+                                            <span class="dashicons dashicons-admin-generic" style="font-size: 14px; line-height: 1.8;"></span>
+                                        </a>
+                                    <?php else : ?>
+                                        &mdash;
+                                    <?php endif; ?>
+                                </td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+
+            </div>
+        </div>
+
+        <h2 class="vigilante-tools-heading"><?php esc_html_e( 'Tools', 'vigilante' ); ?></h2>
+
         <div class="vigilante-tools-grid">
             <div class="vigilante-tool-card">
                 <h3><?php esc_html_e( 'Export Settings', 'vigilante' ); ?></h3>
@@ -1912,6 +2138,16 @@ class Vigilante_Admin {
                         </td>
                     </tr>
                 </table>
+
+                <p class="description">
+                    <?php
+                    printf(
+                        /* translators: %s: Link to notification settings */
+                        esc_html__( '&#9432; Notifications are sent to the recipients configured in %s.', 'vigilante' ),
+                        '<a href="' . esc_url( admin_url( 'admin.php?page=vigilante&tab=tools' ) ) . '">' . esc_html__( 'Settings & Tools', 'vigilante' ) . '</a>'
+                    );
+                    ?>
+                </p>
             </div>
 
             <p class="submit vigilante-submit-buttons">
@@ -2609,12 +2845,10 @@ class Vigilante_Admin {
 
                 <p class="description">
                     <?php
-                    $login_options = $this->settings->get_section( 'login_security' );
-                    $alert_email = ! empty( $login_options['notify_email'] ) ? $login_options['notify_email'] : get_option( 'admin_email' );
                     printf(
-                        /* translators: %s: Email address */
-                        esc_html__( 'Alerts will be sent to: %s (configured in Login Security > Notification Email)', 'vigilante' ),
-                        '<code>' . esc_html( $alert_email ) . '</code>'
+                        /* translators: %s: Link to notification settings */
+                        esc_html__( '&#9432; Notifications are sent to the recipients configured in %s.', 'vigilante' ),
+                        '<a href="' . esc_url( admin_url( 'admin.php?page=vigilante&tab=tools' ) ) . '">' . esc_html__( 'Settings & Tools', 'vigilante' ) . '</a>'
                     );
                     ?>
                 </p>
@@ -3720,7 +3954,26 @@ class Vigilante_Admin {
                                 <option value="suspicious_only" <?php selected( $notify_level, 'suspicious_only' ); ?>><?php esc_html_e( 'Suspicious files only', 'vigilante' ); ?></option>
                                 <option value="disabled" <?php selected( $notify_level, 'disabled' ); ?>><?php esc_html_e( 'Disabled', 'vigilante' ); ?></option>
                             </select>
-                            <p class="description"><?php esc_html_e( '"Suspicious only" reduces noise by skipping modified file notifications. Recommended for most sites.', 'vigilante' ); ?></p>
+                            <p class="description"><?php esc_html_e( '"Suspicious files only" reduces noise by skipping modified file notifications. Recommended for most sites.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Instant Alert', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="file_integrity[instant_alert]" value="1" <?php checked( ! empty( $options['instant_alert'] ) ); ?>>
+                                <?php esc_html_e( 'Send immediate alert when suspicious or additional files are detected', 'vigilante' ); ?>
+                            </label>
+                            <p class="description"><?php esc_html_e( 'Sends an alert regardless of the notification level above. Useful if periodic reports are disabled but you still want to know about threats.', 'vigilante' ); ?></p>
+                            <p class="description">
+                                <?php
+                                printf(
+                                    /* translators: %s: Link to notification settings */
+                                    esc_html__( '&#9432; Notifications are sent to the recipients configured in %s.', 'vigilante' ),
+                                    '<a href="' . esc_url( admin_url( 'admin.php?page=vigilante&tab=tools' ) ) . '">' . esc_html__( 'Settings & Tools', 'vigilante' ) . '</a>'
+                                );
+                                ?>
+                            </p>
                         </td>
                     </tr>
                     <tr>
@@ -3823,7 +4076,14 @@ class Vigilante_Admin {
                         </div>
                         <?php endif; ?>
                         <div class="vigilante-scan-stat">
-                            <span class="vigilante-stat-number"><?php echo esc_html( $last_results['scanned'] ?? 0 ); ?></span>
+                            <?php
+                            $computed_total = ( $last_results['ok'] ?? 0 )
+                                + count( $last_results['modified'] ?? array() )
+                                + count( $last_results['suspicious'] ?? array() )
+                                + count( $last_results['extra'] ?? array() )
+                                + count( $ignored_files );
+                            ?>
+                            <span class="vigilante-stat-number"><?php echo esc_html( $computed_total ); ?></span>
                             <span class="vigilante-stat-label"><?php esc_html_e( 'Total Scanned', 'vigilante' ); ?></span>
                         </div>
                     </div>

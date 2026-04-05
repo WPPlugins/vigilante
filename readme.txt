@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.9.0
+Stable tag: 1.10.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -360,6 +360,19 @@ WordPress uses wp_ as default table prefix. Changing it to a random prefix adds 
 
 Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., ManageWP, MainWP, UptimeRobot) to the User-Agent Whitelist. Partial matching is used, so entering "ManageWP" will match any User-Agent string containing that keyword.
 
+= Can I send security notifications to someone other than the site admin? =
+
+Yes. Go to Vigilant > Settings & Tools > Notification settings. You can add additional email recipients (one per line) and optionally uncheck the WordPress admin email. This is useful for maintenance professionals managing multiple sites who need to receive all security alerts.
+
+= Can I customize notification recipients programmatically? =
+
+Yes. Use the `vigilante_notification_recipients` filter. It receives and returns an array of email addresses used for all administrative notifications:
+
+`add_filter( 'vigilante_notification_recipients', function( $recipients ) {
+    $recipients[] = 'security-team@example.com';
+    return $recipients;
+} );`
+
 == Screenshots ==
 
 1. Security Dashboard - Security score, module controls, and preset selection
@@ -373,6 +386,17 @@ Go to Vigilant > Firewall > User-Agent Lists and add the service name (e.g., Man
 9. Database Backup - Download full or partial database backups with table selection
 
 == Changelog ==
+
+= 1.10.0 =
+* New: Centralized notification recipients - configure who receives all administrative emails from a single location in Settings & Tools
+* New: Additional recipients field - add maintenance professionals or security contacts alongside the WordPress admin email
+* New: Notification summary table - view all active notifications at a glance with direct links to configure each one
+* New: File integrity instant alert - receive an immediate email when suspicious or additional files are detected, regardless of periodic report settings
+* New: Developer filter `vigilante_notification_recipients` to programmatically modify admin email recipients
+* Improved: Tools tab renamed to "Settings & Tools" with notification settings at the top
+* Improved: Each notification section now shows a link to the centralized recipient settings
+* Fix: Admin monitoring section no longer displays a misleading reference to a non-existent "Login Security > Notification Email" field
+* Fix: File integrity scan "Total Scanned" now correctly sums OK + modified + suspicious + extra + ignored files instead of using an incomplete internal counter
 
 = 1.9.0 =
 * Removed: Performance settings section from WP Hardening (post revisions, autosave interval, trash days, memory limit, auto updates). These are outside the scope of a security plugin and could cause conflicts with hosting configurations.

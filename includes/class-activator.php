@@ -274,16 +274,14 @@ class Vigilante_Activator {
             return;
         }
 
-        $to = ! empty( $email_settings['custom_email'] ) 
-            ? $email_settings['custom_email'] 
-            : get_option( 'admin_email' );
-
-        $site_name = get_bloginfo( 'name' );
-        $site_url = get_site_url();
-
         if ( ! class_exists( 'Vigilante_Email_Template' ) ) {
             require_once VIGILANTE_INCLUDES_DIR . 'class-email-template.php';
         }
+
+        $to = Vigilante_Email_Template::get_admin_recipients();
+
+        $site_name = get_bloginfo( 'name' );
+        $site_url = get_site_url();
 
         $subject = sprintf(
             /* translators: %s: Site name */
