@@ -632,6 +632,11 @@ class Vigilante_Activity_Log {
             '_hit_count',
             '_view_count',
             '_pageview',
+            // Management plugins (update internal state on every API call)
+            'mwp_',
+            'mainwp_',
+            'iwp_',
+            'lma_',
             // Vigilante internal (already logged via apply_section_changes)
             'vigilante_',
         );

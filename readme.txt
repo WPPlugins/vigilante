@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.11.0
+Stable tag: 1.11.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -387,6 +387,17 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
+= 1.11.1 =
+* Fix: Additional notification recipients were saved without line breaks, causing only the admin email to receive notifications
+* Fix: Disabling "Send to admin email" now works correctly when additional recipients are configured
+* Fix: Creating a new user no longer generates a duplicate "role changed" log entry
+* Fix: Comment approvals and rejections are now logged
+* Fix: Instant alert description clarified in File Integrity settings
+* Fix: Noisy options from management plugins (ManageWP, MainWP, InfiniteWP) and hit counters filtered from option change logging
+* Improved: Events to Log checkboxes in two-column layout
+* Improved: Exclusion fields include descriptive helper text
+* Improved: Settings change log shows readable names instead of internal slugs
+
 = 1.11.0 =
 * New: Content edits without status change (e.g. editing a published post) are now logged as "edited" events.
 * New: Plugin and theme installations are now logged (previously only activations, updates, and deletions were tracked).
@@ -665,6 +676,9 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.11.1 =
+Fixes notification emails not reaching additional recipients and admin email toggle being ignored. Also fixes duplicate role log on user creation and adds comment approval/rejection logging.
 
 = 1.11.0 =
 Security Audit fix: logging was silently disabled after saving settings. This update repairs affected sites automatically and adds full event coverage (content edits, plugin installs, media, Under Attack). All audit toggles now work as expected. Review your Security Audit settings after updating.

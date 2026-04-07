@@ -95,23 +95,29 @@ class Vigilante_Email_Template {
             }
         }
 
-        // Parse additional recipients (one per line)
-        $additional = isset( $email_settings['additional_recipients'] )
-            ? trim( $email_settings['additional_recipients'] )
-            : '';
+        // Parse additional recipients (supports array and legacy string format)
+        $additional_raw = isset( $email_settings['additional_recipients'] )
+            ? $email_settings['additional_recipients']
+            : array();
 
-        if ( ! empty( $additional ) ) {
-            $lines = preg_split( '/[\r\n]+/', $additional );
-            foreach ( $lines as $line ) {
-                $email = sanitize_email( trim( $line ) );
-                if ( ! empty( $email ) && is_email( $email ) && ! in_array( $email, $recipients, true ) ) {
-                    $recipients[] = $email;
-                }
+        // Normalize to array
+        if ( is_string( $additional_raw ) ) {
+            // Legacy string format or corrupted data: split by newlines, commas, semicolons
+            $additional_list = preg_split( '/[\r\n,;]+/', trim( $additional_raw ) );
+        } else {
+            $additional_list = (array) $additional_raw;
+        }
+
+        foreach ( $additional_list as $line ) {
+            $email = sanitize_email( trim( $line ) );
+            if ( ! empty( $email ) && is_email( $email ) && ! in_array( $email, $recipients, true ) ) {
+                $recipients[] = $email;
             }
         }
 
-        // Fallback: if no recipients at all, use admin email
-        if ( empty( $recipients ) ) {
+        // Fallback: only use admin email if settings were never configured
+        // (send_to_admin_email key doesn't exist at all, not just false)
+        if ( empty( $recipients ) && ! array_key_exists( 'send_to_admin_email', $email_settings ) ) {
             $fallback = get_option( 'admin_email' );
             if ( ! empty( $fallback ) && is_email( $fallback ) ) {
                 $recipients[] = $fallback;

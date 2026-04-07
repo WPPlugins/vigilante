@@ -392,7 +392,7 @@ class Vigilante_Settings {
             // Notification settings (centralized recipients for all admin emails)
             'email' => array(
                 'send_to_admin_email'      => true,
-                'additional_recipients'    => '',
+                'additional_recipients'    => array(),
                 'send_deactivation_email'  => true,
             ),
 

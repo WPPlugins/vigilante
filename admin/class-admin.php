@@ -206,12 +206,29 @@ class Vigilante_Admin {
         }
 
         // 1.11.0: Remove stale 'enabled' key from activity_log settings
-        // process_section_data() was setting enabled=false on every save,
-        // silently killing all logging. The module toggle is the only switch now.
+        // + Convert additional_recipients from string to array
         if ( version_compare( $db_version, '1.11.0', '<' ) ) {
             $options = get_option( Vigilante_Settings::OPTION_NAME, array() );
+            $changed = false;
+
             if ( isset( $options['activity_log']['enabled'] ) ) {
                 unset( $options['activity_log']['enabled'] );
+                $changed = true;
+            }
+
+            // Convert corrupted string to array for additional_recipients
+            if ( isset( $options['email']['additional_recipients'] ) && is_string( $options['email']['additional_recipients'] ) ) {
+                $raw = trim( $options['email']['additional_recipients'] );
+                if ( ! empty( $raw ) ) {
+                    $emails = array_filter( array_map( 'trim', preg_split( '/[\r\n,; ]+/', $raw ) ) );
+                    $options['email']['additional_recipients'] = array_values( array_filter( $emails, 'is_email' ) );
+                } else {
+                    $options['email']['additional_recipients'] = array();
+                }
+                $changed = true;
+            }
+
+            if ( $changed ) {
                 update_option( Vigilante_Settings::OPTION_NAME, $options );
             }
             update_option( 'vigilante_db_version', '1.11.0' );
@@ -1531,7 +1548,8 @@ class Vigilante_Admin {
         $registration      = $user_options['registration_approval'] ?? array();
         $current_admin     = get_option( 'admin_email' );
         $send_to_admin     = ! isset( $email_options['send_to_admin_email'] ) || ! empty( $email_options['send_to_admin_email'] );
-        $additional        = ! empty( $email_options['additional_recipients'] ) ? trim( $email_options['additional_recipients'] ) : '';
+        $additional_raw    = $email_options['additional_recipients'] ?? array();
+        $additional        = is_array( $additional_raw ) ? implode( "\n", $additional_raw ) : trim( $additional_raw );
         ?>
 
         <!-- Notification Settings -->
@@ -4005,7 +4023,7 @@ class Vigilante_Admin {
                                 <input type="checkbox" name="file_integrity[instant_alert]" value="1" <?php checked( ! empty( $options['instant_alert'] ) ); ?>>
                                 <?php esc_html_e( 'Send immediate alert when suspicious or additional files are detected', 'vigilante' ); ?>
                             </label>
-                            <p class="description"><?php esc_html_e( 'Sends an alert regardless of the notification level above. Useful if periodic reports are disabled but you still want to know about threats.', 'vigilante' ); ?></p>
+                            <p class="description"><?php esc_html_e( 'Sends an alert when suspicious files are detected, even if email notifications above are set to Disabled.', 'vigilante' ); ?></p>
                             <p class="description">
                                 <?php
                                 printf(
@@ -4692,8 +4710,12 @@ class Vigilante_Admin {
                         $result[ $key ] = (array) $value;
                     }
                 } else {
-                    // String (default)
-                    $result[ $key ] = sanitize_text_field( $value );
+                    // String - preserve newlines for textarea fields
+                    if ( is_string( $value ) && ( strpos( $value, "\n" ) !== false || strpos( $value, "\r" ) !== false ) ) {
+                        $result[ $key ] = sanitize_textarea_field( $value );
+                    } else {
+                        $result[ $key ] = sanitize_text_field( $value );
+                    }
                 }
             }
         }
