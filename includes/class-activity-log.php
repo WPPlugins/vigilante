@@ -2,7 +2,9 @@
 /**
  * Activity Log Class
  *
- * Handles security event logging with configurable retention
+ * Handles security event logging with configurable retention.
+ * Master switch: modules.activity_log toggle on the dashboard.
+ * Per-type flags: log_logins, log_post_changes, etc. in activity_log settings.
  *
  * @package Vigilante
  */
@@ -34,11 +36,28 @@ class Vigilante_Activity_Log {
     private $database;
 
     /**
-     * Activity log options
+     * Map event_type to its settings flag.
+     * Types not in this map (firewall, system, security, settings) always log.
      *
      * @var array
      */
-    private $options;
+    private static $type_flag_map = array(
+        'login'   => 'log_logins',
+        'user'    => 'log_user_changes',
+        'content' => 'log_post_changes',
+        'plugin'  => 'log_plugin_changes',
+        'theme'   => 'log_theme_changes',
+        'comment' => 'log_comments',
+        'media'   => 'log_media',
+        'file'    => 'log_file_changes',
+    );
+
+    /**
+     * Post IDs already logged in this request (deduplication for post_updated)
+     *
+     * @var array
+     */
+    private $logged_post_ids = array();
 
     /**
      * Constructor
@@ -49,58 +68,82 @@ class Vigilante_Activity_Log {
     public function __construct( $settings, $database ) {
         $this->settings = $settings;
         $this->database = $database;
-        $this->options  = $settings->get_section( 'activity_log' );
 
-        if ( ! empty( $this->options['enabled'] ) ) {
+        // Only register hooks if the module is enabled
+        if ( $this->settings->is_module_enabled( 'activity_log' ) ) {
             $this->init_hooks();
         }
     }
 
     /**
-     * Initialize logging hooks
+     * Get current activity_log options (fresh from settings, not cached)
+     *
+     * @return array
+     */
+    private function get_current_options() {
+        return $this->settings->get_section( 'activity_log' );
+    }
+
+    /**
+     * Initialize logging hooks.
+     * These cover events from WordPress core actions.
+     * External modules (firewall, login-security, etc.) call log() directly
+     * and are filtered by the per-type map in log().
      */
     private function init_hooks() {
-        // Post changes
-        if ( ! empty( $this->options['log_post_changes'] ) ) {
+        $options = $this->get_current_options();
+
+        // Post changes (status transitions + content edits)
+        if ( ! empty( $options['log_post_changes'] ) ) {
             add_action( 'transition_post_status', array( $this, 'log_post_status_change' ), 10, 3 );
+            add_action( 'post_updated', array( $this, 'log_post_content_change' ), 10, 3 );
             add_action( 'delete_post', array( $this, 'log_post_delete' ) );
         }
 
-        // Plugin changes
-        if ( ! empty( $this->options['log_plugin_changes'] ) ) {
+        // Plugin changes (activation, deactivation, install, update, delete)
+        if ( ! empty( $options['log_plugin_changes'] ) ) {
             add_action( 'activated_plugin', array( $this, 'log_plugin_activated' ) );
             add_action( 'deactivated_plugin', array( $this, 'log_plugin_deactivated' ) );
-            add_action( 'upgrader_process_complete', array( $this, 'log_plugin_update' ), 10, 2 );
+            add_action( 'upgrader_process_complete', array( $this, 'log_upgrader_event' ), 10, 2 );
             add_action( 'deleted_plugin', array( $this, 'log_plugin_deleted' ), 10, 2 );
         }
 
-        // Theme changes
-        if ( ! empty( $this->options['log_theme_changes'] ) ) {
+        // Theme changes (switch, install, update via upgrader)
+        if ( ! empty( $options['log_theme_changes'] ) ) {
             add_action( 'switch_theme', array( $this, 'log_theme_switch' ), 10, 3 );
+            if ( empty( $options['log_plugin_changes'] ) ) {
+                // Only add upgrader hook if not already registered by plugin changes
+                add_action( 'upgrader_process_complete', array( $this, 'log_upgrader_event' ), 10, 2 );
+            }
         }
 
-        // Option changes
-        if ( ! empty( $this->options['log_option_changes'] ) ) {
+        // Option changes (blacklist approach)
+        if ( ! empty( $options['log_option_changes'] ) ) {
             add_action( 'updated_option', array( $this, 'log_option_update' ), 10, 3 );
         }
 
         // Comment changes
-        if ( ! empty( $this->options['log_comments'] ) ) {
+        if ( ! empty( $options['log_comments'] ) ) {
             add_action( 'wp_insert_comment', array( $this, 'log_comment_insert' ), 10, 2 );
-            add_action( 'spam_comment', array( $this, 'log_comment_spam' ) );
-            add_action( 'trash_comment', array( $this, 'log_comment_trash' ) );
+            add_action( 'transition_comment_status', array( $this, 'log_comment_status_change' ), 10, 3 );
             add_action( 'delete_comment', array( $this, 'log_comment_delete' ) );
         }
 
-        // Media uploads
-        if ( ! empty( $this->options['log_media'] ) ) {
+        // Media uploads and deletions
+        if ( ! empty( $options['log_media'] ) ) {
             add_action( 'add_attachment', array( $this, 'log_media_upload' ) );
             add_action( 'delete_attachment', array( $this, 'log_media_delete' ) );
         }
     }
 
     /**
-     * Log an event
+     * Log an event.
+     *
+     * Gate checks (in order):
+     * 1. Module master switch (modules.activity_log)
+     * 2. Per-type flag via $type_flag_map (types not in the map always pass)
+     * 3. Sub-check: failed logins respect log_failed_logins
+     * 4. User/IP exclusions
      *
      * @param string $type     Event type.
      * @param string $action   Event action.
@@ -110,30 +153,59 @@ class Vigilante_Activity_Log {
      * @return int|false Log ID or false.
      */
     public function log( $type, $action, $message, $data = array(), $severity = 'info' ) {
-        // Always check current settings (not cached from constructor)
-        $current_options = $this->settings->get_section( 'activity_log' );
-        
-        // Check if logging is enabled in current settings
-        if ( empty( $current_options['enabled'] ) ) {
+        // Gate 1: Module master switch
+        if ( ! $this->settings->is_module_enabled( 'activity_log' ) ) {
             return false;
         }
 
-        // Also check if the activity_log module is enabled
-        $all_options = $this->settings->get_all_options();
-        if ( empty( $all_options['modules']['activity_log'] ) ) {
-            return false;
+        // Gate 2: Per-type flag
+        $current_options = $this->get_current_options();
+
+        if ( isset( self::$type_flag_map[ $type ] ) ) {
+            $flag = self::$type_flag_map[ $type ];
+            if ( empty( $current_options[ $flag ] ) ) {
+                return false;
+            }
         }
 
-        // Check if user is excluded
+        // Gate 3: Failed logins sub-check
+        if ( 'login' === $type && in_array( $action, array( 'failed', 'lockout' ), true ) ) {
+            if ( empty( $current_options['log_failed_logins'] ) ) {
+                return false;
+            }
+        }
+
+        // Gate 4: User/IP exclusions (fresh from settings)
         $user_id = get_current_user_id();
-        if ( $this->is_user_excluded( $user_id ) ) {
+
+        $excluded_users = $current_options['excluded_users'] ?? array();
+        if ( in_array( $user_id, array_map( 'absint', $excluded_users ), true ) ) {
             return false;
         }
 
-        // Check if IP is excluded
         $ip = $this->database->get_client_ip();
-        if ( $this->is_ip_excluded( $ip ) ) {
+
+        $excluded_ips = $current_options['excluded_ips'] ?? array();
+        if ( in_array( $ip, $excluded_ips, true ) ) {
             return false;
+        }
+
+        // Extract object info BEFORE storing remainder as extra_data (avoids duplication)
+        $object_type = '';
+        $object_id   = 0;
+        $object_name = '';
+
+        if ( isset( $data['object_type'] ) ) {
+            $object_type = $data['object_type'];
+            unset( $data['object_type'] );
+        }
+        if ( isset( $data['object_id'] ) ) {
+            $object_id = $data['object_id'];
+            unset( $data['object_id'] );
+        }
+        if ( isset( $data['object_name'] ) ) {
+            $object_name = $data['object_name'];
+            unset( $data['object_name'] );
         }
 
         $log_data = array(
@@ -143,27 +215,18 @@ class Vigilante_Activity_Log {
             'user_id'       => $user_id,
             'ip_address'    => $ip,
             'severity'      => $severity,
+            'object_type'   => $object_type,
+            'object_id'     => $object_id,
+            'object_name'   => $object_name,
             'extra_data'    => $data,
         );
 
-        // Extract object info from data if present
-        if ( isset( $data['object_type'] ) ) {
-            $log_data['object_type'] = $data['object_type'];
-            unset( $data['object_type'] );
-        }
-
-        if ( isset( $data['object_id'] ) ) {
-            $log_data['object_id'] = $data['object_id'];
-            unset( $data['object_id'] );
-        }
-
-        if ( isset( $data['object_name'] ) ) {
-            $log_data['object_name'] = $data['object_name'];
-            unset( $data['object_name'] );
-        }
-
         return $this->database->insert_activity_log( $log_data );
     }
+
+    // =========================================================================
+    // POST / CONTENT EVENTS
+    // =========================================================================
 
     /**
      * Log post status change
@@ -173,23 +236,22 @@ class Vigilante_Activity_Log {
      * @param WP_Post $post       Post object.
      */
     public function log_post_status_change( $new_status, $old_status, $post ) {
-        // Skip auto-saves and revisions
         if ( wp_is_post_autosave( $post ) || wp_is_post_revision( $post ) ) {
             return;
         }
-
-        // Skip if status didn't change
         if ( $new_status === $old_status ) {
             return;
         }
 
-        // Skip certain post types
         $skip_types = array( 'nav_menu_item', 'revision', 'attachment' );
         if ( in_array( $post->post_type, $skip_types, true ) ) {
             return;
         }
 
-        $action = 'updated';
+        // Mark to prevent duplicate from post_updated
+        $this->logged_post_ids[ $post->ID ] = true;
+
+        $action   = 'updated';
         $severity = 'info';
 
         if ( 'auto-draft' === $old_status && 'draft' === $new_status ) {
@@ -224,13 +286,64 @@ class Vigilante_Activity_Log {
     }
 
     /**
+     * Log post content change (edits without status change).
+     * Skipped if transition_post_status already logged this post in this request.
+     *
+     * @param int     $post_id     Post ID.
+     * @param WP_Post $post_after  Post object after update.
+     * @param WP_Post $post_before Post object before update.
+     */
+    public function log_post_content_change( $post_id, $post_after, $post_before ) {
+        if ( isset( $this->logged_post_ids[ $post_id ] ) ) {
+            return;
+        }
+        if ( wp_is_post_autosave( $post_after ) || wp_is_post_revision( $post_after ) ) {
+            return;
+        }
+
+        $skip_types = array( 'nav_menu_item', 'revision', 'attachment', 'customize_changeset' );
+        if ( in_array( $post_after->post_type, $skip_types, true ) ) {
+            return;
+        }
+        if ( 'auto-draft' === $post_after->post_status ) {
+            return;
+        }
+
+        // Only log if title, content, or excerpt actually changed
+        $changed = (
+            $post_before->post_title !== $post_after->post_title ||
+            $post_before->post_content !== $post_after->post_content ||
+            $post_before->post_excerpt !== $post_after->post_excerpt
+        );
+        if ( ! $changed ) {
+            return;
+        }
+
+        $this->log(
+            'content',
+            'edited',
+            sprintf(
+                /* translators: 1: Post type, 2: Post title */
+                __( '%1$s "%2$s" content edited', 'vigilante' ),
+                ucfirst( $post_after->post_type ),
+                $post_after->post_title
+            ),
+            array(
+                'object_type' => $post_after->post_type,
+                'object_id'   => $post_id,
+                'object_name' => $post_after->post_title,
+            ),
+            'info'
+        );
+    }
+
+    /**
      * Log post deletion
      *
      * @param int $post_id Post ID.
      */
     public function log_post_delete( $post_id ) {
         $post = get_post( $post_id );
-
         if ( ! $post || wp_is_post_revision( $post ) ) {
             return;
         }
@@ -257,6 +370,10 @@ class Vigilante_Activity_Log {
             'warning'
         );
     }
+
+    // =========================================================================
+    // PLUGIN EVENTS
+    // =========================================================================
 
     /**
      * Log plugin activation
@@ -310,33 +427,113 @@ class Vigilante_Activity_Log {
     }
 
     /**
-     * Log plugin update
+     * Log plugin/theme install or update via upgrader
      *
      * @param WP_Upgrader $upgrader Upgrader instance.
      * @param array       $options  Update options.
      */
-    public function log_plugin_update( $upgrader, $options ) {
-        if ( 'update' !== $options['action'] || 'plugin' !== $options['type'] ) {
-            return;
-        }
+    public function log_upgrader_event( $upgrader, $options ) {
+        $action_type = $options['action'] ?? '';
+        $item_type   = $options['type'] ?? '';
 
-        if ( isset( $options['plugins'] ) ) {
-            foreach ( $options['plugins'] as $plugin ) {
-                $plugin_data = get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin );
-
+        // Plugin update/install
+        if ( 'plugin' === $item_type ) {
+            if ( 'update' === $action_type && isset( $options['plugins'] ) ) {
+                foreach ( $options['plugins'] as $plugin ) {
+                    $plugin_data = get_plugin_data( WP_PLUGIN_DIR . '/' . $plugin );
+                    $this->log(
+                        'plugin',
+                        'updated',
+                        sprintf(
+                            /* translators: 1: Plugin name, 2: Version */
+                            __( 'Plugin updated: %1$s to version %2$s', 'vigilante' ),
+                            $plugin_data['Name'],
+                            $plugin_data['Version']
+                        ),
+                        array(
+                            'object_type' => 'plugin',
+                            'object_name' => $plugin_data['Name'],
+                            'version'     => $plugin_data['Version'],
+                        ),
+                        'info'
+                    );
+                }
+            } elseif ( 'install' === $action_type ) {
+                $result = $upgrader->result ?? array();
+                $name   = __( 'Unknown plugin', 'vigilante' );
+                if ( ! empty( $result['destination_name'] ) ) {
+                    $plugin_dir = WP_PLUGIN_DIR . '/' . $result['destination_name'];
+                    if ( is_dir( $plugin_dir ) ) {
+                        $plugins = get_plugins( '/' . $result['destination_name'] );
+                        if ( ! empty( $plugins ) ) {
+                            $first = reset( $plugins );
+                            $name  = $first['Name'] ?? $result['destination_name'];
+                        }
+                    }
+                }
                 $this->log(
                     'plugin',
-                    'updated',
+                    'installed',
                     sprintf(
-                        /* translators: 1: Plugin name, 2: Version */
-                        __( 'Plugin updated: %1$s to version %2$s', 'vigilante' ),
-                        $plugin_data['Name'],
-                        $plugin_data['Version']
+                        /* translators: %s: Plugin name */
+                        __( 'Plugin installed: %s', 'vigilante' ),
+                        $name
                     ),
                     array(
                         'object_type' => 'plugin',
-                        'object_name' => $plugin_data['Name'],
-                        'version'     => $plugin_data['Version'],
+                        'object_name' => $name,
+                    ),
+                    'info'
+                );
+            }
+        }
+
+        // Theme update/install
+        if ( 'theme' === $item_type ) {
+            if ( 'update' === $action_type && isset( $options['themes'] ) ) {
+                foreach ( $options['themes'] as $theme_slug ) {
+                    $theme = wp_get_theme( $theme_slug );
+                    $this->log(
+                        'theme',
+                        'updated',
+                        sprintf(
+                            /* translators: 1: Theme name, 2: Version */
+                            __( 'Theme updated: %1$s to version %2$s', 'vigilante' ),
+                            $theme->get( 'Name' ),
+                            $theme->get( 'Version' )
+                        ),
+                        array(
+                            'object_type' => 'theme',
+                            'object_name' => $theme->get( 'Name' ),
+                            'version'     => $theme->get( 'Version' ),
+                        ),
+                        'info'
+                    );
+                }
+            } elseif ( 'install' === $action_type ) {
+                $result = $upgrader->result ?? array();
+                $slug   = ! empty( $result['destination_name'] ) ? $result['destination_name'] : '';
+                $name   = $slug;
+                if ( $slug ) {
+                    $theme = wp_get_theme( $slug );
+                    if ( $theme->exists() ) {
+                        $name = $theme->get( 'Name' );
+                    }
+                }
+                if ( empty( $name ) ) {
+                    $name = __( 'Unknown theme', 'vigilante' );
+                }
+                $this->log(
+                    'theme',
+                    'installed',
+                    sprintf(
+                        /* translators: %s: Theme name */
+                        __( 'Theme installed: %s', 'vigilante' ),
+                        $name
+                    ),
+                    array(
+                        'object_type' => 'theme',
+                        'object_name' => $name,
                     ),
                     'info'
                 );
@@ -371,6 +568,10 @@ class Vigilante_Activity_Log {
         );
     }
 
+    // =========================================================================
+    // THEME EVENTS
+    // =========================================================================
+
     /**
      * Log theme switch
      *
@@ -398,15 +599,19 @@ class Vigilante_Activity_Log {
         );
     }
 
+    // =========================================================================
+    // OPTION / SETTINGS EVENTS
+    // =========================================================================
+
     /**
-     * Log option update
+     * Log option update (blacklist approach — logs everything except known noise)
      *
      * @param string $option    Option name.
      * @param mixed  $old_value Old value.
      * @param mixed  $new_value New value.
      */
     public function log_option_update( $option, $old_value, $new_value ) {
-        // Skip transients and certain options
+        // Blacklist: skip transients, cron, internal noise
         $skip_patterns = array(
             '_transient_',
             '_site_transient_',
@@ -414,6 +619,21 @@ class Vigilante_Activity_Log {
             'auto_core_update',
             'action_scheduler_',
             'wc_admin_',
+            'rewrite_rules',
+            'db_upgraded',
+            'can_compress_scripts',
+            'recently_activated',
+            'recovery_keys',
+            'auth_key',
+            'auth_salt',
+            'uninstall_plugins',
+            'wp_force_deactivated_plugins',
+            // Counters and stats (noisy, updated frequently)
+            '_hit_count',
+            '_view_count',
+            '_pageview',
+            // Vigilante internal (already logged via apply_section_changes)
+            'vigilante_',
         );
 
         foreach ( $skip_patterns as $pattern ) {
@@ -422,21 +642,8 @@ class Vigilante_Activity_Log {
             }
         }
 
-        // Only log certain important options
-        $important_options = array(
-            'siteurl',
-            'home',
-            'blogname',
-            'admin_email',
-            'users_can_register',
-            'default_role',
-            'permalink_structure',
-            'active_plugins',
-            'template',
-            'stylesheet',
-        );
-
-        if ( ! in_array( $option, $important_options, true ) ) {
+        // Skip if values are identical
+        if ( $old_value === $new_value ) {
             return;
         }
 
@@ -454,6 +661,10 @@ class Vigilante_Activity_Log {
             'info'
         );
     }
+
+    // =========================================================================
+    // COMMENT EVENTS
+    // =========================================================================
 
     /**
      * Log comment insert
@@ -482,51 +693,48 @@ class Vigilante_Activity_Log {
     }
 
     /**
-     * Log comment marked as spam
+     * Log comment status change (approve, unapprove, spam, trash)
      *
-     * @param int $comment_id Comment ID.
+     * @param string     $new_status New comment status.
+     * @param string     $old_status Old comment status.
+     * @param WP_Comment $comment    Comment object.
      */
-    public function log_comment_spam( $comment_id ) {
-        $comment = get_comment( $comment_id );
+    public function log_comment_status_change( $new_status, $old_status, $comment ) {
+        // Skip if status didn't actually change
+        if ( $new_status === $old_status ) {
+            return;
+        }
 
-        $this->log(
-            'comment',
-            'spam',
-            sprintf(
-                /* translators: 1: Comment author, 2: Comment ID */
-                __( 'Comment by %1$s marked as spam (ID: %2$d)', 'vigilante' ),
-                $comment->comment_author,
-                $comment_id
-            ),
-            array(
-                'object_type' => 'comment',
-                'object_id'   => $comment_id,
-            ),
-            'info'
+        $status_labels = array(
+            'approved'     => __( 'approved', 'vigilante' ),
+            'unapproved'   => __( 'held for moderation', 'vigilante' ),
+            'hold'         => __( 'held for moderation', 'vigilante' ),
+            'spam'         => __( 'marked as spam', 'vigilante' ),
+            'trash'        => __( 'trashed', 'vigilante' ),
         );
-    }
 
-    /**
-     * Log comment trashed
-     *
-     * @param int $comment_id Comment ID.
-     */
-    public function log_comment_trash( $comment_id ) {
-        $comment = get_comment( $comment_id );
+        $action   = sanitize_key( $new_status );
+        $label    = isset( $status_labels[ $new_status ] ) ? $status_labels[ $new_status ] : $new_status;
+        $severity = in_array( $new_status, array( 'spam', 'trash' ), true ) ? 'warning' : 'info';
 
         $this->log(
             'comment',
-            'trashed',
+            $action,
             sprintf(
-                /* translators: %d: Comment ID */
-                __( 'Comment trashed (ID: %d)', 'vigilante' ),
-                $comment_id
+                /* translators: 1: Comment author, 2: Comment ID, 3: Status label */
+                __( 'Comment by %1$s (ID: %2$d) %3$s', 'vigilante' ),
+                $comment->comment_author,
+                $comment->comment_ID,
+                $label
             ),
             array(
                 'object_type' => 'comment',
-                'object_id'   => $comment_id,
+                'object_id'   => $comment->comment_ID,
+                'old_status'  => $old_status,
+                'new_status'  => $new_status,
+                'post_id'     => $comment->comment_post_ID,
             ),
-            'info'
+            $severity
         );
     }
 
@@ -551,6 +759,10 @@ class Vigilante_Activity_Log {
             'warning'
         );
     }
+
+    // =========================================================================
+    // MEDIA EVENTS
+    // =========================================================================
 
     /**
      * Log media upload
@@ -605,27 +817,9 @@ class Vigilante_Activity_Log {
         }
     }
 
-    /**
-     * Check if user is excluded from logging
-     *
-     * @param int $user_id User ID.
-     * @return bool
-     */
-    private function is_user_excluded( $user_id ) {
-        $excluded = $this->options['excluded_users'] ?? array();
-        return in_array( $user_id, array_map( 'absint', $excluded ), true );
-    }
-
-    /**
-     * Check if IP is excluded from logging
-     *
-     * @param string $ip IP address.
-     * @return bool
-     */
-    private function is_ip_excluded( $ip ) {
-        $excluded = $this->options['excluded_ips'] ?? array();
-        return in_array( $ip, $excluded, true );
-    }
+    // =========================================================================
+    // QUERY, CLEANUP & EXPORT
+    // =========================================================================
 
     /**
      * Get logs with pagination
@@ -648,11 +842,12 @@ class Vigilante_Activity_Log {
     }
 
     /**
-     * Cleanup old logs based on retention settings
+     * Cleanup old logs based on retention settings (uses fresh options)
      */
     public function cleanup_old_logs() {
-        $retention_days = absint( $this->options['retention_days'] ?? 30 );
-        $max_entries = absint( $this->options['max_entries'] ?? 10000 );
+        $options        = $this->get_current_options();
+        $retention_days = absint( $options['retention_days'] ?? 30 );
+        $max_entries    = absint( $options['max_entries'] ?? 10000 );
 
         // Delete by age
         $this->database->cleanup_old_activity_logs( $retention_days );
@@ -695,6 +890,10 @@ class Vigilante_Activity_Log {
         return $this->get_logs( $args );
     }
 
+    // =========================================================================
+    // STATIC HELPERS
+    // =========================================================================
+
     /**
      * Get available event types
      *
@@ -712,6 +911,7 @@ class Vigilante_Activity_Log {
             'media'    => __( 'Media Events', 'vigilante' ),
             'firewall' => __( 'Firewall Events', 'vigilante' ),
             'file'     => __( 'File Events', 'vigilante' ),
+            'security' => __( 'Security Events', 'vigilante' ),
             'system'   => __( 'System Events', 'vigilante' ),
         );
     }

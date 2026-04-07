@@ -21,42 +21,7 @@ trait Vigilante_Admin_Ajax {
     /**
      * AJAX: Apply preset
      */
-    public function ajax_apply_preset() {
-        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
-
-        if ( ! current_user_can( 'manage_options' ) ) {
-            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
-        }
-
-        $preset = isset( $_POST['preset'] ) ? sanitize_key( $_POST['preset'] ) : '';
-
-        if ( empty( $preset ) ) {
-            wp_send_json_error( __( 'Invalid preset.', 'vigilante' ) );
-        }
-
-        $result = $this->settings->apply_preset( $preset );
-
-        if ( $result ) {
-            // Log the change
-            if ( $this->activity_log ) {
-                $this->activity_log->log(
-                    'settings',
-                    'preset_applied',
-                    sprintf(
-                        /* translators: %s: Preset name */
-                        __( 'Security preset applied: %s', 'vigilante' ),
-                        $preset
-                    ),
-                    array( 'preset' => $preset ),
-                    'info'
-                );
-            }
-
-            wp_send_json_success( __( 'Preset applied successfully.', 'vigilante' ) );
-        } else {
-            wp_send_json_error( __( 'Failed to apply preset.', 'vigilante' ) );
-        }
-    }
+    // ajax_apply_preset() is defined in class-admin.php directly (not in this trait)
 
     /**
      * AJAX: Clear lockouts
@@ -380,7 +345,8 @@ trait Vigilante_Admin_Ajax {
                 break;
 
             case 'activity_log':
-                $sanitized = $this->sanitize_activity_log_data( $data );
+                // Activity log uses process_section_data() directly
+                $sanitized = $this->sanitize_generic_data( $data );
                 break;
 
             case 'user_security':
@@ -606,24 +572,6 @@ trait Vigilante_Admin_Ajax {
      * @param array $data Data to sanitize.
      * @return array
      */
-    private function sanitize_activity_log_data( $data ) {
-        $log = isset( $data['activity_log'] ) ? $data['activity_log'] : $data;
-
-        return array(
-            'enabled'            => true,
-            'retention_days'     => isset( $log['retention_days'] ) ? absint( $log['retention_days'] ) : 30,
-            'max_entries'        => isset( $log['max_entries'] ) ? absint( $log['max_entries'] ) : 10000,
-            'log_logins'         => ! empty( $log['log_logins'] ),
-            'log_failed_logins'  => ! empty( $log['log_failed_logins'] ),
-            'log_user_changes'   => ! empty( $log['log_user_changes'] ),
-            'log_post_changes'   => ! empty( $log['log_post_changes'] ),
-            'log_plugin_changes' => ! empty( $log['log_plugin_changes'] ),
-            'log_theme_changes'  => ! empty( $log['log_theme_changes'] ),
-            'log_file_changes'   => ! empty( $log['log_file_changes'] ),
-            'log_comments'       => ! empty( $log['log_comments'] ),
-        );
-    }
-
     /**
      * Sanitize generic data
      *

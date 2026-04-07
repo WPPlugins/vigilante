@@ -366,7 +366,6 @@ class Vigilante_Settings {
 
             // Activity Log settings
             'activity_log' => array(
-                'enabled'              => true,
                 'retention_days'       => 30,
                 'max_entries'          => 10000,
                 'log_logins'           => true,
@@ -378,7 +377,9 @@ class Vigilante_Settings {
                 'log_option_changes'   => false,
                 'log_file_changes'     => true,
                 'log_comments'         => true,
+                'log_media'            => true,
                 'excluded_users'       => array(),
+                'excluded_ips'         => array(),
             ),
 
             // Backup settings

@@ -3,7 +3,7 @@
  * Plugin Name: Vigilant
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Complete security solution for WordPress. Firewall, 2FA, security headers, login protection, file integrity monitoring, activity logging and more.
- * Version: 1.10.1
+ * Version: 1.11.0
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * Text Domain: vigilante
@@ -24,7 +24,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants
  */
-define( 'VIGILANTE_VERSION', '1.10.1' );
+define( 'VIGILANTE_VERSION', '1.11.0' );
 define( 'VIGILANTE_PLUGIN_FILE', __FILE__ );
 define( 'VIGILANTE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'VIGILANTE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -283,7 +283,7 @@ final class Vigilante_Main {
         }
 
         // Activity Log is always initialized (core component)
-        // But only logs if enabled in settings
+        // Logging is gated by the modules.activity_log toggle and per-type flags
 
         // Under Attack mode - always loaded (independent of modules)
         new Vigilante_Under_Attack( $this->settings, $this->activity_log );

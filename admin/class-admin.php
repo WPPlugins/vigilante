@@ -204,6 +204,18 @@ class Vigilante_Admin {
             $this->migrate_cleanup_email_fields();
             update_option( 'vigilante_db_version', '1.10.0' );
         }
+
+        // 1.11.0: Remove stale 'enabled' key from activity_log settings
+        // process_section_data() was setting enabled=false on every save,
+        // silently killing all logging. The module toggle is the only switch now.
+        if ( version_compare( $db_version, '1.11.0', '<' ) ) {
+            $options = get_option( Vigilante_Settings::OPTION_NAME, array() );
+            if ( isset( $options['activity_log']['enabled'] ) ) {
+                unset( $options['activity_log']['enabled'] );
+                update_option( Vigilante_Settings::OPTION_NAME, $options );
+            }
+            update_option( 'vigilante_db_version', '1.11.0' );
+        }
     }
 
     /**
@@ -1084,6 +1096,7 @@ class Vigilante_Admin {
                     'media'    => __( 'Media', 'vigilante' ),
                     'firewall' => __( 'Firewall', 'vigilante' ),
                     'file'     => __( 'File', 'vigilante' ),
+                    'security' => __( 'Security', 'vigilante' ),
                     'system'   => __( 'System', 'vigilante' ),
                 ),
                 'severityLabels'               => array(
@@ -1583,7 +1596,7 @@ class Vigilante_Admin {
                         <thead>
                             <tr>
                                 <th><?php esc_html_e( 'Notification', 'vigilante' ); ?></th>
-                                <th style="white-space: nowrap; text-align: center;"><?php esc_html_e( 'Status', 'vigilante' ); ?></th>
+                                <th style="width: 80px; text-align: center;"><?php esc_html_e( 'Status', 'vigilante' ); ?></th>
                                 <th style="width: 50px; text-align: center;"></th>
                             </tr>
                         </thead>
@@ -3705,23 +3718,49 @@ class Vigilante_Admin {
 
                 <table class="form-table">
                     <tr>
-                        <th scope="row"><?php esc_html_e( 'Retention Period', 'vigilante' ); ?></th>
+                        <th scope="row"><?php esc_html_e( 'Retention', 'vigilante' ); ?></th>
                         <td>
                             <input type="number" name="activity_log[retention_days]" value="<?php echo esc_attr( $options['retention_days'] ?? 30 ); ?>" min="7" max="365" class="small-text">
                             <?php esc_html_e( 'days', 'vigilante' ); ?>
-                            <p class="description"><?php esc_html_e( 'Automatic cleanup via WP Cron.', 'vigilante' ); ?></p>
+                            &nbsp;&nbsp;
+                            <input type="number" name="activity_log[max_entries]" value="<?php echo esc_attr( $options['max_entries'] ?? 10000 ); ?>" min="1000" max="100000" step="1000" class="small-text">
+                            <?php esc_html_e( 'max entries', 'vigilante' ); ?>
+                            <p class="description"><?php esc_html_e( 'Automatic cleanup via WP Cron. Whichever limit is reached first takes effect.', 'vigilante' ); ?></p>
                         </td>
                     </tr>
                     <tr>
                         <th scope="row"><?php esc_html_e( 'Events to Log', 'vigilante' ); ?></th>
                         <td>
-                            <fieldset>
-                                <label><input type="checkbox" name="activity_log[log_logins]" value="1" <?php checked( ! empty( $options['log_logins'] ) ); ?>> <?php esc_html_e( 'Login attempts', 'vigilante' ); ?></label><br>
-                                <label><input type="checkbox" name="activity_log[log_user_changes]" value="1" <?php checked( ! empty( $options['log_user_changes'] ) ); ?>> <?php esc_html_e( 'User changes', 'vigilante' ); ?></label><br>
-                                <label><input type="checkbox" name="activity_log[log_post_changes]" value="1" <?php checked( ! empty( $options['log_post_changes'] ) ); ?>> <?php esc_html_e( 'Content changes', 'vigilante' ); ?></label><br>
-                                <label><input type="checkbox" name="activity_log[log_plugin_changes]" value="1" <?php checked( ! empty( $options['log_plugin_changes'] ) ); ?>> <?php esc_html_e( 'Plugin changes', 'vigilante' ); ?></label><br>
-                                <label><input type="checkbox" name="activity_log[log_theme_changes]" value="1" <?php checked( ! empty( $options['log_theme_changes'] ) ); ?>> <?php esc_html_e( 'Theme changes', 'vigilante' ); ?></label><br>
+                            <fieldset style="display:grid; grid-template-columns:1fr 1fr; gap:6px 24px; max-width:600px;">
+                                <label><input type="checkbox" name="activity_log[log_logins]" value="1" <?php checked( ! empty( $options['log_logins'] ) ); ?>> <?php esc_html_e( 'Successful logins', 'vigilante' ); ?></label>
+                                <label><input type="checkbox" name="activity_log[log_failed_logins]" value="1" <?php checked( ! empty( $options['log_failed_logins'] ) ); ?>> <?php esc_html_e( 'Failed login attempts', 'vigilante' ); ?></label>
+                                <label><input type="checkbox" name="activity_log[log_user_changes]" value="1" <?php checked( ! empty( $options['log_user_changes'] ) ); ?>> <?php esc_html_e( 'User changes', 'vigilante' ); ?></label>
+                                <label><input type="checkbox" name="activity_log[log_post_changes]" value="1" <?php checked( ! empty( $options['log_post_changes'] ) ); ?>> <?php esc_html_e( 'Content changes', 'vigilante' ); ?></label>
+                                <label><input type="checkbox" name="activity_log[log_plugin_changes]" value="1" <?php checked( ! empty( $options['log_plugin_changes'] ) ); ?>> <?php esc_html_e( 'Plugin changes', 'vigilante' ); ?></label>
+                                <label><input type="checkbox" name="activity_log[log_theme_changes]" value="1" <?php checked( ! empty( $options['log_theme_changes'] ) ); ?>> <?php esc_html_e( 'Theme changes', 'vigilante' ); ?></label>
+                                <label><input type="checkbox" name="activity_log[log_comments]" value="1" <?php checked( ! empty( $options['log_comments'] ) ); ?>> <?php esc_html_e( 'Comment changes', 'vigilante' ); ?></label>
+                                <label><input type="checkbox" name="activity_log[log_media]" value="1" <?php checked( ! empty( $options['log_media'] ) ); ?>> <?php esc_html_e( 'Media uploads/deletions', 'vigilante' ); ?></label>
+                                <label><input type="checkbox" name="activity_log[log_file_changes]" value="1" <?php checked( ! empty( $options['log_file_changes'] ) ); ?>> <?php esc_html_e( 'File integrity events', 'vigilante' ); ?></label>
+                                <label><input type="checkbox" name="activity_log[log_option_changes]" value="1" <?php checked( ! empty( $options['log_option_changes'] ) ); ?>> <?php esc_html_e( 'WordPress option changes', 'vigilante' ); ?></label>
                             </fieldset>
+                            <p class="description"><?php esc_html_e( 'Firewall blocks, security events, and Vigilante settings changes are always logged.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Exclusions', 'vigilante' ); ?></th>
+                        <td>
+                            <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; max-width:600px;">
+                                <div>
+                                    <label><?php esc_html_e( 'Excluded user IDs:', 'vigilante' ); ?></label><br>
+                                    <textarea name="activity_log[excluded_users]" rows="3" cols="25"><?php echo esc_textarea( implode( "\n", $options['excluded_users'] ?? array() ) ); ?></textarea>
+                                    <p class="description"><?php esc_html_e( 'One user ID per line. Actions by these users will not be logged.', 'vigilante' ); ?></p>
+                                </div>
+                                <div>
+                                    <label><?php esc_html_e( 'Excluded IPs:', 'vigilante' ); ?></label><br>
+                                    <textarea name="activity_log[excluded_ips]" rows="3" cols="25"><?php echo esc_textarea( implode( "\n", $options['excluded_ips'] ?? array() ) ); ?></textarea>
+                                    <p class="description"><?php esc_html_e( 'One IP per line. Requests from these IPs will not be logged.', 'vigilante' ); ?></p>
+                                </div>
+                            </div>
                         </td>
                     </tr>
                 </table>
@@ -3756,6 +3795,7 @@ class Vigilante_Admin {
                 'media'    => __( 'Media', 'vigilante' ),
                 'firewall' => __( 'Firewall', 'vigilante' ),
                 'file'     => __( 'File', 'vigilante' ),
+                'security' => __( 'Security', 'vigilante' ),
                 'system'   => __( 'System', 'vigilante' ),
             );
             $severity_labels = array(
@@ -3779,6 +3819,7 @@ class Vigilante_Admin {
                     <option value="media"><?php esc_html_e( 'Media', 'vigilante' ); ?></option>
                     <option value="firewall"><?php esc_html_e( 'Firewall', 'vigilante' ); ?></option>
                     <option value="file"><?php esc_html_e( 'File', 'vigilante' ); ?></option>
+                    <option value="security"><?php esc_html_e( 'Security', 'vigilante' ); ?></option>
                     <option value="system"><?php esc_html_e( 'System', 'vigilante' ); ?></option>
                 </select>
                 <select id="vigilante-log-severity-filter">
@@ -5150,15 +5191,31 @@ class Vigilante_Admin {
             }
         }
 
-        // Log the settings change
+        // Log the settings change with readable section name
         if ( $this->activity_log ) {
+            $section_names = array(
+                'firewall'         => __( 'Firewall', 'vigilante' ),
+                'login_security'   => __( 'Login Security', 'vigilante' ),
+                'security_headers' => __( 'Security Headers', 'vigilante' ),
+                'rest_api_security'=> __( 'REST API Security', 'vigilante' ),
+                'user_security'    => __( 'User Security', 'vigilante' ),
+                'wp_hardening'     => __( 'WP Hardening', 'vigilante' ),
+                'activity_log'     => __( 'Security Audit', 'vigilante' ),
+                'file_integrity'   => __( 'File Integrity', 'vigilante' ),
+                'email'            => __( 'Notification Settings', 'vigilante' ),
+                'backup'           => __( 'Backup', 'vigilante' ),
+                'advanced'         => __( 'Advanced', 'vigilante' ),
+                'modules'          => __( 'Modules', 'vigilante' ),
+            );
+            $display_name = isset( $section_names[ $section ] ) ? $section_names[ $section ] : $section;
+
             $this->activity_log->log(
                 'settings',
                 'settings_updated',
                 sprintf(
                     /* translators: %s: Section name */
-                    __( 'Security settings updated: %s', 'vigilante' ),
-                    $section
+                    __( 'Settings updated: %s', 'vigilante' ),
+                    $display_name
                 ),
                 array( 'section' => $section ),
                 'info'

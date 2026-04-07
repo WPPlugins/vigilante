@@ -1352,6 +1352,10 @@
             var severity = $('#vigilante-log-severity-filter').val();
             var method = $('#vigilante-log-method-filter').val();
             var search = $('#vigilante-log-search').val();
+            var $refreshBtn = $('#vigilante-log-refresh');
+
+            // Visual feedback
+            $refreshBtn.prop('disabled', true).addClass('updating-message');
 
             var data = {
                 action: 'vigilante_get_logs',
@@ -1378,7 +1382,15 @@
                     if (response.success) {
                         Vigilante_Admin.renderLogTable(response.data.logs);
                         Vigilante_Admin.updateLogPagination(response.data.total);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data || vigilanteAdmin.strings.error);
                     }
+                },
+                error: function() {
+                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error || 'Request failed');
+                },
+                complete: function() {
+                    $refreshBtn.prop('disabled', false).removeClass('updating-message');
                 }
             });
         },

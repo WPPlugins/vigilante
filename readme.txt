@@ -1,10 +1,10 @@
-=== Vigilant - 100% Free Security Suite: Firewall, 2FA, Login, Headers, Scanner…   ===
+=== Vigilant - 100% Free Security: Firewall, 2FA Login, Malware Scan, Audit…  ===
 Contributors: fernandot, ayudawp
 Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.10.1
+Stable tag: 1.11.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -387,6 +387,28 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
+= 1.11.0 =
+* New: Content edits without status change (e.g. editing a published post) are now logged as "edited" events.
+* New: Plugin and theme installations are now logged (previously only activations, updates, and deletions were tracked).
+* New: Theme updates are now logged via the upgrader.
+* New: "Security" event type added for Under Attack mode events, with proper label and filter support.
+* New: Complete settings form for Security Audit — all toggles are now visible and functional: failed logins, comments, media, file integrity, WordPress option changes, max entries, excluded users, and excluded IPs.
+* New: Media uploads and deletions are now logged.
+* Improved: WordPress option change logging now uses a blacklist approach instead of a 10-item whitelist, covering settings from WordPress core, WooCommerce, and other plugins.
+* Improved: Refresh button shows visual feedback (spinner) during loading and displays errors when requests fail.
+* Improved: Database migration automatically repairs sites where logging was silently disabled by previous versions.
+* Improved: Comment status changes (approve, reject, hold) are now logged, not just creation, spam, and deletion.
+* Improved: Settings change log entries now show readable names (e.g. "Notification Settings") instead of internal slugs.
+* Improved: Events to Log checkboxes displayed in two-column layout to reduce scrolling.
+* Improved: Exclusion fields include descriptive helper text.
+* Fix: Security Audit logging was silently disabled after saving settings due to an internal flag being incorrectly reset. This was the root cause of inconsistent or missing log entries across sites.
+* Fix: Per-category toggles (login, user changes, file changes) now actually control logging. Previously, external modules logged events regardless of user preferences.
+* Fix: Extra data in log entries no longer duplicates object fields already stored in dedicated columns.
+* Fix: Exclusion lists (users, IPs) and cleanup settings now use fresh values instead of stale cached data.
+* Fix: Removed dead code in AJAX trait (unused sanitizer, preset handler calling non-existent method).
+* Fix: Creating a new user no longer generates a duplicate "role changed" log entry.
+* Fix: Noisy counter options from other plugins (e.g. hit counters) are filtered from WordPress option change logging.
+
 = 1.10.1 =
 * Improved: Notification table status column now adjusts to text width to prevent wrapping
 
@@ -643,6 +665,9 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.11.0 =
+Security Audit fix: logging was silently disabled after saving settings. This update repairs affected sites automatically and adds full event coverage (content edits, plugin installs, media, Under Attack). All audit toggles now work as expected. Review your Security Audit settings after updating.
 
 = 1.9.0 =
 "Performance settings removed from WP Hardening. Critical fix for wp-config.php with duplicate constants. CONCATENATE_SCRIPTS no longer managed, fixing admin breakage on IONOS, Plesk, and Nginx."

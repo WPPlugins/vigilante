@@ -651,6 +651,12 @@ class Vigilante_User_Security {
      * @param array  $old_roles Old roles.
      */
     public function log_role_change( $user_id, $new_role, $old_roles ) {
+        // Skip if this is initial role assignment during user creation
+        // (already logged by log_user_register, old_roles is empty for new users)
+        if ( empty( $old_roles ) ) {
+            return;
+        }
+
         $user = get_userdata( $user_id );
         $was_admin = in_array( 'administrator', $old_roles, true );
         $is_now_admin = 'administrator' === $new_role;
