@@ -1614,7 +1614,7 @@ class Vigilante_Admin {
                         <thead>
                             <tr>
                                 <th><?php esc_html_e( 'Notification', 'vigilante' ); ?></th>
-                                <th style="width: 80px; text-align: center;"><?php esc_html_e( 'Status', 'vigilante' ); ?></th>
+                                <th style="width: 1%; white-space: nowrap; text-align: center;"><?php esc_html_e( 'Status', 'vigilante' ); ?></th>
                                 <th style="width: 50px; text-align: center;"></th>
                             </tr>
                         </thead>
@@ -1688,7 +1688,7 @@ class Vigilante_Admin {
                             ?>
                             <tr>
                                 <td><?php echo esc_html( $notif['label'] ); ?></td>
-                                <td style="text-align: center;">
+                                <td style="text-align: center; white-space: nowrap;">
                                     <span class="<?php echo esc_attr( $status_class ); ?>"><?php echo esc_html( $status_label ); ?></span>
                                 </td>
                                 <td style="text-align: center;">
@@ -3762,6 +3762,16 @@ class Vigilante_Admin {
                                 <label><input type="checkbox" name="activity_log[log_option_changes]" value="1" <?php checked( ! empty( $options['log_option_changes'] ) ); ?>> <?php esc_html_e( 'WordPress option changes', 'vigilante' ); ?></label>
                             </fieldset>
                             <p class="description"><?php esc_html_e( 'Firewall blocks, security events, and Vigilante settings changes are always logged.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Option Tracking', 'vigilante' ); ?></th>
+                        <td>
+                            <p class="description" style="margin-top:0;"><?php esc_html_e( 'When "WordPress option changes" is enabled, Vigilante tracks ~30 core WordPress settings (site URL, admin email, registration, active plugins, theme, comments, privacy, etc.). Use the field below to track additional options from other plugins.', 'vigilante' ); ?></p>
+                            <br>
+                            <label><?php esc_html_e( 'Additional options to track:', 'vigilante' ); ?></label><br>
+                            <textarea name="activity_log[tracked_options]" rows="3" cols="50" class="regular-text code" placeholder="woocommerce_&#10;seopress_&#10;wpforms_"><?php echo esc_textarea( implode( "\n", $options['tracked_options'] ?? array() ) ); ?></textarea>
+                            <p class="description"><?php esc_html_e( 'One option name per line. Use a trailing underscore to match all options with that prefix (e.g. "woocommerce_" tracks all WooCommerce settings).', 'vigilante' ); ?></p>
                         </td>
                     </tr>
                     <tr>

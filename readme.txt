@@ -1,10 +1,10 @@
-=== Vigilant - 100% Free Security: Firewall, 2FA Login, Malware Scan, Audit…  ===
+=== Vigilant - 100% Free Security Suite: Firewall, 2FA, Login, Headers, Scanner…   ===
 Contributors: fernandot, ayudawp
 Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.11.1
+Stable tag: 1.12.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -387,38 +387,38 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
+= 1.12.0 =
+* New: WordPress option change tracking now uses a curated whitelist of ~30 security-relevant core options instead of an unreliable blacklist. No more false positives from cache plugins, management tools, or hit counters.
+* New: "Additional options to track" field in Security Audit settings — monitor options from WooCommerce, SEOPress, or any plugin using exact names or prefix matching (e.g. "woocommerce_").
+* Fix: REST API protected endpoints caused PHP warnings due to regex patterns being corrupted by input sanitization. Endpoint matching now uses simple prefix comparison, eliminating the issue entirely.
+
 = 1.11.1 =
-* Fix: Additional notification recipients were saved without line breaks, causing only the admin email to receive notifications
-* Fix: Disabling "Send to admin email" now works correctly when additional recipients are configured
-* Fix: Creating a new user no longer generates a duplicate "role changed" log entry
-* Fix: Comment approvals and rejections are now logged
-* Fix: Instant alert description clarified in File Integrity settings
-* Fix: Noisy options from management plugins (ManageWP, MainWP, InfiniteWP) and hit counters filtered from option change logging
-* Improved: Events to Log checkboxes in two-column layout
-* Improved: Exclusion fields include descriptive helper text
-* Improved: Settings change log shows readable names instead of internal slugs
+* Fix: Additional notification recipients were saved without line breaks, causing only the admin email to receive notifications. Recipients are now stored as an array internally.
+* Fix: Disabling "Send to admin email" now works correctly — the fallback no longer overrides the user's explicit choice.
+* Fix: Creating a new user no longer generates a duplicate "role changed" log entry.
+* Fix: Comment approvals and rejections are now logged (previously only creation, spam, trash, and deletion were tracked).
+* Fix: Noisy options from management plugins (ManageWP, MainWP, InfiniteWP) and hit counters are filtered from option change logging.
+* Improved: Events to Log checkboxes displayed in two-column grid layout.
+* Improved: Exclusion fields include descriptive helper text.
+* Improved: Settings change log entries show readable names instead of internal slugs.
+* Improved: Instant alert description clarified in File Integrity settings.
+* Improved: Existing corrupted email recipient data is automatically repaired on update.
 
 = 1.11.0 =
-* New: Content edits without status change (e.g. editing a published post) are now logged as "edited" events.
-* New: Plugin and theme installations are now logged (previously only activations, updates, and deletions were tracked).
-* New: Theme updates are now logged via the upgrader.
-* New: "Security" event type added for Under Attack mode events, with proper label and filter support.
-* New: Complete settings form for Security Audit — all toggles are now visible and functional: failed logins, comments, media, file integrity, WordPress option changes, max entries, excluded users, and excluded IPs.
-* New: Media uploads and deletions are now logged.
-* Improved: WordPress option change logging now uses a blacklist approach instead of a 10-item whitelist, covering settings from WordPress core, WooCommerce, and other plugins.
-* Improved: Refresh button shows visual feedback (spinner) during loading and displays errors when requests fail.
-* Improved: Database migration automatically repairs sites where logging was silently disabled by previous versions.
-* Improved: Comment status changes (approve, reject, hold) are now logged, not just creation, spam, and deletion.
-* Improved: Settings change log entries now show readable names (e.g. "Notification Settings") instead of internal slugs.
-* Improved: Events to Log checkboxes displayed in two-column layout to reduce scrolling.
-* Improved: Exclusion fields include descriptive helper text.
 * Fix: Security Audit logging was silently disabled after saving settings due to an internal flag being incorrectly reset. This was the root cause of inconsistent or missing log entries across sites.
 * Fix: Per-category toggles (login, user changes, file changes) now actually control logging. Previously, external modules logged events regardless of user preferences.
 * Fix: Extra data in log entries no longer duplicates object fields already stored in dedicated columns.
 * Fix: Exclusion lists (users, IPs) and cleanup settings now use fresh values instead of stale cached data.
 * Fix: Removed dead code in AJAX trait (unused sanitizer, preset handler calling non-existent method).
-* Fix: Creating a new user no longer generates a duplicate "role changed" log entry.
-* Fix: Noisy counter options from other plugins (e.g. hit counters) are filtered from WordPress option change logging.
+* New: Content edits without status change (e.g. editing a published post) are now logged as "edited" events.
+* New: Plugin and theme installations are now logged (previously only activations, updates, and deletions were tracked).
+* New: Theme updates are now logged via the upgrader.
+* New: "Security" event type added for Under Attack mode events, with proper label and filter support.
+* New: Complete settings form for Security Audit — all toggles are now visible and functional: failed logins, comments, media, file integrity, WordPress option changes, max entries, excluded users, and excluded IPs.
+* New: Media uploads and deletions are now logged (previously broken due to missing default).
+* Improved: WordPress option change logging now uses a blacklist approach instead of a 10-item whitelist, covering settings from WordPress core, WooCommerce, and other plugins.
+* Improved: Refresh button shows visual feedback (spinner) during loading and displays errors when requests fail.
+* Improved: Database migration automatically repairs sites where logging was silently disabled by previous versions.
 
 = 1.10.1 =
 * Improved: Notification table status column now adjusts to text width to prevent wrapping
@@ -676,6 +676,9 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.12.0 =
+Option change tracking redesigned: curated whitelist replaces noisy blacklist, plus configurable tracking for third-party plugin options. Also fixes PHP warnings in REST API endpoint matching.
 
 = 1.11.1 =
 Fixes notification emails not reaching additional recipients and admin email toggle being ignored. Also fixes duplicate role log on user creation and adds comment approval/rejection logging.

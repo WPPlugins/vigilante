@@ -223,7 +223,6 @@ class Vigilante_Settings {
                 'disable_jsonp'          => true,
                 'protected_endpoints'    => array(
                     '/wp/v2/users',
-                    '/wp/v2/users/(?P<id>[\\d]+)',
                 ),
                 'allowed_public_endpoints' => array(
                     '/wp/v2/posts',
@@ -380,6 +379,7 @@ class Vigilante_Settings {
                 'log_media'            => true,
                 'excluded_users'       => array(),
                 'excluded_ips'         => array(),
+                'tracked_options'      => array(),
             ),
 
             // Backup settings

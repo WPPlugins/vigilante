@@ -134,10 +134,12 @@ class Vigilante_Rest_Api_Security {
         $protected = $this->options['protected_endpoints'] ?? array();
 
         foreach ( $protected as $endpoint ) {
-            // Escape for regex but allow already escaped patterns
-            $pattern = str_replace( '/', '\/', $endpoint );
-            
-            if ( preg_match( '/^' . $pattern . '$/i', $current_route ) ) {
+            $endpoint = trim( $endpoint );
+            if ( empty( $endpoint ) ) {
+                continue;
+            }
+            // Prefix match: /wp/v2/users matches /wp/v2/users and /wp/v2/users/123
+            if ( strpos( $current_route, $endpoint ) === 0 ) {
                 return true;
             }
         }
@@ -351,8 +353,11 @@ class Vigilante_Rest_Api_Security {
         $protected = $this->options['protected_endpoints'] ?? array();
         
         foreach ( $protected as $protected_endpoint ) {
-            $pattern = str_replace( '/', '\/', $protected_endpoint );
-            if ( preg_match( '/^' . $pattern . '$/i', $endpoint ) ) {
+            $protected_endpoint = trim( $protected_endpoint );
+            if ( empty( $protected_endpoint ) ) {
+                continue;
+            }
+            if ( strpos( $endpoint, $protected_endpoint ) === 0 ) {
                 $result['allowed'] = false;
                 $result['reason'] = 'Endpoint is protected';
                 return $result;

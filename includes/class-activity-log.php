@@ -604,51 +604,91 @@ class Vigilante_Activity_Log {
     // =========================================================================
 
     /**
-     * Log option update (blacklist approach — logs everything except known noise)
+     * WordPress core options relevant for security auditing.
+     * Only these (plus user-configured extras) are tracked.
+     *
+     * @var array
+     */
+    private static $core_tracked_options = array(
+        // Site identity and URLs (compromise indicators)
+        'siteurl',
+        'home',
+        'blogname',
+        'blogdescription',
+        'admin_email',
+        // User management (security-critical)
+        'users_can_register',
+        'default_role',
+        // Active components
+        'active_plugins',
+        'template',
+        'stylesheet',
+        // Visibility and access
+        'blog_public',
+        'permalink_structure',
+        // Comments policy
+        'default_comment_status',
+        'comment_moderation',
+        'comment_registration',
+        'require_name_email',
+        'close_comments_for_old_posts',
+        'default_pingback_flag',
+        'default_ping_status',
+        // Homepage and reading
+        'show_on_front',
+        'page_on_front',
+        'page_for_posts',
+        'posts_per_page',
+        // Privacy and locale
+        'wp_page_for_privacy_policy',
+        'timezone_string',
+        'WPLANG',
+        // Mail configuration
+        'mailserver_url',
+        'mailserver_login',
+    );
+
+    /**
+     * Log option update.
+     * Tracks curated WordPress core options + user-configured extras.
+     * Vigilante internal options are always skipped (logged via apply_section_changes).
      *
      * @param string $option    Option name.
      * @param mixed  $old_value Old value.
      * @param mixed  $new_value New value.
      */
     public function log_option_update( $option, $old_value, $new_value ) {
-        // Blacklist: skip transients, cron, internal noise
-        $skip_patterns = array(
-            '_transient_',
-            '_site_transient_',
-            'cron',
-            'auto_core_update',
-            'action_scheduler_',
-            'wc_admin_',
-            'rewrite_rules',
-            'db_upgraded',
-            'can_compress_scripts',
-            'recently_activated',
-            'recovery_keys',
-            'auth_key',
-            'auth_salt',
-            'uninstall_plugins',
-            'wp_force_deactivated_plugins',
-            // Counters and stats (noisy, updated frequently)
-            '_hit_count',
-            '_view_count',
-            '_pageview',
-            // Management plugins (update internal state on every API call)
-            'mwp_',
-            'mainwp_',
-            'iwp_',
-            'lma_',
-            // Vigilante internal (already logged via apply_section_changes)
-            'vigilante_',
-        );
-
-        foreach ( $skip_patterns as $pattern ) {
-            if ( strpos( $option, $pattern ) !== false ) {
-                return;
-            }
+        // Always skip Vigilante internal options (already logged via apply_section_changes)
+        if ( strpos( $option, 'vigilante_' ) !== false ) {
+            return;
         }
 
         // Skip if values are identical
         if ( $old_value === $new_value ) {
+            return;
+        }
+
+        // Check curated whitelist
+        $tracked = in_array( $option, self::$core_tracked_options, true );
+
+        // Check user-configured extras
+        if ( ! $tracked ) {
+            $current_options = $this->get_current_options();
+            $user_tracked    = $current_options['tracked_options'] ?? array();
+            foreach ( $user_tracked as $pattern ) {
+                $pattern = trim( $pattern );
+                if ( empty( $pattern ) ) {
+                    continue;
+                }
+                // Exact match or prefix match (e.g. 'woocommerce_' tracks all WooCommerce options)
+                if ( $option === $pattern || ( substr( $pattern, -1 ) === '_' && strpos( $option, $pattern ) === 0 ) ) {
+                    $tracked = true;
+                    break;
+                }
+            }
+        }
+
+        if ( ! $tracked ) {
             return;
         }
 
