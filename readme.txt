@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.12.0
+Stable tag: 1.12.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -387,6 +387,9 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
+= 1.12.1 =
+* Fix: WooCommerce payment gateway IPN callbacks blocked by bot protection htaccess rules
+
 = 1.12.0 =
 * New: WordPress option change tracking now uses a curated whitelist of ~30 security-relevant core options instead of an unreliable blacklist. No more false positives from cache plugins, management tools, or hit counters.
 * New: "Additional options to track" field in Security Audit settings — monitor options from WooCommerce, SEOPress, or any plugin using exact names or prefix matching (e.g. "woocommerce_").
@@ -676,6 +679,9 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.12.1 =
+Recommended update for WooCommerce stores: fixes payment gateway IPN callbacks (SeQura, PayPal, Redsys, etc.) being blocked by bot protection rules.
 
 = 1.12.0 =
 Option change tracking redesigned: curated whitelist replaces noisy blacklist, plus configurable tracking for third-party plugin options. Also fixes PHP warnings in REST API endpoint matching.

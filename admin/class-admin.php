@@ -233,6 +233,16 @@ class Vigilante_Admin {
             }
             update_option( 'vigilante_db_version', '1.11.0' );
         }
+
+        // 1.12.1: Regenerate htaccess (WooCommerce IPN exclusion in bot blocking rule)
+        if ( version_compare( $db_version, '1.12.1', '<' ) ) {
+            if ( ! empty( $this->settings->get_section( 'firewall' )['block_bad_bots'] ) ) {
+                require_once VIGILANTE_INCLUDES_DIR . 'class-htaccess-protection.php';
+                $htaccess = new Vigilante_Htaccess_Protection( $this->settings );
+                $htaccess->apply_rules();
+            }
+            update_option( 'vigilante_db_version', '1.12.1' );
+        }
     }
 
     /**
