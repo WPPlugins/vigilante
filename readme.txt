@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.12.1
+Stable tag: 1.12.2
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -387,6 +387,10 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
+= 1.12.2 =
+* Fix: rate limit logging now records only once per block instead of every repeated request
+* Fix: file integrity scan compatibility with WordPress.org checksums API nested response format
+
 = 1.12.1 =
 * Fix: WooCommerce payment gateway IPN callbacks blocked by bot protection htaccess rules
 
@@ -679,6 +683,9 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.12.2 =
+Fixes rate limit logging flooding the Security Audit with thousands of duplicate entries, and file integrity scan false positives on some hosting environments.
 
 = 1.12.1 =
 Recommended update for WooCommerce stores: fixes payment gateway IPN callbacks (SeQura, PayPal, Redsys, etc.) being blocked by bot protection rules.

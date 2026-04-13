@@ -546,10 +546,17 @@ class Vigilante_File_Integrity {
             return new WP_Error( 'no_checksums', __( 'Could not retrieve WordPress core checksums', 'vigilante' ) );
         }
 
-        // Cache for 24 hours
-        set_transient( $cache_key, $body['checksums'], DAY_IN_SECONDS );
+        $checksums = $body['checksums'];
 
-        return $body['checksums'];
+        // Handle nested format: checksums keyed under version string (WP 6.9+)
+        if ( isset( $checksums[ $version ] ) && is_array( $checksums[ $version ] ) ) {
+            $checksums = $checksums[ $version ];
+        }
+
+        // Cache for 24 hours
+        set_transient( $cache_key, $checksums, DAY_IN_SECONDS );
+
+        return $checksums;
     }
 
     /**

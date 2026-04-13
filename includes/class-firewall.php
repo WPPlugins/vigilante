@@ -739,29 +739,22 @@ class Vigilante_Firewall {
         $request_count = absint( $request_count );
 
         if ( $request_count >= $max_requests ) {
-            // Check if already blocked
+            // Check if already blocked — reject silently (already logged on first block)
             $block_key = 'vigilante_rate_block_' . md5( $ip );
             if ( get_transient( $block_key ) ) {
-                $this->block_request( 'rate_limit', __( 'Rate limit exceeded. Please try again later.', 'vigilante' ), 429 );
-            }
-
-            // Set block
-            set_transient( $block_key, true, $block_duration );
-            
-            // Log the event
-            if ( $this->activity_log ) {
-                $this->activity_log->log(
-                    'firewall',
-                    'rate_limit',
-                    __( 'Rate limit exceeded', 'vigilante' ),
-                    array(
-                        'ip'       => $ip,
-                        'requests' => $request_count,
-                        'limit'    => $max_requests,
-                    ),
-                    'warning'
+                if ( ! headers_sent() ) {
+                    status_header( 429 );
+                    nocache_headers();
+                }
+                wp_die(
+                    esc_html__( 'Rate limit exceeded. Please try again later.', 'vigilante' ),
+                    esc_html__( 'Too Many Requests', 'vigilante' ),
+                    array( 'response' => 429 )
                 );
             }
+
+            // First block — set transient and log via block_request()
+            set_transient( $block_key, true, $block_duration );
 
             $this->block_request( 'rate_limit', __( 'Rate limit exceeded. Please try again later.', 'vigilante' ), 429 );
         }
