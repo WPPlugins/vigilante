@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.12.2
+Stable tag: 1.13.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -387,6 +387,11 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
+= 1.13.0 =
+* New: Progressive rate limiting — block duration doubles on each repeat offense (5 min → 10 min → 20 min, etc.) with configurable maximum cap from 1 hour to 7 days. Enabled by default in Maximum Security preset.
+* New: Currently blocked IPs section in Firewall tab showing active rate limit blocks with IP, duration, strike count, and manual unblock button.
+* Improved: "Events to Log" note clarifying that firewall, security and settings events are always logged is now displayed as a visible notice box instead of a small description text.
+
 = 1.12.2 =
 * Fix: rate limit logging now records only once per block instead of every repeated request
 * Fix: file integrity scan compatibility with WordPress.org checksums API nested response format
@@ -683,6 +688,9 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 * Full admin interface with tabbed settings
 
 == Upgrade Notice ==
+
+= 1.13.0 =
+Progressive rate limiting: repeat offenders get blocked for increasingly longer periods. New "Currently Blocked IPs" section in Firewall tab with manual unblock.
 
 = 1.12.2 =
 Fixes rate limit logging flooding the Security Audit with thousands of duplicate entries, and file integrity scan false positives on some hosting environments.

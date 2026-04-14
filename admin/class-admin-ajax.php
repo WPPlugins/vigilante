@@ -492,6 +492,10 @@ trait Vigilante_Admin_Ajax {
                 'block_duration'      => isset( $firewall['rate_limiting']['block_duration'] ) 
                     ? absint( $firewall['rate_limiting']['block_duration'] ) 
                     : 300,
+                'progressive'         => ! empty( $firewall['rate_limiting']['progressive'] ),
+                'max_block_duration'  => isset( $firewall['rate_limiting']['max_block_duration'] ) 
+                    ? absint( $firewall['rate_limiting']['max_block_duration'] ) 
+                    : 86400,
             ),
             'ip_whitelist'              => $this->sanitize_ip_list( $firewall['ip_whitelist'] ?? '' ),
             'ip_blacklist'              => $this->sanitize_ip_list( $firewall['ip_blacklist'] ?? '' ),
@@ -1673,6 +1677,49 @@ trait Vigilante_Admin_Ajax {
             'old_prefix' => $old_prefix,
             'new_prefix' => $new_prefix,
         ) );
+    }
+
+    /**
+     * AJAX: Unblock an IP from firewall rate limiting
+     */
+    public function ajax_unblock_firewall_ip() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $ip = isset( $_POST['ip'] ) ? sanitize_text_field( wp_unslash( $_POST['ip'] ) ) : '';
+
+        if ( empty( $ip ) ) {
+            wp_send_json_error( __( 'No IP address provided.', 'vigilante' ) );
+        }
+
+        $result = Vigilante_Firewall::unblock_ip( $ip );
+
+        if ( $result ) {
+            // Log the manual unblock
+            if ( $this->activity_log ) {
+                $this->activity_log->log(
+                    'firewall',
+                    'unblocked',
+                    sprintf(
+                        /* translators: %s: IP address */
+                        __( 'IP %s manually unblocked from rate limiting', 'vigilante' ),
+                        $ip
+                    ),
+                    array( 'ip' => $ip ),
+                    'info'
+                );
+            }
+            wp_send_json_success( sprintf(
+                /* translators: %s: IP address */
+                __( 'IP %s has been unblocked.', 'vigilante' ),
+                $ip
+            ) );
+        } else {
+            wp_send_json_error( __( 'IP not found in active blocks.', 'vigilante' ) );
+        }
     }
 
 }

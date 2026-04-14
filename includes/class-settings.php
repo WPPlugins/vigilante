@@ -83,6 +83,8 @@ class Vigilante_Settings {
                     'enabled'             => true,
                     'requests_per_minute' => 120,
                     'block_duration'      => 300,
+                    'progressive'         => false,
+                    'max_block_duration'  => 86400,
                 ),
                 
                 // IP management
@@ -599,6 +601,8 @@ class Vigilante_Settings {
                         'enabled'             => true,
                         'requests_per_minute' => 60,
                         'block_duration'      => 600,
+                        'progressive'         => true,
+                        'max_block_duration'  => 86400,
                     ),
                 ),
                 'security_headers' => array(

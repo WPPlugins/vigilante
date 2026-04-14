@@ -167,6 +167,7 @@ class Vigilante_Admin {
 
         // Firewall list management from activity log popup
         add_action( 'wp_ajax_vigilante_add_to_firewall_list', array( $this, 'ajax_add_to_firewall_list' ) );
+        add_action( 'wp_ajax_vigilante_unblock_firewall_ip', array( $this, 'ajax_unblock_firewall_ip' ) );
 
         // Run migrations on admin load
         add_action( 'admin_init', array( $this, 'run_migrations' ) );
@@ -1038,6 +1039,8 @@ class Vigilante_Admin {
                 'dbBackupDownloading'          => __( 'Generating backup...', 'vigilante' ),
                 'dbBackupNoTables'             => __( 'Please select at least one table.', 'vigilante' ),
                 'dbBackupSuccess'              => __( 'Database backup downloaded successfully.', 'vigilante' ),
+                // Firewall unblock
+                'confirmUnblockIp'             => __( 'Unblock this IP from firewall rate limiting?', 'vigilante' ),
                 // Database prefix strings
                 'dbPrefixConfirm'              => __( 'This operation will change your database prefix. It is irreversible. Make sure you have a current database backup before proceeding.', 'vigilante' ),
                 'dbPrefixChanging'             => __( 'Changing prefix...', 'vigilante' ),
@@ -1813,9 +1816,10 @@ class Vigilante_Admin {
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
                 </h2>
                 <p><?php esc_html_e( 'PHP-based request filtering. Analyzes each request before WordPress loads.', 'vigilante' ); ?></p>
-                <div class="vigilante-inline-notice">
-                    <span class="dashicons dashicons-info"></span>
-                    <?php esc_html_e( 'Full page caching systems that serve cached pages before PHP executes (Varnish, LiteSpeed Cache, NGINX FastCGI Cache, Cloudflare APO) may bypass PHP-level firewall rules for cached requests. The .htaccess rules will still apply on Apache/LiteSpeed servers.', 'vigilante' ); ?>
+                <div class="notice notice-info inline" style="margin:10px 0 16px;padding:8px 12px;">
+                    <p style="margin:0;">
+                        <?php esc_html_e( 'Full page caching systems that serve cached pages before PHP executes (Varnish, LiteSpeed Cache, NGINX FastCGI Cache, Cloudflare APO) may bypass PHP-level firewall rules for cached requests. The .htaccess rules will still apply on Apache/LiteSpeed servers.', 'vigilante' ); ?>
+                    </p>
                 </div>
 
                 <table class="form-table">
@@ -1898,7 +1902,88 @@ class Vigilante_Admin {
                             <input type="number" name="firewall[rate_limiting][block_duration]" value="<?php echo esc_attr( $options['rate_limiting']['block_duration'] ?? 300 ); ?>" min="60" max="3600" class="small-text">
                         </td>
                     </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Progressive Blocking', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="firewall[rate_limiting][progressive]" value="1" <?php checked( ! empty( $options['rate_limiting']['progressive'] ) ); ?>>
+                                <?php esc_html_e( 'Double block duration on each repeat offense', 'vigilante' ); ?>
+                            </label>
+                            <p class="description">
+                                <?php
+                                $base = absint( $options['rate_limiting']['block_duration'] ?? 300 );
+                                printf(
+                                    /* translators: 1: First block duration, 2: Second, 3: Third */
+                                    esc_html__( 'Example: %1$s → %2$s → %3$s and so on, up to the maximum.', 'vigilante' ),
+                                    esc_html( human_time_diff( 0, $base ) ),
+                                    esc_html( human_time_diff( 0, $base * 2 ) ),
+                                    esc_html( human_time_diff( 0, $base * 4 ) )
+                                );
+                                ?>
+                            </p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Maximum Block Duration', 'vigilante' ); ?></th>
+                        <td>
+                            <select name="firewall[rate_limiting][max_block_duration]">
+                                <?php
+                                $max_options = array(
+                                    3600   => __( '1 hour', 'vigilante' ),
+                                    21600  => __( '6 hours', 'vigilante' ),
+                                    43200  => __( '12 hours', 'vigilante' ),
+                                    86400  => __( '24 hours', 'vigilante' ),
+                                    604800 => __( '7 days', 'vigilante' ),
+                                );
+                                $current_max = absint( $options['rate_limiting']['max_block_duration'] ?? 86400 );
+                                foreach ( $max_options as $val => $label ) :
+                                    ?>
+                                    <option value="<?php echo esc_attr( $val ); ?>" <?php selected( $current_max, $val ); ?>>
+                                        <?php echo esc_html( $label ); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <p class="description"><?php esc_html_e( 'Upper limit for progressive blocking.', 'vigilante' ); ?></p>
+                        </td>
+                    </tr>
                 </table>
+
+                <?php
+                // Currently blocked IPs from rate limiting
+                $active_blocks = Vigilante_Firewall::get_active_blocks();
+                if ( ! empty( $active_blocks ) ) :
+                ?>
+                <div class="vigilante-settings-section vigilante-lockout-section" style="margin-top:20px;">
+                    <h3><?php esc_html_e( 'Currently Blocked IPs', 'vigilante' ); ?></h3>
+                    <table class="wp-list-table widefat fixed striped" style="max-width:800px;">
+                        <thead>
+                            <tr>
+                                <th><?php esc_html_e( 'IP Address', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'Blocked', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'Expires in', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'Strikes', 'vigilante' ); ?></th>
+                                <th><?php esc_html_e( 'Action', 'vigilante' ); ?></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ( $active_blocks as $blocked_ip => $block_data ) : ?>
+                                <tr>
+                                    <td><code><?php echo esc_html( $blocked_ip ); ?></code></td>
+                                    <td><?php echo esc_html( human_time_diff( $block_data['blocked_at'] ) . ' ' . __( 'ago', 'vigilante' ) ); ?></td>
+                                    <td><?php echo esc_html( human_time_diff( time(), $block_data['expires'] ) ); ?></td>
+                                    <td><?php echo esc_html( $block_data['strikes'] ?? 1 ); ?></td>
+                                    <td>
+                                        <button type="button" class="button button-small vigilante-unblock-firewall-ip"
+                                            data-ip="<?php echo esc_attr( $blocked_ip ); ?>">
+                                            <?php esc_html_e( 'Unblock', 'vigilante' ); ?>
+                                        </button>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <?php endif; ?>
 
                 <h3><?php esc_html_e( 'IP Lists', 'vigilante' ); ?></h3>
                 <p class="description">
@@ -3771,7 +3856,11 @@ class Vigilante_Admin {
                                 <label><input type="checkbox" name="activity_log[log_file_changes]" value="1" <?php checked( ! empty( $options['log_file_changes'] ) ); ?>> <?php esc_html_e( 'File integrity events', 'vigilante' ); ?></label>
                                 <label><input type="checkbox" name="activity_log[log_option_changes]" value="1" <?php checked( ! empty( $options['log_option_changes'] ) ); ?>> <?php esc_html_e( 'WordPress option changes', 'vigilante' ); ?></label>
                             </fieldset>
-                            <p class="description"><?php esc_html_e( 'Firewall blocks, security events, and Vigilante settings changes are always logged.', 'vigilante' ); ?></p>
+                            <div class="notice notice-info inline" style="margin:10px 0 0;padding:8px 12px;">
+                                <p style="margin:0;">
+                                    <?php esc_html_e( 'Firewall blocks, security events, and Vigilant settings changes are always logged regardless of the above selections.', 'vigilante' ); ?>
+                                </p>
+                            </div>
                         </td>
                     </tr>
                     <tr>

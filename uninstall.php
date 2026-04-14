@@ -57,6 +57,7 @@ function vigilante_uninstall() {
         'vigilante_dismissed_notices',
         'vigilante_under_attack_mode',
         'vigilante_active_preset',
+        'vigilante_firewall_blocks',
     );
 
     foreach ( $options_to_delete as $option ) {

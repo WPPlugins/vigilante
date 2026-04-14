@@ -43,6 +43,9 @@
             $(document).on('click', '.vigilante-clear-lockout', this.handleClearLockout.bind(this));
             $(document).on('click', '.vigilante-clear-all-lockouts', this.handleClearAllLockouts.bind(this));
 
+            // Unblock firewall rate-limited IPs
+            $(document).on('click', '.vigilante-unblock-firewall-ip', this.handleUnblockFirewallIp.bind(this));
+
             // Clear logs
             $(document).on('click', '.vigilante-clear-logs', this.handleClearLogs.bind(this));
 
@@ -2009,6 +2012,48 @@
                 error: function() {
                     $btn.prop('disabled', false);
                     $('.vigilante-popup-feedback').html('<span class="vigilante-popup-msg vigilante-popup-msg-error">' + (vigilanteAdmin.strings.logRequestFailed || 'Request failed') + '</span>').slideDown(150);
+                }
+            });
+        },
+
+        /**
+         * Handle unblock firewall IP
+         */
+        handleUnblockFirewallIp: function(e) {
+            var $btn = $(e.currentTarget);
+            var ip = $btn.data('ip');
+
+            if (!confirm(vigilanteAdmin.strings.confirmUnblockIp || 'Unblock this IP?')) {
+                return;
+            }
+
+            $btn.prop('disabled', true).text(vigilanteAdmin.strings.loading || 'Loading...');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_unblock_firewall_ip',
+                    nonce: vigilanteAdmin.nonce,
+                    ip: ip
+                },
+                success: function(response) {
+                    if (response.success) {
+                        $btn.closest('tr').fadeOut(300, function() {
+                            var $tbody = $(this).closest('tbody');
+                            $(this).remove();
+                            // Hide the whole section if no more blocked IPs
+                            if ($tbody.children('tr').length === 0) {
+                                $tbody.closest('.vigilante-lockout-section').fadeOut(300);
+                            }
+                        });
+                    } else {
+                        alert(response.data || 'Error');
+                        $btn.prop('disabled', false).text(vigilanteAdmin.strings.unblock || 'Unblock');
+                    }
+                },
+                error: function() {
+                    $btn.prop('disabled', false).text(vigilanteAdmin.strings.unblock || 'Unblock');
                 }
             });
         },

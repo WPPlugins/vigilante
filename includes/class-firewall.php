@@ -721,27 +721,13 @@ class Vigilante_Firewall {
             return;
         }
 
-        $ip = $this->get_client_ip();
+        $ip         = $this->get_client_ip();
         $rate_limit = $this->options['rate_limiting'];
-        $max_requests = absint( $rate_limit['requests_per_minute'] );
-        $block_duration = absint( $rate_limit['block_duration'] );
 
-        // Use transients for rate limiting
-        $transient_key = 'vigilante_rate_' . md5( $ip );
-        $request_count = get_transient( $transient_key );
-
-        if ( false === $request_count ) {
-            // First request in this window
-            set_transient( $transient_key, 1, 60 ); // 1 minute window
-            return;
-        }
-
-        $request_count = absint( $request_count );
-
-        if ( $request_count >= $max_requests ) {
-            // Check if already blocked — reject silently (already logged on first block)
-            $block_key = 'vigilante_rate_block_' . md5( $ip );
-            if ( get_transient( $block_key ) ) {
+        // Check if already blocked via queryable option (fast path)
+        $active_blocks = get_option( 'vigilante_firewall_blocks', array() );
+        if ( isset( $active_blocks[ $ip ] ) ) {
+            if ( time() < $active_blocks[ $ip ]['expires'] ) {
                 if ( ! headers_sent() ) {
                     status_header( 429 );
                     nocache_headers();
@@ -752,9 +738,61 @@ class Vigilante_Firewall {
                     array( 'response' => 429 )
                 );
             }
+            // Expired — clean up
+            unset( $active_blocks[ $ip ] );
+            update_option( 'vigilante_firewall_blocks', $active_blocks, false );
+        }
 
-            // First block — set transient and log via block_request()
-            set_transient( $block_key, true, $block_duration );
+        $max_requests = absint( $rate_limit['requests_per_minute'] );
+
+        // Allow Under Attack mode (or other filters) to override threshold
+        $max_requests = absint( apply_filters( 'vigilante_rate_limit_requests', $max_requests ) );
+
+        // Use transients for request counting (1 minute window)
+        $transient_key = 'vigilante_rate_' . md5( $ip );
+        $request_count = get_transient( $transient_key );
+
+        if ( false === $request_count ) {
+            // First request in this window
+            set_transient( $transient_key, 1, 60 );
+            return;
+        }
+
+        $request_count = absint( $request_count );
+
+        if ( $request_count >= $max_requests ) {
+            $base_duration = absint( $rate_limit['block_duration'] );
+
+            // Allow Under Attack mode (or other filters) to override duration
+            $base_duration = absint( apply_filters( 'vigilante_rate_limit_duration', $base_duration ) );
+
+            $duration      = $base_duration;
+            $strikes       = 1;
+
+            // Progressive blocking: double duration on each repeat offense
+            if ( ! empty( $rate_limit['progressive'] ) ) {
+                $strikes_key = 'vigilante_strikes_' . md5( $ip );
+                $strikes     = absint( get_transient( $strikes_key ) ) + 1;
+
+                $max_duration = absint( $rate_limit['max_block_duration'] ?? 86400 );
+                $duration     = min(
+                    $base_duration * pow( 2, $strikes - 1 ),
+                    $max_duration
+                );
+
+                // Persist strikes for 24h so they accumulate across blocks
+                set_transient( $strikes_key, $strikes, 86400 );
+            }
+
+            // Store block in queryable option for admin UI
+            $active_blocks[ $ip ] = array(
+                'expires'    => time() + $duration,
+                'blocked_at' => time(),
+                'duration'   => $duration,
+                'reason'     => 'rate_limit',
+                'strikes'    => $strikes,
+            );
+            update_option( 'vigilante_firewall_blocks', $active_blocks, false );
 
             $this->block_request( 'rate_limit', __( 'Rate limit exceeded. Please try again later.', 'vigilante' ), 429 );
         }
@@ -983,5 +1021,60 @@ class Vigilante_Firewall {
         }
 
         return '0.0.0.0';
+    }
+
+    // =========================================================================
+    // BLOCK MANAGEMENT (static, for admin UI)
+    // =========================================================================
+
+    /**
+     * Get currently active firewall blocks
+     *
+     * Cleans expired entries on each call.
+     *
+     * @return array Active blocks keyed by IP address.
+     */
+    public static function get_active_blocks() {
+        $blocks = get_option( 'vigilante_firewall_blocks', array() );
+        $now    = time();
+        $dirty  = false;
+
+        foreach ( $blocks as $ip => $data ) {
+            if ( $now >= $data['expires'] ) {
+                unset( $blocks[ $ip ] );
+                $dirty = true;
+            }
+        }
+
+        if ( $dirty ) {
+            update_option( 'vigilante_firewall_blocks', $blocks, false );
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * Manually unblock an IP from rate limit blocks
+     *
+     * @param string $ip IP address to unblock.
+     * @return bool Whether the IP was found and removed.
+     */
+    public static function unblock_ip( $ip ) {
+        $blocks = get_option( 'vigilante_firewall_blocks', array() );
+
+        if ( ! isset( $blocks[ $ip ] ) ) {
+            return false;
+        }
+
+        unset( $blocks[ $ip ] );
+        update_option( 'vigilante_firewall_blocks', $blocks, false );
+
+        // Clean related transients
+        $hash = md5( $ip );
+        delete_transient( 'vigilante_rate_block_' . $hash );
+        delete_transient( 'vigilante_rate_' . $hash );
+        delete_transient( 'vigilante_strikes_' . $hash );
+
+        return true;
     }
 }
