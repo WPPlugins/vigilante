@@ -189,7 +189,7 @@ class Vigilante_Deactivator {
 
         $subject = sprintf(
             /* translators: %s: Site name */
-            __( '[%s] Vigilante Deactivated', 'vigilante' ),
+            __( '[%s] Vigilant Deactivated', 'vigilante' ),
             $site_name
         );
 

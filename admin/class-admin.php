@@ -1213,7 +1213,7 @@ class Vigilante_Admin {
             <div class="notice notice-success is-dismissible vigilante-activation-notice">
                 <p>
                     <span class="dashicons dashicons-shield vigilante-notice-icon"></span>
-                    <strong><?php esc_html_e( 'Vigilante activated successfully!', 'vigilante' ); ?></strong>
+                    <strong><?php esc_html_e( 'Vigilant activated successfully!', 'vigilante' ); ?></strong>
                     <?php esc_html_e( 'Security protection is now active.', 'vigilante' ); ?>
                     <a href="<?php echo esc_url( admin_url( 'admin.php?page=vigilante' ) ); ?>">
                         <?php esc_html_e( 'Configure settings', 'vigilante' ); ?>
@@ -1247,7 +1247,7 @@ class Vigilante_Admin {
                         );
                         ?>
                         <a href="<?php echo esc_url( $dashboard_url ); ?>">
-                            <?php esc_html_e( 'Go to Vigilante dashboard', 'vigilante' ); ?>
+                            <?php esc_html_e( 'Go to Vigilant dashboard', 'vigilante' ); ?>
                         </a>
                     </p>
                 </div>
@@ -1744,7 +1744,7 @@ class Vigilante_Admin {
 
             <div class="vigilante-tool-card">
                 <h3><?php esc_html_e( 'Reset to Defaults', 'vigilante' ); ?></h3>
-                <p><?php esc_html_e( 'Reset all the Vigilante security settings to default values.', 'vigilante' ); ?></p>
+                <p><?php esc_html_e( 'Reset all the Vigilant security settings to default values.', 'vigilante' ); ?></p>
                 <button type="button" class="button vigilante-reset-settings" style="color: #a00;">
                     <?php esc_html_e( 'Reset All Settings', 'vigilante' ); ?>
                 </button>
@@ -3836,9 +3836,9 @@ class Vigilante_Admin {
                             <input type="number" name="activity_log[retention_days]" value="<?php echo esc_attr( $options['retention_days'] ?? 30 ); ?>" min="7" max="365" class="small-text">
                             <?php esc_html_e( 'days', 'vigilante' ); ?>
                             &nbsp;&nbsp;
-                            <input type="number" name="activity_log[max_entries]" value="<?php echo esc_attr( $options['max_entries'] ?? 10000 ); ?>" min="1000" max="100000" step="1000" class="small-text">
+                            <input type="number" name="activity_log[max_entries]" value="<?php echo esc_attr( $options['max_entries'] ?? 10000 ); ?>" min="100" max="100000" step="100" class="small-text">
                             <?php esc_html_e( 'max entries', 'vigilante' ); ?>
-                            <p class="description"><?php esc_html_e( 'Automatic cleanup via WP Cron. Whichever limit is reached first takes effect.', 'vigilante' ); ?></p>
+                            <p class="description"><?php esc_html_e( 'Whichever limit is reached first takes effect. Changes apply immediately on save; daily maintenance also enforces these limits automatically.', 'vigilante' ); ?></p>
                         </td>
                     </tr>
                     <tr>
@@ -3866,7 +3866,7 @@ class Vigilante_Admin {
                     <tr>
                         <th scope="row"><?php esc_html_e( 'Option Tracking', 'vigilante' ); ?></th>
                         <td>
-                            <p class="description" style="margin-top:0;"><?php esc_html_e( 'When "WordPress option changes" is enabled, Vigilante tracks ~30 core WordPress settings (site URL, admin email, registration, active plugins, theme, comments, privacy, etc.). Use the field below to track additional options from other plugins.', 'vigilante' ); ?></p>
+                            <p class="description" style="margin-top:0;"><?php esc_html_e( 'When "WordPress option changes" is enabled, Vigilant tracks ~30 core WordPress settings (site URL, admin email, registration, active plugins, theme, comments, privacy, etc.). Use the field below to track additional options from other plugins.', 'vigilante' ); ?></p>
                             <br>
                             <label><?php esc_html_e( 'Additional options to track:', 'vigilante' ); ?></label><br>
                             <textarea name="activity_log[tracked_options]" rows="3" cols="50" class="regular-text code" placeholder="woocommerce_&#10;seopress_&#10;wpforms_"><?php echo esc_textarea( implode( "\n", $options['tracked_options'] ?? array() ) ); ?></textarea>
@@ -5312,6 +5312,11 @@ class Vigilante_Admin {
                     update_option( 'comment_moderation', 0 );
                 }
             }
+        }
+
+        // Trim activity log entries immediately when limits change
+        if ( 'activity_log' === $section && $this->activity_log ) {
+            $this->activity_log->cleanup_old_logs();
         }
 
         // Flush rewrite rules if login URL changed

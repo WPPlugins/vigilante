@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.13.0
+Stable tag: 1.13.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -386,6 +386,10 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 9. Database Backup - Download full or partial database backups with table selection
 
 == Changelog ==
+
+= 1.13.1 =
+* Improve: Activity log entries are now trimmed immediately when retention limits are changed, instead of waiting for the next daily cron run.
+* Improve: Lowered minimum and step for max entries setting from 1000/10000 to 100/100 for finer control.
 
 = 1.13.0 =
 * New: Progressive rate limiting — block duration doubles on each repeat offense (5 min → 10 min → 20 min, etc.) with configurable maximum cap from 1 hour to 7 days. Enabled by default in Maximum Security preset.
@@ -792,4 +796,4 @@ Love the plugin? Please leave us a 5-star review and help spread the word!
 
 == About AyudaWP ==
 
-We are specialists in WordPress security, SEO, and performance optimization plugins. We create tools that solve real problems for WordPress site owners while maintaining the highest coding standards and accessibility requirements.
+We are specialists in WordPress security, SEO, AI and performance optimization plugins. We create tools that solve real problems for WordPress site owners while maintaining the highest coding standards and accessibility requirements.
