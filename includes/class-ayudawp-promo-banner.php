@@ -53,7 +53,7 @@ class Vigilante_Promo_Banner {
                 'icon'        => 'dashicons-shield',
                 'title'       => __( 'Complete WordPress security', 'vigilante' ),
                 'description' => __( 'All-in-one security plugin: firewall, login protection, security headers, 2FA, file integrity monitoring, and activity logging.', 'vigilante' ),
-                'button'      => __( 'Install Vigilante', 'vigilante' ),
+                'button'      => __( 'Install Vigilant', 'vigilante' ),
             ),
             'gozer' => array(
                 'icon'        => 'dashicons-admin-network',

@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.14.0
+Stable tag: 1.14.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -389,12 +389,15 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
+= 1.14.1 =
+Improved: Typo changes for consistency
+
 = 1.14.0 =
 * New: Critical config file baseline monitoring — detects unauthorized modifications to wp-config.php and .htaccess using stored hash comparison. Closes the gap left by WordPress.org checksums, which don't cover these files
 * New: Line-level diff view showing added and removed lines with line numbers, making injected code immediately visible
 * New: Per-file approve workflow — review the diff and approve legitimate changes individually, recorded in Security Audit
 * New: Scan Scope checkbox for critical config files (enabled by default)
-* New: Vigilante's own modifications to wp-config.php and .htaccess automatically update the baseline to prevent false positives
+* New: Vigilant's own modifications to wp-config.php and .htaccess automatically update the baseline to prevent false positives
 * New: Dedicated email section for critical config changes with SECURITY ALERT subject
 * Improved: Instant Alert now also fires on modified and critical config files (previously only suspicious and additional)
 * Improved: "Suspicious only" notification level now includes critical config changes, since they represent the same severity tier
@@ -464,7 +467,7 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 = 1.9.0 =
 * Removed: Performance settings section from WP Hardening (post revisions, autosave interval, trash days, memory limit, auto updates). These are outside the scope of a security plugin and could cause conflicts with hosting configurations.
-* Removed: CONCATENATE_SCRIPTS, WP_POST_REVISIONS, AUTOSAVE_INTERVAL, EMPTY_TRASH_DAYS, WP_MEMORY_LIMIT, WP_MAX_MEMORY_LIMIT, and WP_AUTO_UPDATE_CORE from wp-config.php managed constants. Vigilante no longer comments out or overwrites these constants.
+* Removed: CONCATENATE_SCRIPTS, WP_POST_REVISIONS, AUTOSAVE_INTERVAL, EMPTY_TRASH_DAYS, WP_MEMORY_LIMIT, WP_MAX_MEMORY_LIMIT, and WP_AUTO_UPDATE_CORE from wp-config.php managed constants. Vigilant no longer comments out or overwrites these constants.
 * Fix: wp-config.php constants with multiple occurrences (e.g. duplicate WP_DEBUG defines) are now all properly commented. Previously only the first occurrence was handled, leaving duplicates active and causing conflicts.
 * Fix: WP_DEBUG is now explicitly set to false in wp-config.php when debug mode is disabled, instead of relying on WordPress implicit defaults.
 * Improved: Updated promotional banner with latest plugin and service catalog.

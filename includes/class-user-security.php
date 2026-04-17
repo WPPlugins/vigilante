@@ -1164,7 +1164,7 @@ class Vigilante_User_Security {
                         'vigilante'
                     ) ),
                     absint( $count ),
-                    '<a href="' . esc_url( admin_url( 'admin.php?page=vigilante&tab=users' ) ) . '">' . esc_html__( 'Review in Vigilante', 'vigilante' ) . '</a>'
+                    '<a href="' . esc_url( admin_url( 'admin.php?page=vigilante&tab=users' ) ) . '">' . esc_html__( 'Review in Vigilant', 'vigilante' ) . '</a>'
                 );
                 ?>
             </p>

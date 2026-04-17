@@ -1042,7 +1042,7 @@ class Vigilante_Admin {
                 'ignoredCleared'      => __( 'Ignored files list cleared. Page will reload...', 'vigilante' ),
                 'allClear'            => __( 'All files verified - no issues found!', 'vigilante' ),
                 'criticalConfigTitle' => __( 'Critical config files modified', 'vigilante' ),
-                'criticalConfigDesc'  => __( 'These files are common targets for code injection. Review the changes and approve if they are legitimate. Vigilante\'s own blocks are excluded from this check.', 'vigilante' ),
+                'criticalConfigDesc'  => __( 'These files are common targets for code injection. Review the changes and approve if they are legitimate. Vigilant\'s own blocks are excluded from this check.', 'vigilante' ),
                 'approve'             => __( 'Approve', 'vigilante' ),
                 'approving'           => __( 'Approving...', 'vigilante' ),
                 'criticalApproved'    => __( 'Change approved. Next scan will use the current state as baseline.', 'vigilante' ),
@@ -4385,7 +4385,7 @@ class Vigilante_Admin {
                     <div class="vigilante-file-list vigilante-critical-config-files">
                         <h3 style="color: #e36210;"><?php esc_html_e( 'Critical config files modified', 'vigilante' ); ?></h3>
                         <p class="description">
-                            <?php esc_html_e( 'These files are common targets for code injection. Review the changes and approve if they are legitimate. Vigilante\'s own blocks are excluded from this check.', 'vigilante' ); ?>
+                            <?php esc_html_e( 'These files are common targets for code injection. Review the changes and approve if they are legitimate. Vigilant\'s own blocks are excluded from this check.', 'vigilante' ); ?>
                         </p>
                         <table class="wp-list-table widefat fixed striped">
                             <thead>

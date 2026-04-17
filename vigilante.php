@@ -3,7 +3,7 @@
  * Plugin Name: Vigilant
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Complete security solution for WordPress. Firewall, 2FA, security headers, login protection, file integrity monitoring, activity logging and more.
- * Version: 1.14.0
+ * Version: 1.14.1
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * Text Domain: vigilante
@@ -24,7 +24,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants
  */
-define( 'VIGILANTE_VERSION', '1.14.0' );
+define( 'VIGILANTE_VERSION', '1.14.1' );
 define( 'VIGILANTE_PLUGIN_FILE', __FILE__ );
 define( 'VIGILANTE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'VIGILANTE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -76,7 +76,7 @@ function vigilante_requirements_notice() {
     if ( version_compare( PHP_VERSION, VIGILANTE_MIN_PHP_VERSION, '<' ) ) {
         $errors[] = sprintf(
             /* translators: 1: Current PHP version, 2: Required PHP version */
-            __( 'Vigilante requires PHP %2$s or higher. You are running PHP %1$s.', 'vigilante' ),
+            __( 'Vigilant requires PHP %2$s or higher. You are running PHP %1$s.', 'vigilante' ),
             PHP_VERSION,
             VIGILANTE_MIN_PHP_VERSION
         );
@@ -85,7 +85,7 @@ function vigilante_requirements_notice() {
     if ( version_compare( $wp_version, VIGILANTE_MIN_WP_VERSION, '<' ) ) {
         $errors[] = sprintf(
             /* translators: 1: Current WordPress version, 2: Required WordPress version */
-            __( 'Vigilante requires WordPress %2$s or higher. You are running WordPress %1$s.', 'vigilante' ),
+            __( 'Vigilant requires WordPress %2$s or higher. You are running WordPress %1$s.', 'vigilante' ),
             $wp_version,
             VIGILANTE_MIN_WP_VERSION
         );
