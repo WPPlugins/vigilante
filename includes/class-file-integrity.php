@@ -76,6 +76,52 @@ class Vigilante_File_Integrity {
     private $max_scan_time = 60;
 
     /**
+     * Option name for critical files baseline hashes.
+     *
+     * @var string
+     */
+    const BASELINE_OPTION = 'vigilante_critical_files_baseline';
+
+    /**
+     * Critical root files to monitor against a stored baseline.
+     * These files have no official WordPress.org checksum because their
+     * content is unique per installation.
+     *
+     * @var array
+     */
+    private $critical_root_files = array(
+        'wp-config.php',
+        '.htaccess',
+    );
+
+    /**
+     * Vigilante markers used in wp-config.php (constants block).
+     *
+     * @var array
+     */
+    private $wpconfig_markers = array(
+        array( '/* BEGIN Vigilante Security Constants */', '/* END Vigilante Security Constants */' ),
+        array( '/* BEGIN AyudaWP Security Constants */', '/* END AyudaWP Security Constants */' ),
+    );
+
+    /**
+     * Vigilante marker for commented-out original constants in wp-config.php.
+     *
+     * @var string
+     */
+    private $wpconfig_original_marker = '// [VIGILANTE_ORIGINAL] ';
+
+    /**
+     * Vigilante markers used in .htaccess (firewall + security headers).
+     *
+     * @var array
+     */
+    private $htaccess_markers = array(
+        array( '# BEGIN Vigilante Protection', '# END Vigilante Protection' ),
+        array( '# BEGIN Vigilante Security Headers', '# END Vigilante Security Headers' ),
+    );
+
+    /**
      * Core files known to produce false positives in checksum comparison.
      * These are skipped during core scanning (e.g. version.php is rewritten
      * during auto-updates and localized installs, readme files vary by locale).
@@ -250,6 +296,12 @@ class Vigilante_File_Integrity {
             $root_results = $this->scan_root_files();
             $results['suspicious'] = array_merge( $results['suspicious'], $root_results['suspicious'] );
             $results['extra'] = array_merge( $results['extra'], $root_results['extra'] );
+        }
+
+        // Scan critical config files (wp-config.php, .htaccess) against stored baseline
+        if ( ! empty( $options['scan_critical_config'] ) && ! $this->is_time_exceeded() ) {
+            $critical_results = $this->scan_critical_root_files();
+            $results['modified'] = array_merge( $results['modified'], $critical_results );
         }
 
         // Scan plugins
@@ -509,6 +561,269 @@ class Vigilante_File_Integrity {
         closedir( $handle );
 
         return $found;
+    }
+
+    // =========================================================================
+    // Critical config file baseline monitoring (wp-config.php, .htaccess)
+    // =========================================================================
+
+    /**
+     * Scan critical root files against stored baseline hashes
+     *
+     * Files like wp-config.php and .htaccess have no official WordPress.org
+     * checksum because their content is unique per installation. We maintain
+     * our own baseline hash and alert when the file changes outside of
+     * Vigilante's own modifications.
+     *
+     * On the first scan (no baseline stored yet) the baseline is created
+     * silently — there is nothing to compare against.
+     *
+     * @return array Array of modified file entries (same format as core modified).
+     */
+    private function scan_critical_root_files() {
+        $modified = array();
+        $baseline = $this->get_critical_files_baseline();
+        $baseline_changed = false;
+        $root_path = untrailingslashit( ABSPATH );
+
+        foreach ( $this->critical_root_files as $filename ) {
+            $full_path = $root_path . '/' . $filename;
+
+            if ( ! file_exists( $full_path ) ) {
+                continue;
+            }
+
+            $content = file_get_contents( $full_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+            if ( false === $content ) {
+                continue;
+            }
+
+            $normalized = $this->normalize_critical_file( $filename, $content );
+            $current_hash = md5( $normalized );
+
+            if ( ! isset( $baseline[ $filename ] ) ) {
+                // First time seeing this file — store baseline silently
+                $baseline[ $filename ] = array(
+                    'hash'    => $current_hash,
+                    'size'    => strlen( $content ),
+                    'content' => $normalized,
+                    'updated' => time(),
+                );
+                $baseline_changed = true;
+                continue;
+            }
+
+            // Upgrade legacy baseline entries that lack content (pre-diff format)
+            if ( ! isset( $baseline[ $filename ]['content'] ) && $baseline[ $filename ]['hash'] === $current_hash ) {
+                $baseline[ $filename ]['content'] = $normalized;
+                $baseline_changed = true;
+                continue;
+            }
+
+            // Compare against stored baseline
+            if ( $baseline[ $filename ]['hash'] !== $current_hash ) {
+                $baseline_content = $baseline[ $filename ]['content'] ?? '';
+                $diff = '' !== $baseline_content
+                    ? $this->compute_simple_diff( $baseline_content, $normalized )
+                    : array( 'added' => array(), 'removed' => array(), 'unavailable' => true );
+
+                $modified[] = array(
+                    'file'          => $filename,
+                    'type'          => 'critical_config',
+                    'expected_hash' => $baseline[ $filename ]['hash'],
+                    'actual_hash'   => $current_hash,
+                    'baseline_size' => $baseline[ $filename ]['size'],
+                    'current_size'  => strlen( $content ),
+                    'diff'          => $diff,
+                );
+            }
+        }
+
+        if ( $baseline_changed ) {
+            update_option( self::BASELINE_OPTION, $baseline, false );
+        }
+
+        return $modified;
+    }
+
+    /**
+     * Compute a simple line-based diff between two strings
+     *
+     * Returns added and removed lines with their original line numbers.
+     * Order is preserved. Uses a simple "line present in set" approach
+     * which works well for config files where most lines are unique.
+     *
+     * @param string $old Baseline content.
+     * @param string $new Current content.
+     * @return array Array with 'added' and 'removed' line entries.
+     */
+    private function compute_simple_diff( $old, $new ) {
+        $old_lines = explode( "\n", $old );
+        $new_lines = explode( "\n", $new );
+
+        // Use hash sets for O(1) lookup. Use array_flip for cheap existence check.
+        $old_set = array_count_values( $old_lines );
+        $new_set = array_count_values( $new_lines );
+
+        $removed = array();
+        foreach ( $old_lines as $i => $line ) {
+            // Line only considered removed if baseline has more occurrences than current
+            if ( ! isset( $new_set[ $line ] ) || $new_set[ $line ] < ( $old_set[ $line ] ?? 0 ) ) {
+                $removed[] = array(
+                    'line'    => $i + 1,
+                    'content' => $line,
+                );
+                // Decrement to handle duplicates correctly
+                if ( isset( $old_set[ $line ] ) ) {
+                    $old_set[ $line ]--;
+                }
+            }
+        }
+
+        // Reset for added detection
+        $old_set = array_count_values( $old_lines );
+        $added = array();
+        foreach ( $new_lines as $i => $line ) {
+            if ( ! isset( $old_set[ $line ] ) || $old_set[ $line ] < ( $new_set[ $line ] ?? 0 ) ) {
+                $added[] = array(
+                    'line'    => $i + 1,
+                    'content' => $line,
+                );
+                if ( isset( $new_set[ $line ] ) ) {
+                    $new_set[ $line ]--;
+                }
+            }
+        }
+
+        return array(
+            'added'       => $added,
+            'removed'     => $removed,
+            'unavailable' => false,
+        );
+    }
+
+    /**
+     * Normalize critical file content by removing Vigilante-managed blocks
+     *
+     * This ensures that changes made by Vigilante itself (security constants,
+     * htaccess rules) do not trigger false-positive modification alerts.
+     * Line endings are normalized to LF to prevent false positives from
+     * editors that change CRLF/LF.
+     *
+     * @param string $filename File name (e.g. 'wp-config.php').
+     * @param string $content  Raw file content.
+     * @return string Normalized content for hashing.
+     */
+    private function normalize_critical_file( $filename, $content ) {
+        // Normalize line endings first (CRLF and CR to LF)
+        $content = str_replace( array( "\r\n", "\r" ), "\n", $content );
+
+        if ( 'wp-config.php' === $filename ) {
+            // Remove Vigilante constants blocks (current and legacy)
+            foreach ( $this->wpconfig_markers as $markers ) {
+                $pattern = '/' . preg_quote( $markers[0], '/' ) . '.*?' . preg_quote( $markers[1], '/' ) . '\s*/s';
+                $content = preg_replace( $pattern, '', $content );
+            }
+
+            // Remove lines commented out by Vigilante (original constants)
+            $content = preg_replace(
+                '/^.*' . preg_quote( $this->wpconfig_original_marker, '/' ) . '.*$/m',
+                '',
+                $content
+            );
+        } elseif ( '.htaccess' === $filename ) {
+            // Remove Vigilante htaccess blocks (firewall + security headers)
+            foreach ( $this->htaccess_markers as $markers ) {
+                $pattern = '/' . preg_quote( $markers[0], '/' ) . '.*?' . preg_quote( $markers[1], '/' ) . '\s*/s';
+                $content = preg_replace( $pattern, '', $content );
+            }
+        }
+
+        // Collapse multiple blank lines into one (blocks removal leaves gaps)
+        $content = preg_replace( '/\n{3,}/', "\n\n", $content );
+
+        return trim( $content );
+    }
+
+    /**
+     * Get stored baseline hashes for critical files
+     *
+     * @return array Associative array keyed by filename.
+     */
+    public function get_critical_files_baseline() {
+        $baseline = get_option( self::BASELINE_OPTION, array() );
+        return is_array( $baseline ) ? $baseline : array();
+    }
+
+    /**
+     * Update baseline hash for a single critical file
+     *
+     * Called by wp-config and htaccess writers after Vigilante modifies
+     * the file, so the next scan does not flag the change as suspicious.
+     *
+     * @param string $filename File name relative to ABSPATH (e.g. 'wp-config.php').
+     * @return bool True on success.
+     */
+    public function update_critical_file_baseline( $filename ) {
+        $full_path = untrailingslashit( ABSPATH ) . '/' . $filename;
+
+        if ( ! file_exists( $full_path ) ) {
+            return false;
+        }
+
+        $content = file_get_contents( $full_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+        if ( false === $content ) {
+            return false;
+        }
+
+        $normalized = $this->normalize_critical_file( $filename, $content );
+
+        $baseline = $this->get_critical_files_baseline();
+        $baseline[ $filename ] = array(
+            'hash'    => md5( $normalized ),
+            'size'    => strlen( $content ),
+            'content' => $normalized,
+            'updated' => time(),
+        );
+
+        return update_option( self::BASELINE_OPTION, $baseline, false );
+    }
+
+    /**
+     * Regenerate baseline for all critical files
+     *
+     * Used by the admin UI button and the 1.14.0 migration.
+     *
+     * @return array Updated baseline data.
+     */
+    public function regenerate_all_baselines() {
+        $baseline  = array();
+        $root_path = untrailingslashit( ABSPATH );
+
+        foreach ( $this->critical_root_files as $filename ) {
+            $full_path = $root_path . '/' . $filename;
+
+            if ( ! file_exists( $full_path ) ) {
+                continue;
+            }
+
+            $content = file_get_contents( $full_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+            if ( false === $content ) {
+                continue;
+            }
+
+            $normalized = $this->normalize_critical_file( $filename, $content );
+            $baseline[ $filename ] = array(
+                'hash'    => md5( $normalized ),
+                'size'    => strlen( $content ),
+                'content' => $normalized,
+                'updated' => time(),
+            );
+        }
+
+        update_option( self::BASELINE_OPTION, $baseline, false );
+
+        return $baseline;
     }
 
     /**
@@ -1417,13 +1732,23 @@ class Vigilante_File_Integrity {
     private function maybe_send_notification( $results ) {
         $options = is_array( $this->options ) ? $this->options : array();
 
-        $has_suspicious = ! empty( $results['suspicious'] ) || ! empty( $results['extra'] );
+        // Count critical_config separately from regular modified so we can treat it
+        // as "serious" for notification level purposes (same tier as suspicious/extra).
+        $has_critical_config = false;
+        foreach ( $results['modified'] ?? array() as $item ) {
+            if ( is_array( $item ) && isset( $item['type'] ) && 'critical_config' === $item['type'] ) {
+                $has_critical_config = true;
+                break;
+            }
+        }
+
+        $has_suspicious = ! empty( $results['suspicious'] ) || ! empty( $results['extra'] ) || $has_critical_config;
         $has_modified   = ! empty( $results['modified'] );
 
-        // Instant alert: always send for suspicious/extra, regardless of notify_level
+        // Instant alert: send for suspicious, extra, critical_config, or modified files
         $instant_alert = ! empty( $options['instant_alert'] );
-        if ( $instant_alert && $has_suspicious ) {
-            $this->send_notification( $results, 'suspicious_only' );
+        if ( $instant_alert && ( $has_suspicious || $has_modified ) ) {
+            $this->send_notification( $results, 'all' );
             return;
         }
 
@@ -1443,7 +1768,7 @@ class Vigilante_File_Integrity {
             return;
         }
 
-        // Determine if we should send based on level
+        // 'suspicious_only' treats suspicious/extra AND critical_config as serious
         if ( 'suspicious_only' === $notify_level && ! $has_suspicious ) {
             return;
         }
@@ -1487,15 +1812,46 @@ class Vigilante_File_Integrity {
         $to = Vigilante_Email_Template::get_admin_recipients();
         $site_name = get_bloginfo( 'name' );
 
-        $suspicious_count = count( $results['suspicious'] ?? array() );
-        $extra_count      = count( $results['extra'] ?? array() );
-        $modified_count   = count( $results['modified'] ?? array() );
+        // Split critical_config files from regular modified so they get their own
+        // prominent section in the email, next to suspicious/extra.
+        $critical_config = array();
+        $regular_modified = array();
+        foreach ( $results['modified'] ?? array() as $item ) {
+            if ( is_array( $item ) && isset( $item['type'] ) && 'critical_config' === $item['type'] ) {
+                // Synthesize a reason string with size + line-diff info so get_section_html shows it
+                $baseline_size = $item['baseline_size'] ?? 0;
+                $current_size  = $item['current_size'] ?? 0;
+                $added_count   = is_array( $item['diff'] ?? null ) ? count( $item['diff']['added'] ?? array() ) : 0;
+                $removed_count = is_array( $item['diff'] ?? null ) ? count( $item['diff']['removed'] ?? array() ) : 0;
+                $diff_unavail  = is_array( $item['diff'] ?? null ) && ! empty( $item['diff']['unavailable'] );
 
-        // Use more urgent subject when suspicious files found
-        if ( $suspicious_count > 0 ) {
+                $reason = sprintf(
+                    /* translators: 1: baseline size, 2: current size */
+                    __( '%1$s → %2$s bytes', 'vigilante' ),
+                    number_format_i18n( $baseline_size ),
+                    number_format_i18n( $current_size )
+                );
+                if ( ! $diff_unavail ) {
+                    $reason .= sprintf( ' (+%d / -%d %s)', $added_count, $removed_count, __( 'lines', 'vigilante' ) );
+                }
+
+                $item['reason'] = $reason;
+                $critical_config[] = $item;
+            } else {
+                $regular_modified[] = $item;
+            }
+        }
+
+        $suspicious_count      = count( $results['suspicious'] ?? array() );
+        $extra_count           = count( $results['extra'] ?? array() );
+        $critical_config_count = count( $critical_config );
+        $modified_count        = count( $regular_modified );
+
+        // Use more urgent subject when suspicious files or critical config changes are found
+        if ( $suspicious_count > 0 || $critical_config_count > 0 ) {
             $subject = sprintf(
                 /* translators: %s: Site name */
-                __( '[%s] SECURITY ALERT: Suspicious files detected', 'vigilante' ),
+                __( '[%s] SECURITY ALERT: File integrity issues detected', 'vigilante' ),
                 $site_name
             );
         } else {
@@ -1517,6 +1873,9 @@ class Vigilante_File_Integrity {
         }
         if ( $extra_count > 0 ) {
             $inner .= $this->get_stat_cell( $extra_count, __( 'Extra', 'vigilante' ), '#b32d2e' );
+        }
+        if ( $critical_config_count > 0 ) {
+            $inner .= $this->get_stat_cell( $critical_config_count, __( 'Critical', 'vigilante' ), '#e36210' );
         }
         if ( 'all' === $notify_level && $modified_count > 0 ) {
             $inner .= $this->get_stat_cell( $modified_count, __( 'Modified', 'vigilante' ), '#dba617' );
@@ -1550,12 +1909,25 @@ class Vigilante_File_Integrity {
             );
         }
 
+        // Critical config files section (wp-config.php, .htaccess modified outside Vigilante)
+        if ( ! empty( $critical_config ) ) {
+            $inner .= $this->get_section_html(
+                __( 'Critical config files modified', 'vigilante' ),
+                __( 'These files are common targets for code injection. Review the changes and approve if they are legitimate.', 'vigilante' ),
+                $critical_config,
+                '#e36210',
+                '#fdf2e6',
+                10,
+                true
+            );
+        }
+
         // Modified files section (only if notify_level is 'all')
-        if ( 'all' === $notify_level && ! empty( $results['modified'] ) ) {
+        if ( 'all' === $notify_level && ! empty( $regular_modified ) ) {
             $inner .= $this->get_section_html(
                 __( 'Modified files', 'vigilante' ),
                 __( 'Checksum mismatch with WordPress.org originals.', 'vigilante' ),
-                $results['modified'],
+                $regular_modified,
                 '#dba617',
                 '#fdf8e8',
                 15,
@@ -1569,11 +1941,11 @@ class Vigilante_File_Integrity {
             __( 'Review in Vigilant', 'vigilante' )
         );
 
-        $title = $suspicious_count > 0
+        $title = ( $suspicious_count > 0 || $critical_config_count > 0 )
             ? __( 'Security alert', 'vigilante' )
             : __( 'File integrity report', 'vigilante' );
 
-        Vigilante_Email_Template::send( $to, $subject, $title, $inner, $suspicious_count > 0 );
+        Vigilante_Email_Template::send( $to, $subject, $title, $inner, ( $suspicious_count > 0 || $critical_config_count > 0 ) );
     }
 
     /**

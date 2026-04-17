@@ -221,6 +221,7 @@ class Vigilante_Deactivator {
         delete_option( 'vigilante_backup_timestamp' );
         delete_option( 'vigilante_last_integrity_results' );
         delete_option( 'vigilante_last_integrity_scan' );
+        delete_option( 'vigilante_critical_files_baseline' );
 
         // Remove transients
         delete_transient( 'vigilante_activated' );

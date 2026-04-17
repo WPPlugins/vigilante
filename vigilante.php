@@ -3,7 +3,7 @@
  * Plugin Name: Vigilant
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Complete security solution for WordPress. Firewall, 2FA, security headers, login protection, file integrity monitoring, activity logging and more.
- * Version: 1.13.1
+ * Version: 1.14.0
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * Text Domain: vigilante
@@ -24,7 +24,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants
  */
-define( 'VIGILANTE_VERSION', '1.13.1' );
+define( 'VIGILANTE_VERSION', '1.14.0' );
 define( 'VIGILANTE_PLUGIN_FILE', __FILE__ );
 define( 'VIGILANTE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'VIGILANTE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -307,6 +307,23 @@ final class Vigilante_Main {
 
         // AJAX handlers
         add_action( 'wp_ajax_vigilante_dismiss_notice', array( $this, 'ajax_dismiss_notice' ) );
+
+        // Regenerate critical file baseline after Vigilante modifies wp-config.php or .htaccess
+        add_action( 'vigilante_critical_file_written', array( $this, 'on_critical_file_written' ) );
+    }
+
+    /**
+     * Update the critical file baseline after Vigilante writes to a monitored file
+     *
+     * @param string $filename File that was modified (e.g. 'wp-config.php').
+     */
+    public function on_critical_file_written( $filename ) {
+        if ( ! class_exists( 'Vigilante_File_Integrity' ) ) {
+            require_once VIGILANTE_INCLUDES_DIR . 'class-file-integrity.php';
+        }
+
+        $fi = new Vigilante_File_Integrity( $this->settings, $this->database, $this->activity_log );
+        $fi->update_critical_file_baseline( $filename );
     }
 
     /**

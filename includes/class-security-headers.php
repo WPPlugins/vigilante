@@ -69,7 +69,14 @@ class Vigilante_Security_Headers {
 
         $rules = $this->generate_rules_content();
 
-        return $manager->add_block( self::MARKER_START, self::MARKER_END, $rules, 'top' );
+        $result = $manager->add_block( self::MARKER_START, self::MARKER_END, $rules, 'top' );
+
+        if ( true === $result ) {
+            /** This action is documented in class-wpconfig-security.php */
+            do_action( 'vigilante_critical_file_written', '.htaccess' );
+        }
+
+        return $result;
     }
 
     /**
@@ -82,7 +89,14 @@ class Vigilante_Security_Headers {
         
         $manager = Vigilante_Htaccess_Manager::get_instance();
 
-        return $manager->remove_block( self::MARKER_START, self::MARKER_END );
+        $result = $manager->remove_block( self::MARKER_START, self::MARKER_END );
+
+        if ( true === $result ) {
+            /** This action is documented in class-wpconfig-security.php */
+            do_action( 'vigilante_critical_file_written', '.htaccess' );
+        }
+
+        return $result;
     }
 
     /**

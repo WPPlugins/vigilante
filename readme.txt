@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.13.1
+Stable tag: 1.14.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -138,6 +138,8 @@ Detect unauthorized changes to your files:
 
 * WordPress core verification against official checksums
 * Plugin and theme file monitoring with WordPress.org checksums
+* Critical config files (wp-config.php, .htaccess) monitored against baseline — detects code injection even in files with no official checksum
+* Line-level diff view of changes, with per-file approval workflow
 * Suspicious code scanning for plugins and themes without checksums
 * Extra file detection in plugins and themes (files not in original distribution)
 * Two-level detection: strict obfuscation combos for plugins, broad patterns for uploads
@@ -386,6 +388,16 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 9. Database Backup - Download full or partial database backups with table selection
 
 == Changelog ==
+
+= 1.14.0 =
+* New: Critical config file baseline monitoring — detects unauthorized modifications to wp-config.php and .htaccess using stored hash comparison. Closes the gap left by WordPress.org checksums, which don't cover these files
+* New: Line-level diff view showing added and removed lines with line numbers, making injected code immediately visible
+* New: Per-file approve workflow — review the diff and approve legitimate changes individually, recorded in Security Audit
+* New: Scan Scope checkbox for critical config files (enabled by default)
+* New: Vigilante's own modifications to wp-config.php and .htaccess automatically update the baseline to prevent false positives
+* New: Dedicated email section for critical config changes with SECURITY ALERT subject
+* Improved: Instant Alert now also fires on modified and critical config files (previously only suspicious and additional)
+* Improved: "Suspicious only" notification level now includes critical config changes, since they represent the same severity tier
 
 = 1.13.1 =
 * Improve: Activity log entries are now trimmed immediately when retention limits are changed, instead of waiting for the next daily cron run.

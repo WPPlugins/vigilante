@@ -123,6 +123,7 @@ class Vigilante_Admin {
         add_action( 'wp_ajax_vigilante_ignore_file', array( $this, 'ajax_ignore_file' ) );
         add_action( 'wp_ajax_vigilante_unignore_file', array( $this, 'ajax_unignore_file' ) );
         add_action( 'wp_ajax_vigilante_clear_ignored', array( $this, 'ajax_clear_ignored' ) );
+        add_action( 'wp_ajax_vigilante_approve_critical_file', array( $this, 'ajax_approve_critical_file' ) );
         add_action( 'wp_ajax_vigilante_export_settings', array( $this, 'ajax_export_settings' ) );
         add_action( 'wp_ajax_vigilante_import_settings', array( $this, 'ajax_import_settings' ) );
         add_action( 'wp_ajax_vigilante_get_logs', array( $this, 'ajax_get_logs' ) );
@@ -243,6 +244,16 @@ class Vigilante_Admin {
                 $htaccess->apply_rules();
             }
             update_option( 'vigilante_db_version', '1.12.1' );
+        }
+
+        // 1.14.0: Generate critical config files baseline (wp-config.php, .htaccess)
+        if ( version_compare( $db_version, '1.14.0', '<' ) ) {
+            if ( ! class_exists( 'Vigilante_File_Integrity' ) ) {
+                require_once VIGILANTE_INCLUDES_DIR . 'class-file-integrity.php';
+            }
+            $fi = new Vigilante_File_Integrity( $this->settings, $this->database, $this->activity_log );
+            $fi->regenerate_all_baselines();
+            update_option( 'vigilante_db_version', '1.14.0' );
         }
     }
 
@@ -1030,6 +1041,17 @@ class Vigilante_Admin {
                 'confirmClearIgnored' => __( 'Remove all files from the ignored list? They will appear in scan results again.', 'vigilante' ),
                 'ignoredCleared'      => __( 'Ignored files list cleared. Page will reload...', 'vigilante' ),
                 'allClear'            => __( 'All files verified - no issues found!', 'vigilante' ),
+                'criticalConfigTitle' => __( 'Critical config files modified', 'vigilante' ),
+                'criticalConfigDesc'  => __( 'These files are common targets for code injection. Review the changes and approve if they are legitimate. Vigilante\'s own blocks are excluded from this check.', 'vigilante' ),
+                'approve'             => __( 'Approve', 'vigilante' ),
+                'approving'           => __( 'Approving...', 'vigilante' ),
+                'criticalApproved'    => __( 'Change approved. Next scan will use the current state as baseline.', 'vigilante' ),
+                'reviewChanges'       => __( 'Review changes', 'vigilante' ),
+                'hideChanges'         => __( 'Hide changes', 'vigilante' ),
+                'changes'             => __( 'Changes', 'vigilante' ),
+                'diffUnavailable'     => __( 'Diff not available for this file (baseline was created before diff tracking was added). Approve to enable diff on future changes.', 'vigilante' ),
+                'diffEmpty'           => __( 'No line-level changes detected (may be whitespace or reordering).', 'vigilante' ),
+                'diffLines'           => __( 'lines', 'vigilante' ),
                 // Under Attack mode strings
                 'underAttackConfirmActivate'   => __( 'Activate Under Attack mode? All visitors will see a verification page for the next 4 hours.', 'vigilante' ),
                 'underAttackConfirmDeactivate' => __( 'Deactivate Under Attack mode?', 'vigilante' ),
@@ -4130,9 +4152,9 @@ class Vigilante_Admin {
                         <td>
                             <label>
                                 <input type="checkbox" name="file_integrity[instant_alert]" value="1" <?php checked( ! empty( $options['instant_alert'] ) ); ?>>
-                                <?php esc_html_e( 'Send immediate alert when suspicious or additional files are detected', 'vigilante' ); ?>
+                                <?php esc_html_e( 'Send immediate alert when modified, suspicious or additional files are detected', 'vigilante' ); ?>
                             </label>
-                            <p class="description"><?php esc_html_e( 'Sends an alert when suspicious files are detected, even if email notifications above are set to Disabled.', 'vigilante' ); ?></p>
+                            <p class="description"><?php esc_html_e( 'Sends an alert when file changes are detected, even if email notifications above are set to Disabled.', 'vigilante' ); ?></p>
                             <p class="description">
                                 <?php
                                 printf(
@@ -4166,6 +4188,11 @@ class Vigilante_Admin {
                                 <label>
                                     <input type="checkbox" name="file_integrity[scan_uploads]" value="1" <?php checked( $options['scan_uploads'] ?? true ); ?>>
                                     <?php esc_html_e( 'Uploads directory (detect PHP files, double extensions, .htaccess)', 'vigilante' ); ?>
+                                </label>
+                                <br>
+                                <label>
+                                    <input type="checkbox" name="file_integrity[scan_critical_config]" value="1" <?php checked( $options['scan_critical_config'] ?? true ); ?>>
+                                    <?php esc_html_e( 'Critical config files (wp-config.php, .htaccess baseline monitoring)', 'vigilante' ); ?>
                                 </label>
                             </fieldset>
                         </td>
@@ -4341,6 +4368,105 @@ class Vigilante_Admin {
                     <?php endif; ?>
 
                     <?php if ( ! empty( $last_results['modified'] ) ) : ?>
+                    <?php
+                    // Split critical config files from regular modified files
+                    $critical_modified = array();
+                    $regular_modified = array();
+                    foreach ( $last_results['modified'] as $item ) {
+                        if ( is_array( $item ) && isset( $item['type'] ) && 'critical_config' === $item['type'] ) {
+                            $critical_modified[] = $item;
+                        } else {
+                            $regular_modified[] = $item;
+                        }
+                    }
+                    ?>
+
+                    <?php if ( ! empty( $critical_modified ) ) : ?>
+                    <div class="vigilante-file-list vigilante-critical-config-files">
+                        <h3 style="color: #e36210;"><?php esc_html_e( 'Critical config files modified', 'vigilante' ); ?></h3>
+                        <p class="description">
+                            <?php esc_html_e( 'These files are common targets for code injection. Review the changes and approve if they are legitimate. Vigilante\'s own blocks are excluded from this check.', 'vigilante' ); ?>
+                        </p>
+                        <table class="wp-list-table widefat fixed striped">
+                            <thead>
+                                <tr>
+                                    <th><?php esc_html_e( 'File', 'vigilante' ); ?></th>
+                                    <th style="width: 200px;"><?php esc_html_e( 'Changes', 'vigilante' ); ?></th>
+                                    <th style="width: 220px;"><?php esc_html_e( 'Actions', 'vigilante' ); ?></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ( $critical_modified as $crit_item ) :
+                                    $crit_file = $crit_item['file'] ?? '';
+                                    $crit_baseline_size = $crit_item['baseline_size'] ?? 0;
+                                    $crit_current_size = $crit_item['current_size'] ?? 0;
+                                    $crit_diff = $crit_item['diff'] ?? array();
+                                    $crit_id = sanitize_html_class( $crit_file );
+                                    $added_count = is_array( $crit_diff ) ? count( $crit_diff['added'] ?? array() ) : 0;
+                                    $removed_count = is_array( $crit_diff ) ? count( $crit_diff['removed'] ?? array() ) : 0;
+                                    $diff_unavailable = is_array( $crit_diff ) && ! empty( $crit_diff['unavailable'] );
+                                ?>
+                                <tr>
+                                    <td><code style="color: #e36210;"><?php echo esc_html( $crit_file ); ?></code></td>
+                                    <td>
+                                        <?php if ( ! $diff_unavailable ) : ?>
+                                            <span style="color: #007017;">+<?php echo (int) $added_count; ?></span>
+                                            <span style="color: #b32d2e;">-<?php echo (int) $removed_count; ?></span>
+                                            <?php esc_html_e( 'lines', 'vigilante' ); ?><br>
+                                        <?php endif; ?>
+                                        <small style="color: #50575e;">
+                                            <?php
+                                            printf(
+                                                /* translators: 1: baseline size, 2: current size */
+                                                esc_html__( '%1$s &rarr; %2$s bytes', 'vigilante' ),
+                                                esc_html( number_format_i18n( $crit_baseline_size ) ),
+                                                esc_html( number_format_i18n( $crit_current_size ) )
+                                            );
+                                            ?>
+                                        </small>
+                                    </td>
+                                    <td>
+                                        <button type="button" class="button button-small vigilante-toggle-critical-content" data-target="vigilante-critical-content-<?php echo esc_attr( $crit_id ); ?>" data-label-show="<?php esc_attr_e( 'Review changes', 'vigilante' ); ?>" data-label-hide="<?php esc_attr_e( 'Hide changes', 'vigilante' ); ?>">
+                                            <?php esc_html_e( 'Review changes', 'vigilante' ); ?>
+                                        </button>
+                                        <button type="button" class="button button-small button-primary vigilante-approve-critical-file" data-file="<?php echo esc_attr( $crit_file ); ?>">
+                                            <?php esc_html_e( 'Approve', 'vigilante' ); ?>
+                                        </button>
+                                    </td>
+                                </tr>
+                                <tr id="vigilante-critical-content-<?php echo esc_attr( $crit_id ); ?>" class="vigilante-critical-content-row" style="display:none;">
+                                    <td colspan="3" style="padding: 0;">
+                                        <div class="vigilante-critical-content" style="max-height: 400px; overflow: auto; background: #fff; padding: 10px; font-size: 12px; line-height: 1.5; font-family: Consolas, Monaco, monospace; border-top: 1px solid #c3c4c7;">
+                                            <?php if ( $diff_unavailable ) : ?>
+                                                <p style="color: #50575e; font-style: italic; margin: 0;">
+                                                    <?php esc_html_e( 'Diff not available for this file (baseline was created before diff tracking was added). Approve to enable diff on future changes.', 'vigilante' ); ?>
+                                                </p>
+                                            <?php elseif ( empty( $crit_diff['added'] ) && empty( $crit_diff['removed'] ) ) : ?>
+                                                <p style="color: #50575e; font-style: italic; margin: 0;">
+                                                    <?php esc_html_e( 'No line-level changes detected (may be whitespace or reordering).', 'vigilante' ); ?>
+                                                </p>
+                                            <?php else : ?>
+                                                <?php if ( ! empty( $crit_diff['removed'] ) ) : ?>
+                                                    <?php foreach ( $crit_diff['removed'] as $rline ) : ?>
+<div style="background: #fbeaea; color: #b32d2e; padding: 1px 4px; white-space: pre-wrap; word-wrap: break-word;"><span style="display: inline-block; width: 50px; color: #999; user-select: none;"><?php echo (int) $rline['line']; ?></span>- <?php echo esc_html( $rline['content'] ); ?></div>
+                                                    <?php endforeach; ?>
+                                                <?php endif; ?>
+                                                <?php if ( ! empty( $crit_diff['added'] ) ) : ?>
+                                                    <?php foreach ( $crit_diff['added'] as $aline ) : ?>
+<div style="background: #e6f4e9; color: #007017; padding: 1px 4px; white-space: pre-wrap; word-wrap: break-word;"><span style="display: inline-block; width: 50px; color: #999; user-select: none;"><?php echo (int) $aline['line']; ?></span>+ <?php echo esc_html( $aline['content'] ); ?></div>
+                                                    <?php endforeach; ?>
+                                                <?php endif; ?>
+                                            <?php endif; ?>
+                                        </div>
+                                    </td>
+                                </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <?php endif; ?>
+
+                    <?php if ( ! empty( $regular_modified ) ) : ?>
                     <div class="vigilante-file-list vigilante-paginated-section">
                         <h3><?php esc_html_e( 'Modified Files', 'vigilante' ); ?></h3>
                         <p class="description"><?php esc_html_e( 'These files (apparently) differ from the original WordPress or plugin versions.', 'vigilante' ); ?></p>
@@ -4355,7 +4481,7 @@ class Vigilante_Admin {
                             </thead>
                             <tbody>
                                 <?php 
-                                foreach ( $last_results['modified'] as $item ) {
+                                foreach ( $regular_modified as $item ) {
                                     $file_path = '';
                                     $file_type = 'unknown';
                                     
@@ -4381,6 +4507,7 @@ class Vigilante_Admin {
                             </tbody>
                         </table>
                     </div>
+                    <?php endif; ?>
                     <?php endif; ?>
 
                     <?php if ( empty( $last_results['modified'] ) && empty( $last_results['suspicious'] ) && empty( $last_results['extra'] ) ) : ?>

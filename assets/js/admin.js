@@ -58,6 +58,10 @@
             // Clear scan results
             $(document).on('click', '.vigilante-clear-scan', this.handleClearScan.bind(this));
 
+            // Critical config file actions
+            $(document).on('click', '.vigilante-approve-critical-file', this.handleApproveCriticalFile.bind(this));
+            $(document).on('click', '.vigilante-toggle-critical-content', this.handleToggleCriticalContent.bind(this));
+
             // Export/Import settings
             $(document).on('click', '.vigilante-export-settings', this.handleExportSettings.bind(this));
             $(document).on('click', '.vigilante-import-settings', this.handleImportSettings.bind(this));
@@ -741,6 +745,72 @@
         },
 
         /**
+         * Handle toggle critical file content viewer
+         */
+        handleToggleCriticalContent: function(e) {
+            e.preventDefault();
+            var $btn = $(e.currentTarget);
+            var targetId = $btn.data('target');
+            var $content = $('#' + targetId);
+
+            // Use toggle instead of slideUp/slideDown because target can be a TR
+            // (animations on table rows are inconsistent across browsers)
+            if ($content.is(':visible')) {
+                $content.hide();
+                $btn.text($btn.data('label-show'));
+            } else {
+                $content.show();
+                $btn.text($btn.data('label-hide'));
+            }
+        },
+
+        /**
+         * Handle approve critical file button click
+         */
+        handleApproveCriticalFile: function(e) {
+            e.preventDefault();
+            var $btn = $(e.currentTarget);
+            var file = $btn.data('file');
+            var strings = vigilanteAdmin.strings;
+            var originalText = $btn.text();
+
+            $btn.prop('disabled', true).text(strings.approving || 'Approving...');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_approve_critical_file',
+                    nonce: vigilanteAdmin.nonce,
+                    file: file
+                },
+                success: function(response) {
+                    if (response.success) {
+                        // Remove the approved file row and its diff row from the table
+                        var $row = $btn.closest('tr');
+                        var $diffRow = $row.next('.vigilante-critical-content-row');
+                        $diffRow.remove();
+                        $row.fadeOut(300, function() {
+                            $(this).remove();
+                            // If no more critical config rows, remove the entire section
+                            if ($('.vigilante-critical-config-files tbody tr').length === 0) {
+                                $('.vigilante-critical-config-files').fadeOut(300, function() { $(this).remove(); });
+                            }
+                        });
+                        Vigilante_Admin.showNotice('success', strings.criticalApproved || response.data.message);
+                    } else {
+                        Vigilante_Admin.showNotice('error', response.data || 'Failed to approve.');
+                        $btn.prop('disabled', false).text(originalText);
+                    }
+                },
+                error: function(xhr, status, error) {
+                    Vigilante_Admin.showNotice('error', (strings.ajaxError || 'AJAX Error: %s').replace('%s', error));
+                    $btn.prop('disabled', false).text(originalText);
+                }
+            });
+        },
+
+        /**
          * Handle ignore file button click
          */
         handleIgnoreFile: function(e) {
@@ -926,8 +996,79 @@
                 html += '</div>';
             }
 
-            // Modified files table
-            if (results.modified.length > 0) {
+            // Split critical config from regular modified
+            var criticalModified = [];
+            var regularModified = [];
+            results.modified.forEach(function(file) {
+                if (file.type === 'critical_config') {
+                    criticalModified.push(file);
+                } else {
+                    regularModified.push(file);
+                }
+            });
+
+            // Critical config files section (same visual treatment as suspicious files)
+            if (criticalModified.length > 0) {
+                html += '<div class="vigilante-file-list vigilante-critical-config-files">';
+                html += '<h3 style="color: #e36210;">' + (strings.criticalConfigTitle || 'Critical config files modified') + '</h3>';
+                html += '<p class="description">' + (strings.criticalConfigDesc || '') + '</p>';
+                html += '<table class="wp-list-table widefat fixed striped">';
+                html += '<thead><tr><th>' + strings.file + '</th><th style="width: 200px;">' + (strings.changes || 'Changes') + '</th><th style="width: 220px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
+                html += '<tbody>';
+
+                var escHtml = function(s) { return $('<span>').text(s).html(); };
+
+                criticalModified.forEach(function(file) {
+                    var fileId = file.file.replace(/[^a-z0-9]/gi, '-');
+                    var baselineSize = file.baseline_size ? Number(file.baseline_size).toLocaleString() : '?';
+                    var currentSize = file.current_size ? Number(file.current_size).toLocaleString() : '?';
+                    var diff = file.diff || {};
+                    var added = diff.added || [];
+                    var removed = diff.removed || [];
+                    var diffUnavailable = !!diff.unavailable;
+
+                    // Main row
+                    html += '<tr>';
+                    html += '<td><code style="color: #e36210;">' + file.file + '</code></td>';
+                    html += '<td>';
+                    if (!diffUnavailable) {
+                        html += '<span style="color: #007017;">+' + added.length + '</span> <span style="color: #b32d2e;">-' + removed.length + '</span> ' + (strings.diffLines || 'lines') + '<br>';
+                    }
+                    html += '<small style="color: #50575e;">' + baselineSize + ' &rarr; ' + currentSize + ' bytes</small>';
+                    html += '</td>';
+                    html += '<td>';
+                    html += '<button type="button" class="button button-small vigilante-toggle-critical-content" data-target="vigilante-critical-content-' + fileId + '" data-label-show="' + (strings.reviewChanges || 'Review changes') + '" data-label-hide="' + (strings.hideChanges || 'Hide changes') + '">' + (strings.reviewChanges || 'Review changes') + '</button> ';
+                    html += '<button type="button" class="button button-small button-primary vigilante-approve-critical-file" data-file="' + file.file + '">' + (strings.approve || 'Approve') + '</button>';
+                    html += '</td>';
+                    html += '</tr>';
+
+                    // Expandable diff row
+                    html += '<tr id="vigilante-critical-content-' + fileId + '" class="vigilante-critical-content-row" style="display:none;">';
+                    html += '<td colspan="3" style="padding: 0;">';
+                    html += '<div class="vigilante-critical-content" style="max-height: 400px; overflow: auto; background: #fff; padding: 10px; font-size: 12px; line-height: 1.5; font-family: Consolas, Monaco, monospace; border-top: 1px solid #c3c4c7;">';
+                    if (diffUnavailable) {
+                        html += '<p style="color: #50575e; font-style: italic; margin: 0;">' + (strings.diffUnavailable || 'Diff not available.') + '</p>';
+                    } else if (added.length === 0 && removed.length === 0) {
+                        html += '<p style="color: #50575e; font-style: italic; margin: 0;">' + (strings.diffEmpty || 'No line changes detected.') + '</p>';
+                    } else {
+                        removed.forEach(function(rline) {
+                            html += '<div style="background: #fbeaea; color: #b32d2e; padding: 1px 4px; white-space: pre-wrap; word-wrap: break-word;"><span style="display: inline-block; width: 50px; color: #999; user-select: none;">' + (rline.line || 0) + '</span>- ' + escHtml(rline.content || '') + '</div>';
+                        });
+                        added.forEach(function(aline) {
+                            html += '<div style="background: #e6f4e9; color: #007017; padding: 1px 4px; white-space: pre-wrap; word-wrap: break-word;"><span style="display: inline-block; width: 50px; color: #999; user-select: none;">' + (aline.line || 0) + '</span>+ ' + escHtml(aline.content || '') + '</div>';
+                        });
+                    }
+                    html += '</div>';
+                    html += '</td>';
+                    html += '</tr>';
+                });
+
+                html += '</tbody></table>';
+                html += '</div>';
+            }
+
+            // Regular modified files table
+            if (regularModified.length > 0) {
                 html += '<div class="vigilante-file-list vigilante-paginated-section">';
                 html += '<h3>' + strings.modifiedFiles + '</h3>';
                 html += '<p class="description">' + strings.modifiedDescription + '</p>';
@@ -935,7 +1076,7 @@
                 html += '<table class="wp-list-table widefat fixed striped vigilante-fi-paginated">';
                 html += '<thead><tr><th>' + strings.file + '</th><th style="width: 100px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
                 html += '<tbody>';
-                results.modified.forEach(function(file) {
+                regularModified.forEach(function(file) {
                     html += '<tr>';
                     html += '<td><code>' + file.file + '</code></td>';
                     html += '<td>' + (file.type || strings.unknown) + '</td>';

@@ -122,7 +122,19 @@ class Vigilante_Wpconfig_Security {
 
         // Generate and write our constants block
         $constants = $this->generate_constants();
-        return $this->write_constants( $constants );
+        $result = $this->write_constants( $constants );
+
+        // Regenerate critical file baseline so the integrity scan does not
+        // flag our own modifications as unauthorized changes.
+        if ( true === $result ) {
+            /**
+             * Fires after Vigilante successfully writes to wp-config.php.
+             * Used by the file integrity module to update the baseline hash.
+             */
+            do_action( 'vigilante_critical_file_written', 'wp-config.php' );
+        }
+
+        return $result;
     }
 
     /**

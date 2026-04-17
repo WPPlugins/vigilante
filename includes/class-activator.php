@@ -79,6 +79,9 @@ class Vigilante_Activator {
         // Remove sensitive files
         self::remove_sensitive_files( $settings );
 
+        // Generate critical config files baseline (after all Vigilante writes above)
+        self::generate_critical_baseline( $settings );
+
         // Schedule cron events
         self::schedule_events();
 
@@ -245,6 +248,28 @@ class Vigilante_Activator {
                 }
             }
         }
+    }
+
+    /**
+     * Generate initial baseline hashes for critical config files
+     *
+     * Called once during activation, after Vigilante has written its own
+     * blocks to wp-config.php and .htaccess. The baseline stores the
+     * normalized hash (excluding Vigilante blocks) so that subsequent
+     * scans can detect unauthorized external modifications.
+     *
+     * @param Vigilante_Settings $settings Settings instance.
+     */
+    private static function generate_critical_baseline( $settings ) {
+        if ( ! class_exists( 'Vigilante_File_Integrity' ) ) {
+            require_once VIGILANTE_INCLUDES_DIR . 'class-file-integrity.php';
+        }
+
+        $database     = new Vigilante_Database();
+        $activity_log = null; // Not needed for baseline generation
+
+        $fi = new Vigilante_File_Integrity( $settings, $database, $activity_log );
+        $fi->regenerate_all_baselines();
     }
 
     /**

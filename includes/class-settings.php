@@ -344,6 +344,7 @@ class Vigilante_Settings {
                 'scan_plugins'            => true,
                 'scan_themes'             => true,
                 'scan_uploads'            => true,
+                'scan_critical_config'    => true,
                 'auto_scan'               => true,
                 'scan_frequency'          => 'daily',
                 'notify_level'            => 'suspicious_only',

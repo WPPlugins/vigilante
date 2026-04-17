@@ -85,7 +85,16 @@ class Vigilante_Htaccess_Protection {
 
         $rules = $this->generate_rules_content();
 
-        return $manager->add_block( self::MARKER_START, self::MARKER_END, $rules, 'before_wordpress' );
+        $result = $manager->add_block( self::MARKER_START, self::MARKER_END, $rules, 'before_wordpress' );
+
+        // Regenerate critical file baseline so the integrity scan does not
+        // flag our own modifications as unauthorized changes.
+        if ( true === $result ) {
+            /** This action is documented in class-wpconfig-security.php */
+            do_action( 'vigilante_critical_file_written', '.htaccess' );
+        }
+
+        return $result;
     }
 
     /**
@@ -98,7 +107,14 @@ class Vigilante_Htaccess_Protection {
         
         $manager = Vigilante_Htaccess_Manager::get_instance();
 
-        return $manager->remove_block( self::MARKER_START, self::MARKER_END );
+        $result = $manager->remove_block( self::MARKER_START, self::MARKER_END );
+
+        if ( true === $result ) {
+            /** This action is documented in class-wpconfig-security.php */
+            do_action( 'vigilante_critical_file_written', '.htaccess' );
+        }
+
+        return $result;
     }
 
     /**

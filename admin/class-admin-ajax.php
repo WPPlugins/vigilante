@@ -110,6 +110,77 @@ trait Vigilante_Admin_Ajax {
     }
 
     /**
+     * AJAX: Approve a critical config file modification
+     *
+     * Updates the baseline hash for a single critical file (wp-config.php
+     * or .htaccess), accepting the current content as legitimate.
+     */
+    public function ajax_approve_critical_file() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        // Sanitize input and validate against the known critical files whitelist.
+        // Note: sanitize_file_name() strips leading dots (turning .htaccess into htaccess),
+        // so sanitize_text_field() is used instead. The whitelist is the real security gate.
+        $file = isset( $_POST['file'] ) ? sanitize_text_field( wp_unslash( $_POST['file'] ) ) : '';
+        $allowed = array( 'wp-config.php', '.htaccess' );
+        if ( ! in_array( $file, $allowed, true ) ) {
+            wp_send_json_error( __( 'Invalid file.', 'vigilante' ) );
+        }
+
+        if ( ! class_exists( 'Vigilante_File_Integrity' ) ) {
+            require_once VIGILANTE_PLUGIN_DIR . 'includes/class-file-integrity.php';
+        }
+
+        $activity_log = isset( $this->activity_log ) ? $this->activity_log : null;
+        $database     = isset( $this->database ) ? $this->database : null;
+
+        $fi     = new Vigilante_File_Integrity( $this->settings, $database, $activity_log );
+        $result = $fi->update_critical_file_baseline( $file );
+
+        if ( $result ) {
+            // Log the approval in the activity log
+            if ( $activity_log ) {
+                $activity_log->log(
+                    'file',
+                    'critical_file_approved',
+                    sprintf(
+                        /* translators: %s: file name */
+                        __( 'Critical config file modification approved: %s', 'vigilante' ),
+                        $file
+                    ),
+                    array( 'file' => $file ),
+                    'info'
+                );
+            }
+
+            // Update stored scan results to remove the approved file
+            $last_results = get_option( 'vigilante_last_integrity_results', array() );
+            if ( ! empty( $last_results['modified'] ) ) {
+                $last_results['modified'] = array_values(
+                    array_filter(
+                        $last_results['modified'],
+                        function ( $item ) use ( $file ) {
+                            return ! ( is_array( $item ) && isset( $item['file'] ) && $item['file'] === $file );
+                        }
+                    )
+                );
+                update_option( 'vigilante_last_integrity_results', $last_results );
+            }
+
+            wp_send_json_success( array(
+                'message' => __( 'Change approved. Next scan will use the current state as baseline.', 'vigilante' ),
+                'file'    => $file,
+            ) );
+        } else {
+            wp_send_json_error( __( 'Failed to update baseline.', 'vigilante' ) );
+        }
+    }
+
+    /**
      * AJAX: Export settings
      */
     public function ajax_export_settings() {
