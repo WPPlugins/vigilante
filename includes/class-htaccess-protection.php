@@ -59,7 +59,18 @@ class Vigilante_Htaccess_Protection {
      */
     public function __construct( $settings ) {
         $this->settings = $settings;
-        $this->options  = $settings->get_section( 'firewall' );
+
+        $firewall        = $settings->get_section( 'firewall' );
+        $security_headers = $settings->get_section( 'security_headers' );
+
+        // Server Protection keys moved from firewall to security_headers in v2.0.0.
+        $this->options = array_merge(
+            $firewall,
+            array(
+                'hide_server_signature'         => ! empty( $security_headers['hide_server_signature'] ),
+                'remove_fingerprinting_headers' => ! empty( $security_headers['remove_fingerprinting_headers'] ),
+            )
+        );
     }
 
     /**

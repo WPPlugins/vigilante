@@ -53,6 +53,173 @@
     border-radius: 3px;
 }
 
+/* Header row with inline search */
+.vigilante-header-row {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+}
+
+.vigilante-header-row .vigilante-page-title {
+    margin-bottom: 0;
+}
+
+.vigilante-search-wrapper {
+    position: relative;
+    flex: 0 1 480px;
+    min-width: 320px;
+    max-width: 520px;
+}
+
+.vigilante-search-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.vigilante-search-input-wrap .vigilante-search-icon {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: #6c7781;
+    pointer-events: none;
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+    line-height: 1;
+    z-index: 1;
+}
+
+.vigilante-search-input-wrap .vigilante-settings-search {
+    width: 100%;
+    height: 36px;
+    padding: 0 72px 0 40px;
+    font-size: 13px;
+    line-height: 36px;
+    border: 1px solid #c3c4c7;
+    border-radius: 6px;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    box-sizing: border-box;
+}
+
+.vigilante-settings-search:focus {
+    border-color: #2271b1;
+    box-shadow: 0 0 0 2px rgba(34, 113, 177, 0.25);
+    outline: 0;
+}
+
+.vigilante-settings-search::-webkit-search-cancel-button {
+    cursor: pointer;
+}
+
+.vigilante-search-shortcut {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 11px;
+    line-height: 1;
+    color: #6c7781;
+    background: #f0f0f1;
+    border: 1px solid #dcdcde;
+    border-radius: 3px;
+    padding: 3px 6px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Menlo, Consolas, monospace;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+    white-space: nowrap;
+}
+
+.vigilante-settings-search:focus ~ .vigilante-search-shortcut,
+.vigilante-settings-search:not(:placeholder-shown) ~ .vigilante-search-shortcut {
+    opacity: 0;
+}
+
+.vigilante-search-results {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    left: 0;
+    max-height: 60vh;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid #c3c4c7;
+    border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+    z-index: 9999;
+}
+
+.vigilante-search-results[hidden] {
+    display: none;
+}
+
+.vigilante-search-group {
+    border-bottom: 1px solid #f0f0f1;
+}
+
+.vigilante-search-group:last-child {
+    border-bottom: none;
+}
+
+.vigilante-search-group-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #646970;
+    padding: 8px 12px 4px;
+    background: #f6f7f7;
+}
+
+.vigilante-search-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 12px;
+    text-decoration: none;
+    color: #1d2327;
+    border-top: 1px solid #f6f7f7;
+}
+
+.vigilante-search-item:first-of-type {
+    border-top: none;
+}
+
+.vigilante-search-item:hover,
+.vigilante-search-item:focus,
+.vigilante-search-item-active {
+    background: #f0f6fc;
+    color: #2271b1;
+    text-decoration: none;
+    outline: none;
+}
+
+.vigilante-search-item-active .vigilante-search-item-label {
+    font-weight: 600;
+}
+
+.vigilante-search-item-label {
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.vigilante-search-item-section {
+    font-size: 11px;
+    color: #646970;
+}
+
+.vigilante-search-empty {
+    padding: 12px 14px;
+    font-size: 13px;
+    color: #646970;
+    text-align: center;
+}
+
 /* Tabs */
 .vigilante-nav-tabs {
     margin-bottom: 20px;
@@ -1188,6 +1355,10 @@
 }
 
 .vigilante-popup-section:last-of-type {
+    border-bottom: none;
+}
+
+.vigilante-popup-section .vigilante-details-table tr:last-child td {
     border-bottom: none;
 }
 

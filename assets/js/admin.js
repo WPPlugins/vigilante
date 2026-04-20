@@ -125,6 +125,27 @@
             $(document).on('change', '#vigilante-prefix-backup-confirm', this.handleDbPrefixConfirmToggle.bind(this));
             $(document).on('click', '.vigilante-db-change-prefix', this.handleDbChangePrefix.bind(this));
 
+            // Settings search
+            $(document).on('input', '#vigilante-settings-search', this.handleSettingsSearch.bind(this));
+            $(document).on('focus', '#vigilante-settings-search', this.handleSettingsSearch.bind(this));
+            $(document).on('keydown', '#vigilante-settings-search', this.handleSettingsSearchKey.bind(this));
+            $(document).on('mouseenter', '.vigilante-search-item', this.handleSettingsSearchHover.bind(this));
+            $(document).on('click', function(e) {
+                if (!$(e.target).closest('.vigilante-search-wrapper').length) {
+                    $('#vigilante-settings-search-results').attr('hidden', true);
+                }
+            });
+            // Global "/" shortcut to focus search
+            $(document).on('keydown', function(e) {
+                if (e.key !== '/') return;
+                var $t = $(e.target);
+                if ($t.is('input, textarea, select') || $t.is('[contenteditable="true"]')) return;
+                var $search = $('#vigilante-settings-search');
+                if (!$search.length) return;
+                e.preventDefault();
+                $search.focus().select();
+            });
+
             // Start Under Attack countdown if active
             this.initUnderAttackCountdown();
         },
@@ -1610,11 +1631,6 @@
             var severityLabels = (vigilanteAdmin.strings && vigilanteAdmin.strings.severityLabels) || {};
 
             logs.forEach(function(log) {
-                var extraData = {};
-                if (log.extra_data) {
-                    try { extraData = typeof log.extra_data === 'string' ? JSON.parse(log.extra_data) : log.extra_data; } catch(e) { extraData = {}; }
-                }
-
                 var details = {
                     id: log.id,
                     type: log.event_type || '',
@@ -1626,7 +1642,10 @@
                     request_method: log.request_method || '',
                     date: log.created_at || '',
                     severity: log.severity || 'info',
-                    extra: extraData
+                    is_ip_whitelisted: !!log.is_ip_whitelisted,
+                    is_ip_blacklisted: !!log.is_ip_blacklisted,
+                    is_ua_whitelisted: !!log.is_ua_whitelisted,
+                    is_ua_blacklisted: !!log.is_ua_blacklisted
                 };
 
                 var displayType = typeLabels[log.event_type] || log.event_type;
@@ -1792,6 +1811,186 @@
         },
 
         /**
+         * Handle settings search input
+         */
+        searchActiveIndex: -1,
+
+        handleSettingsSearch: function(e) {
+            var query = ($('#vigilante-settings-search').val() || '').trim().toLowerCase();
+            var $results = $('#vigilante-settings-search-results');
+            var index = (vigilanteAdmin.searchIndex || []);
+
+            if (query.length < 2) {
+                $results.attr('hidden', true).empty();
+                this.searchActiveIndex = -1;
+                return;
+            }
+
+            var matches = [];
+            for (var i = 0; i < index.length; i++) {
+                var entry = index[i];
+                var label = (entry.label || '').toLowerCase();
+                var labelEn = (entry.label_en || '').toLowerCase();
+                var section = (entry.section || '').toLowerCase();
+                var keywords = (entry.keywords || '').toLowerCase();
+                if (label.indexOf(query) !== -1 || labelEn.indexOf(query) !== -1 || section.indexOf(query) !== -1 || keywords.indexOf(query) !== -1) {
+                    matches.push(entry);
+                }
+                if (matches.length >= 30) {
+                    break;
+                }
+            }
+
+            if (!matches.length) {
+                $results.html('<div class="vigilante-search-empty">' + (vigilanteAdmin.strings.searchNoResults || 'No results') + '</div>').attr('hidden', false);
+                this.searchActiveIndex = -1;
+                return;
+            }
+
+            // Group by tab
+            var grouped = {};
+            var tabOrder = [];
+            for (var j = 0; j < matches.length; j++) {
+                var m = matches[j];
+                if (!grouped[m.tab]) {
+                    grouped[m.tab] = { label: m.tab_label, items: [] };
+                    tabOrder.push(m.tab);
+                }
+                grouped[m.tab].items.push(m);
+            }
+
+            var html = '';
+            var flatIdx = 0;
+            for (var k = 0; k < tabOrder.length; k++) {
+                var tab = tabOrder[k];
+                var group = grouped[tab];
+                html += '<div class="vigilante-search-group">';
+                html += '<div class="vigilante-search-group-title">' + this.escapeHtml(group.label) + '</div>';
+                for (var n = 0; n < group.items.length; n++) {
+                    var it = group.items[n];
+                    var base = (vigilanteAdmin.adminUrl || 'admin.php?page=vigilante');
+                    var href = base + '&tab=' + encodeURIComponent(it.tab) + '#' + encodeURIComponent(it.anchor);
+                    var activeClass = flatIdx === 0 ? ' vigilante-search-item-active' : '';
+                    html += '<a class="vigilante-search-item' + activeClass + '" data-idx="' + flatIdx + '" role="option" href="' + href + '">';
+                    html += '<span class="vigilante-search-item-label">' + this.escapeHtml(it.label) + '</span>';
+                    html += '<span class="vigilante-search-item-section">' + this.escapeHtml(it.section) + '</span>';
+                    html += '</a>';
+                    flatIdx++;
+                }
+                html += '</div>';
+            }
+
+            $results.html(html).attr('hidden', false);
+            this.searchActiveIndex = 0;
+        },
+
+        /**
+         * Handle keyboard navigation in search: arrows move highlight, Enter navigates, Escape closes
+         */
+        handleSettingsSearchKey: function(e) {
+            var $items = $('#vigilante-settings-search-results .vigilante-search-item');
+
+            if (e.key === 'Escape') {
+                $('#vigilante-settings-search-results').attr('hidden', true);
+                $('#vigilante-settings-search').blur();
+                return;
+            }
+
+            if (!$items.length) return;
+
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                this.searchActiveIndex = Math.min(this.searchActiveIndex + 1, $items.length - 1);
+                this.updateSearchActive();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                this.searchActiveIndex = Math.max(this.searchActiveIndex - 1, 0);
+                this.updateSearchActive();
+            } else if (e.key === 'Home') {
+                e.preventDefault();
+                this.searchActiveIndex = 0;
+                this.updateSearchActive();
+            } else if (e.key === 'End') {
+                e.preventDefault();
+                this.searchActiveIndex = $items.length - 1;
+                this.updateSearchActive();
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                var idx = this.searchActiveIndex >= 0 ? this.searchActiveIndex : 0;
+                var $target = $items.eq(idx);
+                if ($target.length) {
+                    window.location.href = $target.attr('href');
+                }
+            }
+        },
+
+        /**
+         * Sync active highlight when user hovers a search result
+         */
+        handleSettingsSearchHover: function(e) {
+            var idx = parseInt($(e.currentTarget).attr('data-idx'), 10);
+            if (isNaN(idx)) return;
+            this.searchActiveIndex = idx;
+            this.updateSearchActive(false);
+        },
+
+        /**
+         * Apply the active class to the current index and scroll it into view
+         */
+        updateSearchActive: function(scroll) {
+            var $items = $('#vigilante-settings-search-results .vigilante-search-item');
+            $items.removeClass('vigilante-search-item-active');
+            var $active = $items.eq(this.searchActiveIndex);
+            if (!$active.length) return;
+            $active.addClass('vigilante-search-item-active');
+            if (scroll !== false && $active[0] && typeof $active[0].scrollIntoView === 'function') {
+                $active[0].scrollIntoView({ block: 'nearest' });
+            }
+        },
+
+        /**
+         * Format bytes as a human-readable size
+         */
+        formatBytes: function(bytes) {
+            if (!bytes || bytes < 0) return '0 B';
+            var units = ['B', 'KB', 'MB', 'GB', 'TB'];
+            var i = 0;
+            var n = bytes;
+            while (n >= 1024 && i < units.length - 1) {
+                n = n / 1024;
+                i++;
+            }
+            return (i === 0 ? n.toFixed(0) : n.toFixed(1)) + ' ' + units[i];
+        },
+
+        /**
+         * Update DB tables info: count + total size
+         */
+        updateDbTablesInfo: function() {
+            var $boxes = $('.vigilante-db-table-check');
+            var total = $boxes.length;
+            if (!total) {
+                $('.vigilante-db-tables-info').text('');
+                return;
+            }
+            var $checked = $boxes.filter(':checked');
+            var checkedCount = $checked.length;
+            var bytes = 0;
+            $checked.each(function() {
+                bytes += parseInt($(this).attr('data-bytes'), 10) || 0;
+            });
+            var sizeStr = Vigilante_Admin.formatBytes(bytes);
+            var tpl;
+            if (checkedCount === total) {
+                tpl = vigilanteAdmin.strings.dbTablesTotal || '%1$d tables total (%2$s)';
+                $('.vigilante-db-tables-info').text(tpl.replace('%1$d', total).replace('%2$s', sizeStr));
+            } else {
+                tpl = vigilanteAdmin.strings.dbTablesSelected || '%1$d tables selected (%2$s)';
+                $('.vigilante-db-tables-info').text(tpl.replace('%1$d', checkedCount).replace('%2$s', sizeStr));
+            }
+        },
+
+        /**
          * Load database tables via AJAX
          */
         loadDbTables: function() {
@@ -1811,19 +2010,15 @@
                     var data = response.data;
                     var coreHtml = '';
                     var otherHtml = '';
-                    var totalSize = 0;
-                    var totalTables = 0;
 
                     // Build core tables checkboxes
                     if (data.core && data.core.length) {
                         $.each(data.core, function(i, table) {
                             coreHtml += '<label class="vigilante-db-table-label">';
-                            coreHtml += '<input type="checkbox" class="vigilante-db-table-check" value="' + table.name + '" checked>';
+                            coreHtml += '<input type="checkbox" class="vigilante-db-table-check" value="' + table.name + '" data-bytes="' + (table.bytes || 0) + '" checked>';
                             coreHtml += '<span class="vigilante-db-table-name" title="' + table.name + '">' + table.short + '</span>';
                             coreHtml += '<span class="vigilante-db-table-meta">' + table.rows + ' rows &middot; ' + table.size + '</span>';
                             coreHtml += '</label>';
-                            totalSize += table.bytes;
-                            totalTables++;
                         });
                     }
 
@@ -1831,19 +2026,18 @@
                     if (data.other && data.other.length) {
                         $.each(data.other, function(i, table) {
                             otherHtml += '<label class="vigilante-db-table-label">';
-                            otherHtml += '<input type="checkbox" class="vigilante-db-table-check" value="' + table.name + '" checked>';
+                            otherHtml += '<input type="checkbox" class="vigilante-db-table-check" value="' + table.name + '" data-bytes="' + (table.bytes || 0) + '" checked>';
                             otherHtml += '<span class="vigilante-db-table-name" title="' + table.name + '">' + table.short + '</span>';
                             otherHtml += '<span class="vigilante-db-table-meta">' + table.rows + ' rows &middot; ' + table.size + '</span>';
                             otherHtml += '</label>';
-                            totalSize += table.bytes;
-                            totalTables++;
                         });
                         $('#vigilante-db-other-group').show();
                     }
 
                     $('#vigilante-db-core-tables').html(coreHtml);
                     $('#vigilante-db-other-tables').html(otherHtml);
-                    $('.vigilante-db-tables-info').text((vigilanteAdmin.strings.tablesCount || '%d tables').replace('%d', totalTables));
+
+                    Vigilante_Admin.updateDbTablesInfo();
 
                     $('.vigilante-db-tables-loading').hide();
                     $('.vigilante-db-tables-content').show();
@@ -1857,6 +2051,7 @@
         handleDbSelectAll: function(e) {
             var checked = $(e.currentTarget).prop('checked');
             $('.vigilante-db-table-check').prop('checked', checked);
+            this.updateDbTablesInfo();
         },
 
         /**
@@ -1866,6 +2061,7 @@
             var total = $('.vigilante-db-table-check').length;
             var checked = $('.vigilante-db-table-check:checked').length;
             $('#vigilante-db-select-all').prop('checked', total === checked);
+            this.updateDbTablesInfo();
         },
 
         /**
@@ -2086,23 +2282,33 @@
             html += '<div class="vigilante-popup-actions">';
             if (details.ip && details.ip !== '0.0.0.0') {
                 html += '<span class="vigilante-popup-actions-label">' + this.escapeHtml(s.logIpLabel || 'IP:') + '</span>';
-                html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ip" data-list-type="whitelist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logWhitelist || 'Whitelist') + '</button> ';
-                html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ip" data-list-type="blacklist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logBlacklist || 'Blacklist') + '</button> ';
+                if (details.is_ip_whitelisted) {
+                    html += '<button type="button" class="button button-small vigilante-btn-added" disabled><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logInWhitelist || 'In whitelist') + '</button> ';
+                } else {
+                    html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ip" data-list-type="whitelist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logWhitelist || 'Whitelist') + '</button> ';
+                }
+                if (details.is_ip_blacklisted) {
+                    html += '<button type="button" class="button button-small vigilante-btn-added" disabled><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logInBlacklist || 'In blacklist') + '</button> ';
+                } else {
+                    html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ip" data-list-type="blacklist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logBlacklist || 'Blacklist') + '</button> ';
+                }
             }
             if (details.user_agent) {
                 html += '<span class="vigilante-popup-actions-label">' + this.escapeHtml(s.logUaLabel || 'UA:') + '</span>';
-                html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ua" data-list-type="whitelist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logWhitelist || 'Whitelist') + '</button> ';
-                html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ua" data-list-type="blacklist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logBlacklist || 'Blacklist') + '</button>';
+                if (details.is_ua_whitelisted) {
+                    html += '<button type="button" class="button button-small vigilante-btn-added" disabled><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logInWhitelist || 'In whitelist') + '</button> ';
+                } else {
+                    html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ua" data-list-type="whitelist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logWhitelist || 'Whitelist') + '</button> ';
+                }
+                if (details.is_ua_blacklisted) {
+                    html += '<button type="button" class="button button-small vigilante-btn-added" disabled><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logInBlacklist || 'In blacklist') + '</button>';
+                } else {
+                    html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ua" data-list-type="blacklist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logBlacklist || 'Blacklist') + '</button>';
+                }
             }
             html += '</div>';
             html += '<div class="vigilante-popup-feedback" style="display:none;"></div>';
             html += '</div>';
-            if (details.extra && Object.keys(details.extra).length > 0) {
-                html += '<div class="vigilante-popup-section">';
-                html += '<h4 class="vigilante-popup-section-title">' + this.escapeHtml(s.logExtraData || 'Extra Data') + '</h4>';
-                html += '<pre>' + this.escapeHtml(JSON.stringify(details.extra, null, 2)) + '</pre>';
-                html += '</div>';
-            }
 
             // Event ID for reference
             html += '<div class="vigilante-popup-footer">';

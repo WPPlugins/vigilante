@@ -255,6 +255,28 @@ class Vigilante_Admin {
             $fi->regenerate_all_baselines();
             update_option( 'vigilante_db_version', '1.14.0' );
         }
+
+        // 2.0.0: Move hide_server_signature and remove_fingerprinting_headers
+        // from firewall section to security_headers section
+        if ( version_compare( $db_version, '2.0.0', '<' ) ) {
+            $options = get_option( Vigilante_Settings::OPTION_NAME, array() );
+            $changed = false;
+
+            foreach ( array( 'hide_server_signature', 'remove_fingerprinting_headers' ) as $key ) {
+                if ( isset( $options['firewall'][ $key ] ) ) {
+                    if ( ! isset( $options['security_headers'][ $key ] ) ) {
+                        $options['security_headers'][ $key ] = $options['firewall'][ $key ];
+                    }
+                    unset( $options['firewall'][ $key ] );
+                    $changed = true;
+                }
+            }
+
+            if ( $changed ) {
+                update_option( Vigilante_Settings::OPTION_NAME, $options );
+            }
+            update_option( 'vigilante_db_version', '2.0.0' );
+        }
     }
 
     /**
@@ -954,6 +976,92 @@ class Vigilante_Admin {
     }
 
     /**
+     * Build the settings search index
+     *
+     * Flat list of searchable entries consumed by the client-side search.
+     * Each entry contains tab + section metadata, a translated label and an
+     * English fallback so locales with partial translation still match.
+     *
+     * @return array
+     */
+    private function get_search_index() {
+        return array(
+            // Firewall - Main
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Firewall Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-main', 'label' => __( 'Block bad bots', 'vigilante' ), 'label_en' => 'Block bad bots', 'keywords' => 'bots robots malos bloquear bad block crawlers arañas scrapers' ),
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Firewall Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-main', 'label' => __( 'Block malicious requests', 'vigilante' ), 'label_en' => 'Block malicious requests', 'keywords' => 'malicioso maliciosas peticiones ataques sqli xss rfi lfi ataque exploit injection inyección' ),
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Firewall Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-main', 'label' => __( 'Rate limiting', 'vigilante' ), 'label_en' => 'Rate limiting', 'keywords' => 'limitar tasa velocidad throttle peticiones minuto abuso flood' ),
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Firewall Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-main', 'label' => __( 'Brute force protection', 'vigilante' ), 'label_en' => 'Brute force protection', 'keywords' => 'fuerza bruta brute force contraseñas ataque login diccionario' ),
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Firewall Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-main', 'label' => __( 'IP Whitelist', 'vigilante' ), 'label_en' => 'IP Whitelist', 'keywords' => 'lista blanca permitida permitidas whitelist allowlist ip direcciones permitir' ),
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Firewall Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-main', 'label' => __( 'IP Blacklist', 'vigilante' ), 'label_en' => 'IP Blacklist', 'keywords' => 'lista negra bloqueada bloqueadas blacklist blocklist denylist ip direcciones bloquear' ),
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Firewall Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-main', 'label' => __( 'User-Agent Whitelist', 'vigilante' ), 'label_en' => 'User-Agent Whitelist', 'keywords' => 'ua user agent agente usuario navegador lista blanca permitida whitelist allowlist' ),
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Firewall Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-main', 'label' => __( 'User-Agent Blacklist', 'vigilante' ), 'label_en' => 'User-Agent Blacklist', 'keywords' => 'ua user agent agente usuario navegador lista negra bloqueada blacklist blocklist denylist' ),
+            // Firewall - Server Protection
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Server Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-server', 'label' => __( 'Directory Browsing', 'vigilante' ), 'label_en' => 'Directory Browsing', 'keywords' => 'directorio navegación listado listing indexing indexado carpetas' ),
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Server Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-server', 'label' => __( 'Protect wp-config.php', 'vigilante' ), 'label_en' => 'Protect wp-config.php', 'keywords' => 'proteger wp-config configuración config archivo' ),
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Server Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-server', 'label' => __( 'Protect wp-includes', 'vigilante' ), 'label_en' => 'Protect wp-includes', 'keywords' => 'proteger wp-includes includes core núcleo archivos' ),
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Server Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-server', 'label' => __( 'PHP in Uploads', 'vigilante' ), 'label_en' => 'PHP in Uploads', 'keywords' => 'php uploads subidas archivos bloquear ejecución' ),
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Server Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-server', 'label' => __( 'Sensitive Files', 'vigilante' ), 'label_en' => 'Sensitive Files', 'keywords' => 'sensibles sensitive files archivos readme license htaccess log' ),
+            array( 'tab' => 'firewall', 'tab_label' => __( 'Firewall', 'vigilante' ), 'section' => __( 'Server Protection', 'vigilante' ), 'anchor' => 'vigilante-section-firewall-server', 'label' => __( 'Limit HTTP Methods', 'vigilante' ), 'label_en' => 'Limit HTTP Methods', 'keywords' => 'métodos http limit limitar trace options put delete verbs verbos' ),
+            // Security Headers
+            array( 'tab' => 'headers', 'tab_label' => __( 'Security Headers', 'vigilante' ), 'section' => __( 'Security Headers', 'vigilante' ), 'anchor' => 'vigilante-section-headers-main', 'label' => __( 'X-Frame-Options', 'vigilante' ), 'label_en' => 'X-Frame-Options', 'keywords' => 'xframe clickjacking iframe cabeceras headers' ),
+            array( 'tab' => 'headers', 'tab_label' => __( 'Security Headers', 'vigilante' ), 'section' => __( 'Security Headers', 'vigilante' ), 'anchor' => 'vigilante-section-headers-main', 'label' => __( 'X-Content-Type-Options', 'vigilante' ), 'label_en' => 'X-Content-Type-Options', 'keywords' => 'mime sniffing nosniff content type cabeceras headers' ),
+            array( 'tab' => 'headers', 'tab_label' => __( 'Security Headers', 'vigilante' ), 'section' => __( 'Security Headers', 'vigilante' ), 'anchor' => 'vigilante-section-headers-main', 'label' => __( 'Referrer-Policy', 'vigilante' ), 'label_en' => 'Referrer-Policy', 'keywords' => 'referer referrer política privacidad cabeceras headers' ),
+            array( 'tab' => 'headers', 'tab_label' => __( 'Security Headers', 'vigilante' ), 'section' => __( 'HSTS', 'vigilante' ), 'anchor' => 'vigilante-section-headers-main', 'label' => __( 'HSTS', 'vigilante' ), 'label_en' => 'HSTS', 'keywords' => 'strict transport security ssl tls https forzar cabeceras headers' ),
+            array( 'tab' => 'headers', 'tab_label' => __( 'Security Headers', 'vigilante' ), 'section' => __( 'Content Security Policy', 'vigilante' ), 'anchor' => 'vigilante-section-headers-main', 'label' => __( 'Content Security Policy', 'vigilante' ), 'label_en' => 'Content Security Policy', 'keywords' => 'csp política seguridad contenido xss scripts inline eval cabeceras headers' ),
+            array( 'tab' => 'headers', 'tab_label' => __( 'Security Headers', 'vigilante' ), 'section' => __( 'Server Identity', 'vigilante' ), 'anchor' => 'vigilante-section-headers-main', 'label' => __( 'Server Signature', 'vigilante' ), 'label_en' => 'Server Signature', 'keywords' => 'firma servidor server signature identidad apache nginx ocultar hide fingerprint protección servidor' ),
+            array( 'tab' => 'headers', 'tab_label' => __( 'Security Headers', 'vigilante' ), 'section' => __( 'Server Identity', 'vigilante' ), 'anchor' => 'vigilante-section-headers-main', 'label' => __( 'Remove Fingerprinting Headers', 'vigilante' ), 'label_en' => 'Remove Fingerprinting Headers', 'keywords' => 'fingerprint huella identificación cabeceras headers x-powered-by server ocultar eliminar protección servidor' ),
+            // Login Security
+            array( 'tab' => 'login', 'tab_label' => __( 'Login Security', 'vigilante' ), 'section' => __( 'Login Protection', 'vigilante' ), 'anchor' => 'vigilante-section-login-main', 'label' => __( 'Custom login URL', 'vigilante' ), 'label_en' => 'Custom login URL', 'keywords' => 'url personalizada login acceso entrar wp-login wp-admin slug ocultar esconder' ),
+            array( 'tab' => 'login', 'tab_label' => __( 'Login Security', 'vigilante' ), 'section' => __( 'Login Protection', 'vigilante' ), 'anchor' => 'vigilante-section-login-main', 'label' => __( 'Two-Factor Authentication', 'vigilante' ), 'label_en' => 'Two-Factor Authentication', 'keywords' => '2fa doble factor autenticación totp google authenticator mfa' ),
+            array( 'tab' => 'login', 'tab_label' => __( 'Login Security', 'vigilante' ), 'section' => __( 'Login Protection', 'vigilante' ), 'anchor' => 'vigilante-section-login-main', 'label' => __( '2FA', 'vigilante' ), 'label_en' => '2FA', 'keywords' => '2fa doble factor autenticación totp google authenticator mfa two factor' ),
+            array( 'tab' => 'login', 'tab_label' => __( 'Login Security', 'vigilante' ), 'section' => __( 'Login Protection', 'vigilante' ), 'anchor' => 'vigilante-section-login-main', 'label' => __( 'Failed login attempts', 'vigilante' ), 'label_en' => 'Failed login attempts', 'keywords' => 'intentos fallidos login acceso failed attempts bloqueo bloqueos contraseña errónea' ),
+            array( 'tab' => 'login', 'tab_label' => __( 'Login Security', 'vigilante' ), 'section' => __( 'Login Protection', 'vigilante' ), 'anchor' => 'vigilante-section-login-main', 'label' => __( 'Lockout', 'vigilante' ), 'label_en' => 'Lockout', 'keywords' => 'bloqueo bloqueado lockout baneo ban duración login' ),
+            // REST API
+            array( 'tab' => 'rest-api', 'tab_label' => __( 'REST API', 'vigilante' ), 'section' => __( 'REST API Security', 'vigilante' ), 'anchor' => 'vigilante-section-rest-api-main', 'label' => __( 'Access Mode', 'vigilante' ), 'label_en' => 'Access Mode', 'keywords' => 'modo acceso rest api público privado autenticado' ),
+            array( 'tab' => 'rest-api', 'tab_label' => __( 'REST API', 'vigilante' ), 'section' => __( 'REST API Security', 'vigilante' ), 'anchor' => 'vigilante-section-rest-api-main', 'label' => __( 'Block User Enumeration', 'vigilante' ), 'label_en' => 'Block User Enumeration', 'keywords' => 'enumeración usuarios users block bloquear autores author slug ?author' ),
+            array( 'tab' => 'rest-api', 'tab_label' => __( 'REST API', 'vigilante' ), 'section' => __( 'REST API Security', 'vigilante' ), 'anchor' => 'vigilante-section-rest-api-main', 'label' => __( 'Disable JSONP', 'vigilante' ), 'label_en' => 'Disable JSONP', 'keywords' => 'jsonp desactivar deshabilitar disable callback' ),
+            // User Security
+            array( 'tab' => 'users', 'tab_label' => __( 'User Security', 'vigilante' ), 'section' => __( 'Username & password protection', 'vigilante' ), 'anchor' => 'vigilante-section-users-password', 'label' => __( 'Username protection', 'vigilante' ), 'label_en' => 'Username protection', 'keywords' => 'nombre usuario username admin reservado prohibido protección' ),
+            array( 'tab' => 'users', 'tab_label' => __( 'User Security', 'vigilante' ), 'section' => __( 'Username & password protection', 'vigilante' ), 'anchor' => 'vigilante-section-users-password', 'label' => __( 'Password strength', 'vigilante' ), 'label_en' => 'Password strength', 'keywords' => 'fortaleza fuerza contraseña password débil fuerte complejidad requisitos' ),
+            array( 'tab' => 'users', 'tab_label' => __( 'User Security', 'vigilante' ), 'section' => __( 'Admin monitoring', 'vigilante' ), 'anchor' => 'vigilante-section-users-admin-monitoring', 'label' => __( 'Admin monitoring', 'vigilante' ), 'label_en' => 'Admin monitoring', 'keywords' => 'monitorización administradores admin supervisión alertas cambios' ),
+            array( 'tab' => 'users', 'tab_label' => __( 'User Security', 'vigilante' ), 'section' => __( 'Registration approval', 'vigilante' ), 'anchor' => 'vigilante-section-users-registration', 'label' => __( 'Registration approval', 'vigilante' ), 'label_en' => 'Registration approval', 'keywords' => 'aprobación registro registration moderación nuevos usuarios signup' ),
+            array( 'tab' => 'users', 'tab_label' => __( 'User Security', 'vigilante' ), 'section' => __( 'Session limits', 'vigilante' ), 'anchor' => 'vigilante-section-users-sessions', 'label' => __( 'Session limits', 'vigilante' ), 'label_en' => 'Session limits', 'keywords' => 'sesiones limits límite concurrentes sessions simultáneas' ),
+            array( 'tab' => 'users', 'tab_label' => __( 'User Security', 'vigilante' ), 'section' => __( 'Password expiration', 'vigilante' ), 'anchor' => 'vigilante-section-users-password-exp', 'label' => __( 'Password expiration', 'vigilante' ), 'label_en' => 'Password expiration', 'keywords' => 'expiración caducidad contraseña password cambiar renovar rotación' ),
+            array( 'tab' => 'users', 'tab_label' => __( 'User Security', 'vigilante' ), 'section' => __( 'Email verification', 'vigilante' ), 'anchor' => 'vigilante-section-users-email-verify', 'label' => __( 'Email verification', 'vigilante' ), 'label_en' => 'Email verification', 'keywords' => 'verificación correo email confirmación validación' ),
+            // WP Hardening
+            array( 'tab' => 'wp-hardening', 'tab_label' => __( 'WP Hardening', 'vigilante' ), 'section' => __( 'Database Hardening', 'vigilante' ), 'anchor' => 'vigilante-section-hardening-database', 'label' => __( 'Database Hardening', 'vigilante' ), 'label_en' => 'Database Hardening', 'keywords' => 'base datos database db mysql fortalecer hardening endurecer' ),
+            array( 'tab' => 'wp-hardening', 'tab_label' => __( 'WP Hardening', 'vigilante' ), 'section' => __( 'Database Hardening', 'vigilante' ), 'anchor' => 'vigilante-section-hardening-database', 'label' => __( 'Database prefix', 'vigilante' ), 'label_en' => 'Database prefix', 'keywords' => 'prefijo base datos database db mysql tabla tablas wp_ cambiar renombrar' ),
+            array( 'tab' => 'wp-hardening', 'tab_label' => __( 'WP Hardening', 'vigilante' ), 'section' => __( 'wp-config.php Security', 'vigilante' ), 'anchor' => 'vigilante-section-hardening-wpconfig', 'label' => __( 'Disable file editing', 'vigilante' ), 'label_en' => 'Disable file editing', 'keywords' => 'desactivar deshabilitar disable edición editor archivos file edit disallow' ),
+            array( 'tab' => 'wp-hardening', 'tab_label' => __( 'WP Hardening', 'vigilante' ), 'section' => __( 'wp-config.php Security', 'vigilante' ), 'anchor' => 'vigilante-section-hardening-wpconfig', 'label' => __( 'Disable plugin/theme installation', 'vigilante' ), 'label_en' => 'Disable plugin/theme installation', 'keywords' => 'desactivar deshabilitar disable instalación plugins temas themes install disallow' ),
+            array( 'tab' => 'wp-hardening', 'tab_label' => __( 'WP Hardening', 'vigilante' ), 'section' => __( 'wp-config.php Security', 'vigilante' ), 'anchor' => 'vigilante-section-hardening-wpconfig', 'label' => __( 'Force SSL admin', 'vigilante' ), 'label_en' => 'Force SSL admin', 'keywords' => 'forzar ssl tls https admin administración certificado' ),
+            array( 'tab' => 'wp-hardening', 'tab_label' => __( 'WP Hardening', 'vigilante' ), 'section' => __( 'Comment Security', 'vigilante' ), 'anchor' => 'vigilante-section-hardening-comments', 'label' => __( 'Comment Security', 'vigilante' ), 'label_en' => 'Comment Security', 'keywords' => 'comentarios comments spam protección honeypot autores url' ),
+            array( 'tab' => 'wp-hardening', 'tab_label' => __( 'WP Hardening', 'vigilante' ), 'section' => __( 'Header Cleanup', 'vigilante' ), 'anchor' => 'vigilante-section-hardening-headers', 'label' => __( 'Header Cleanup', 'vigilante' ), 'label_en' => 'Header Cleanup', 'keywords' => 'limpieza cabeceras headers meta tags wordpress generator rsd wlwmanifest' ),
+            array( 'tab' => 'wp-hardening', 'tab_label' => __( 'WP Hardening', 'vigilante' ), 'section' => __( 'Header Cleanup', 'vigilante' ), 'anchor' => 'vigilante-section-hardening-headers', 'label' => __( 'Remove WordPress version', 'vigilante' ), 'label_en' => 'Remove WordPress version', 'keywords' => 'eliminar quitar versión wordpress wp generator meta ocultar hide' ),
+            array( 'tab' => 'wp-hardening', 'tab_label' => __( 'WP Hardening', 'vigilante' ), 'section' => __( 'Header Cleanup', 'vigilante' ), 'anchor' => 'vigilante-section-hardening-headers', 'label' => __( 'Disable XML-RPC', 'vigilante' ), 'label_en' => 'Disable XML-RPC', 'keywords' => 'xmlrpc xml-rpc desactivar deshabilitar disable pingback trackback' ),
+            array( 'tab' => 'wp-hardening', 'tab_label' => __( 'WP Hardening', 'vigilante' ), 'section' => __( 'RSS Feed Settings', 'vigilante' ), 'anchor' => 'vigilante-section-hardening-rss', 'label' => __( 'RSS Feed Settings', 'vigilante' ), 'label_en' => 'RSS Feed Settings', 'keywords' => 'rss feed sindicación feeds ajustes configuración' ),
+            // File Integrity
+            array( 'tab' => 'file-integrity', 'tab_label' => __( 'File Integrity', 'vigilante' ), 'section' => __( 'File Integrity Monitoring', 'vigilante' ), 'anchor' => 'vigilante-section-fi-monitoring', 'label' => __( 'File Integrity Monitoring', 'vigilante' ), 'label_en' => 'File Integrity Monitoring', 'keywords' => 'integridad archivos monitorización supervisión hash checksum malware cambios' ),
+            array( 'tab' => 'file-integrity', 'tab_label' => __( 'File Integrity', 'vigilante' ), 'section' => __( 'File Integrity Monitoring', 'vigilante' ), 'anchor' => 'vigilante-section-fi-monitoring', 'label' => __( 'Scan schedule', 'vigilante' ), 'label_en' => 'Scan schedule', 'keywords' => 'escaneo escáner programación planificación horario frecuencia cron' ),
+            array( 'tab' => 'file-integrity', 'tab_label' => __( 'File Integrity', 'vigilante' ), 'section' => __( 'File Integrity Monitoring', 'vigilante' ), 'anchor' => 'vigilante-section-fi-monitoring', 'label' => __( 'Instant alert', 'vigilante' ), 'label_en' => 'Instant alert', 'keywords' => 'alerta instantánea inmediata notificación aviso email tiempo real' ),
+            array( 'tab' => 'file-integrity', 'tab_label' => __( 'File Integrity', 'vigilante' ), 'section' => __( 'Ignored Files', 'vigilante' ), 'anchor' => 'vigilante-section-fi-ignored', 'label' => __( 'Ignored Files', 'vigilante' ), 'label_en' => 'Ignored Files', 'keywords' => 'ignorados ignorar excluir exclusiones archivos ignored exclude' ),
+            // Security Audit
+            array( 'tab' => 'activity-log', 'tab_label' => __( 'Security Audit', 'vigilante' ), 'section' => __( 'Security Audit Settings', 'vigilante' ), 'anchor' => 'vigilante-section-audit-settings', 'label' => __( 'Retention', 'vigilante' ), 'label_en' => 'Retention', 'keywords' => 'retención días log registro conservación purga auditoría' ),
+            array( 'tab' => 'activity-log', 'tab_label' => __( 'Security Audit', 'vigilante' ), 'section' => __( 'Security Audit Settings', 'vigilante' ), 'anchor' => 'vigilante-section-audit-settings', 'label' => __( 'Events to Log', 'vigilante' ), 'label_en' => 'Events to Log', 'keywords' => 'eventos log registro auditoría registrar capturar' ),
+            array( 'tab' => 'activity-log', 'tab_label' => __( 'Security Audit', 'vigilante' ), 'section' => __( 'Security Audit Settings', 'vigilante' ), 'anchor' => 'vigilante-section-audit-settings', 'label' => __( 'Option Tracking', 'vigilante' ), 'label_en' => 'Option Tracking', 'keywords' => 'opciones seguimiento rastreo cambios ajustes options tracking' ),
+            array( 'tab' => 'activity-log', 'tab_label' => __( 'Security Audit', 'vigilante' ), 'section' => __( 'Security Audit Settings', 'vigilante' ), 'anchor' => 'vigilante-section-audit-settings', 'label' => __( 'Exclusions', 'vigilante' ), 'label_en' => 'Exclusions', 'keywords' => 'exclusiones excluir ignorar usuarios roles ip filtros' ),
+            array( 'tab' => 'activity-log', 'tab_label' => __( 'Security Audit', 'vigilante' ), 'section' => __( 'Recent Activity', 'vigilante' ), 'anchor' => 'vigilante-section-audit-recent', 'label' => __( 'Recent Activity', 'vigilante' ), 'label_en' => 'Recent Activity', 'keywords' => 'actividad reciente log registro eventos últimos historial' ),
+            // Settings & Tools
+            array( 'tab' => 'tools', 'tab_label' => __( 'Settings & Tools', 'vigilante' ), 'section' => __( 'Notification settings', 'vigilante' ), 'anchor' => 'vigilante-section-tools-notifications', 'label' => __( 'Notification settings', 'vigilante' ), 'label_en' => 'Notification settings', 'keywords' => 'notificaciones ajustes settings email correo avisos alertas' ),
+            array( 'tab' => 'tools', 'tab_label' => __( 'Settings & Tools', 'vigilante' ), 'section' => __( 'Notification settings', 'vigilante' ), 'anchor' => 'vigilante-section-tools-notifications', 'label' => __( 'Additional Recipients', 'vigilante' ), 'label_en' => 'Additional Recipients', 'keywords' => 'destinatarios adicionales correo email cc copia recipients' ),
+            array( 'tab' => 'tools', 'tab_label' => __( 'Settings & Tools', 'vigilante' ), 'section' => __( 'Tools', 'vigilante' ), 'anchor' => 'vigilante-section-tools-main', 'label' => __( 'Export Settings', 'vigilante' ), 'label_en' => 'Export Settings', 'keywords' => 'exportar export ajustes configuración settings json' ),
+            array( 'tab' => 'tools', 'tab_label' => __( 'Settings & Tools', 'vigilante' ), 'section' => __( 'Tools', 'vigilante' ), 'anchor' => 'vigilante-section-tools-main', 'label' => __( 'Import Settings', 'vigilante' ), 'label_en' => 'Import Settings', 'keywords' => 'importar import ajustes configuración settings json' ),
+            array( 'tab' => 'tools', 'tab_label' => __( 'Settings & Tools', 'vigilante' ), 'section' => __( 'Tools', 'vigilante' ), 'anchor' => 'vigilante-section-tools-main', 'label' => __( 'Reset to Defaults', 'vigilante' ), 'label_en' => 'Reset to Defaults', 'keywords' => 'restablecer resetear reset defaults predeterminados valores originales fábrica' ),
+            array( 'tab' => 'tools', 'tab_label' => __( 'Settings & Tools', 'vigilante' ), 'section' => __( 'Tools', 'vigilante' ), 'anchor' => 'vigilante-section-tools-main', 'label' => __( 'Create Backup', 'vigilante' ), 'label_en' => 'Create Backup', 'keywords' => 'copia seguridad backup crear generar respaldo' ),
+            array( 'tab' => 'tools', 'tab_label' => __( 'Settings & Tools', 'vigilante' ), 'section' => __( 'Tools', 'vigilante' ), 'anchor' => 'vigilante-section-tools-main', 'label' => __( 'Database Backup', 'vigilante' ), 'label_en' => 'Database Backup', 'keywords' => 'base datos database db mysql copia seguridad backup respaldo tablas exportar' ),
+        );
+    }
+
+    /**
      * Enqueue admin assets
      *
      * @param string $hook Current admin page.
@@ -987,6 +1095,8 @@ class Vigilante_Admin {
             'nonce'         => wp_create_nonce( 'vigilante_admin_nonce' ),
             'currentUserId' => get_current_user_id(),
             'logoutUrl'     => wp_logout_url( wp_login_url() ),
+            'adminUrl'      => admin_url( 'admin.php?page=vigilante' ),
+            'searchIndex'   => $this->get_search_index(),
             'underAttack'   => array(
                 'active'    => ( new Vigilante_Under_Attack( $this->settings, $this->activity_log ) )->is_active(),
                 'remaining' => ( new Vigilante_Under_Attack( $this->settings, $this->activity_log ) )->get_remaining_time(),
@@ -1112,7 +1222,8 @@ class Vigilante_Admin {
                 'logUaLabel'                   => __( 'UA:', 'vigilante' ),
                 'logWhitelist'                 => __( 'Whitelist', 'vigilante' ),
                 'logBlacklist'                 => __( 'Blacklist', 'vigilante' ),
-                'logExtraData'                 => __( 'Extra Data', 'vigilante' ),
+                'logInWhitelist'               => __( 'In whitelist', 'vigilante' ),
+                'logInBlacklist'               => __( 'In blacklist', 'vigilante' ),
                 'logAdded'                     => __( 'Added!', 'vigilante' ),
                 'logErrorAddingToList'         => __( 'Error adding to list', 'vigilante' ),
                 'logRequestFailed'             => __( 'Request failed', 'vigilante' ),
@@ -1133,6 +1244,13 @@ class Vigilante_Admin {
                 'downloadBackup'               => __( 'Download Backup (.zip)', 'vigilante' ),
                 /* translators: %d: number of tables */
                 'tablesCount'                  => __( '%d tables', 'vigilante' ),
+                /* translators: 1: table count, 2: human-readable size */
+                'dbTablesTotal'                => __( '%1$d tables total (%2$s)', 'vigilante' ),
+                /* translators: 1: selected count, 2: human-readable size */
+                'dbTablesSelected'             => __( '%1$d tables selected (%2$s)', 'vigilante' ),
+                // Settings search strings
+                'searchNoResults'              => __( 'No matching settings found.', 'vigilante' ),
+                'searchInTab'                  => __( 'in', 'vigilante' ),
                 // Modules string
                 /* translators: 1: enabled count, 2: total count */
                 'modulesEnabled'               => __( '%1$d / %2$d modules enabled', 'vigilante' ),
@@ -1290,11 +1408,21 @@ class Vigilante_Admin {
         }
         ?>
         <div class="wrap vigilante-admin-wrap">
-            <h1 class="vigilante-page-title">
-                <img src="<?php echo esc_url( VIGILANTE_ASSETS_URL . 'images/icon.png' ); ?>" alt="Vigilante" class="vigilante-title-icon">
-                <?php esc_html_e( 'Vigilant', 'vigilante' ); ?>
-                <span class="vigilante-version">v<?php echo esc_html( VIGILANTE_VERSION ); ?></span>
-            </h1>
+            <div class="vigilante-header-row">
+                <h1 class="vigilante-page-title">
+                    <img src="<?php echo esc_url( VIGILANTE_ASSETS_URL . 'images/icon.png' ); ?>" alt="Vigilante" class="vigilante-title-icon">
+                    <?php esc_html_e( 'Vigilant', 'vigilante' ); ?>
+                    <span class="vigilante-version">v<?php echo esc_html( VIGILANTE_VERSION ); ?></span>
+                </h1>
+                <div class="vigilante-search-wrapper">
+                    <div class="vigilante-search-input-wrap">
+                        <span class="vigilante-search-icon dashicons dashicons-search" aria-hidden="true"></span>
+                        <input type="search" id="vigilante-settings-search" class="vigilante-settings-search" placeholder="<?php esc_attr_e( 'Search settings…', 'vigilante' ); ?>" autocomplete="off">
+                        <span class="vigilante-search-shortcut" aria-hidden="true">/</span>
+                    </div>
+                    <div id="vigilante-settings-search-results" class="vigilante-search-results" hidden role="listbox"></div>
+                </div>
+            </div>
 
             <?php $this->render_tabs(); ?>
 
@@ -1588,7 +1716,7 @@ class Vigilante_Admin {
         ?>
 
         <!-- Notification Settings -->
-        <div class="vigilante-settings-section vigilante-notification-section">
+        <div id="vigilante-section-tools-notifications" class="vigilante-settings-section vigilante-notification-section">
             <h2><?php esc_html_e( 'Notification settings', 'vigilante' ); ?></h2>
             <p><?php esc_html_e( 'Configure who receives all administrative email notifications from Vigilant. Individual notifications are enabled in their respective tabs.', 'vigilante' ); ?></p>
 
@@ -1744,7 +1872,7 @@ class Vigilante_Admin {
             </div>
         </div>
 
-        <h2 class="vigilante-tools-heading"><?php esc_html_e( 'Tools', 'vigilante' ); ?></h2>
+        <h2 id="vigilante-section-tools-main" class="vigilante-tools-heading"><?php esc_html_e( 'Tools', 'vigilante' ); ?></h2>
 
         <div class="vigilante-tools-grid">
             <div class="vigilante-tool-card">
@@ -1832,7 +1960,7 @@ class Vigilante_Admin {
         $options = $this->settings->get_section( 'firewall' );
         ?>
         <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="firewall" <?php echo $is_disabled ? 'inert' : ''; ?>>
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-firewall-main" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Firewall Protection', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -2054,7 +2182,7 @@ class Vigilante_Admin {
                 </table>
             </div>
 
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-firewall-server" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Server Protection', 'vigilante' ); ?>
                     <span class="vigilante-method-badge htaccess"><?php esc_html_e( 'HTACCESS', 'vigilante' ); ?></span>
@@ -2068,24 +2196,6 @@ class Vigilante_Admin {
                             <label>
                                 <input type="checkbox" name="firewall[disable_directory_browsing]" value="1" <?php checked( ! empty( $options['disable_directory_browsing'] ) ); ?>>
                                 <?php esc_html_e( 'Disable directory listing (Options -Indexes)', 'vigilante' ); ?>
-                            </label>
-                        </td>
-                    </tr>
-                    <tr>
-                        <th scope="row"><?php esc_html_e( 'Server Signature', 'vigilante' ); ?></th>
-                        <td>
-                            <label>
-                                <input type="checkbox" name="firewall[hide_server_signature]" value="1" <?php checked( ! empty( $options['hide_server_signature'] ) ); ?>>
-                                <?php esc_html_e( 'Hide server signature (ServerSignature Off)', 'vigilante' ); ?>
-                            </label>
-                        </td>
-                    </tr>
-                    <tr>
-                        <th scope="row"><?php esc_html_e( 'Remove Fingerprinting Headers', 'vigilante' ); ?></th>
-                        <td>
-                            <label>
-                                <input type="checkbox" name="firewall[remove_fingerprinting_headers]" value="1" <?php checked( ! empty( $options['remove_fingerprinting_headers'] ) ); ?>>
-                                <?php esc_html_e( 'Remove X-Powered-By and Server headers', 'vigilante' ); ?>
                             </label>
                         </td>
                     </tr>
@@ -2158,7 +2268,7 @@ class Vigilante_Admin {
         $lockouts = $this->database->get_active_lockouts();
         ?>
         <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="login_security" <?php echo $is_disabled ? 'inert' : ''; ?>>
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-login-main" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Login Protection', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -2695,7 +2805,7 @@ class Vigilante_Admin {
         $options = $this->settings->get_section( 'security_headers' );
         ?>
         <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="security_headers" <?php echo $is_disabled ? 'inert' : ''; ?>>
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-headers-main" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Security Headers', 'vigilante' ); ?>
                     <span class="vigilante-method-badge htaccess"><?php esc_html_e( 'HTACCESS', 'vigilante' ); ?></span>
@@ -2791,6 +2901,29 @@ class Vigilante_Admin {
                         </td>
                     </tr>
                 </table>
+
+                <h3><?php esc_html_e( 'Server Identity', 'vigilante' ); ?></h3>
+                <p class="description"><?php esc_html_e( 'Hide identifying information that servers expose in responses.', 'vigilante' ); ?></p>
+                <table class="form-table">
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Server Signature', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="security_headers[hide_server_signature]" value="1" <?php checked( ! empty( $options['hide_server_signature'] ) ); ?>>
+                                <?php esc_html_e( 'Hide server signature (ServerSignature Off)', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><?php esc_html_e( 'Remove Fingerprinting Headers', 'vigilante' ); ?></th>
+                        <td>
+                            <label>
+                                <input type="checkbox" name="security_headers[remove_fingerprinting_headers]" value="1" <?php checked( ! empty( $options['remove_fingerprinting_headers'] ) ); ?>>
+                                <?php esc_html_e( 'Remove X-Powered-By and Server headers', 'vigilante' ); ?>
+                            </label>
+                        </td>
+                    </tr>
+                </table>
             </div>
 
             <p class="submit vigilante-submit-buttons">
@@ -2818,7 +2951,7 @@ class Vigilante_Admin {
         $options = $this->settings->get_section( 'rest_api_security' );
         ?>
         <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="rest_api_security" <?php echo $is_disabled ? 'inert' : ''; ?>>
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-rest-api-main" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'REST API Security', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -2889,7 +3022,7 @@ class Vigilante_Admin {
         <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="user_security" <?php echo $is_disabled ? 'inert' : ''; ?>>
             
             <!-- Username & Password Protection -->
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-users-password" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Username & password protection', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -2945,7 +3078,7 @@ class Vigilante_Admin {
             </div>
 
             <!-- Admin Monitoring -->
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-users-admin-monitoring" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Admin monitoring', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -3003,7 +3136,7 @@ class Vigilante_Admin {
             </div>
 
             <!-- Registration Approval -->
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-users-registration" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Registration approval', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -3042,7 +3175,7 @@ class Vigilante_Admin {
             </div>
 
             <!-- Session Limits -->
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-users-sessions" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Session limits', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -3089,7 +3222,7 @@ class Vigilante_Admin {
             </div>
 
             <!-- Password Expiration -->
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-users-password-exp" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Password expiration', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -3159,7 +3292,7 @@ class Vigilante_Admin {
             </div>
 
             <!-- Email Verification -->
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-users-email-verify" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Email verification', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -3547,7 +3680,7 @@ class Vigilante_Admin {
         ?>
         <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="wp_hardening" <?php echo $is_disabled ? 'inert' : ''; ?>>
             <!-- Database Hardening (outside form save flow - uses its own AJAX action) -->
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-hardening-database" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Database Hardening', 'vigilante' ); ?>
                     <span class="vigilante-method-badge database"><?php esc_html_e( 'Database', 'vigilante' ); ?></span>
@@ -3617,7 +3750,7 @@ class Vigilante_Admin {
             </div>
 
             <!-- wp-config Security -->
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-hardening-wpconfig" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'wp-config.php Security', 'vigilante' ); ?>
                     <span class="vigilante-method-badge config"><?php esc_html_e( 'WP-CONFIG', 'vigilante' ); ?></span>
@@ -3667,7 +3800,7 @@ class Vigilante_Admin {
             </div>
 
             <!-- Comment Security -->
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-hardening-comments" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Comment Security', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -3727,7 +3860,7 @@ class Vigilante_Admin {
             </div>
 
             <!-- Head Cleaner -->
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-hardening-headers" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Header Cleanup', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -3785,7 +3918,7 @@ class Vigilante_Admin {
             </div>
 
             <!-- Feed Manager -->
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-hardening-rss" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'RSS Feed Settings', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -3843,7 +3976,7 @@ class Vigilante_Admin {
         $options = $this->settings->get_section( 'activity_log' );
         ?>
         <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="activity_log" <?php echo $is_disabled ? 'inert' : ''; ?>>
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-audit-settings" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'Security Audit Settings', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -3925,7 +4058,7 @@ class Vigilante_Admin {
             </p>
         </form>
 
-        <div class="vigilante-settings-section">
+        <div id="vigilante-section-audit-recent" class="vigilante-settings-section">
             <h2><?php esc_html_e( 'Recent Activity', 'vigilante' ); ?></h2>
 
             <?php
@@ -3952,6 +4085,12 @@ class Vigilante_Admin {
                 'warning'  => __( 'Warning', 'vigilante' ),
                 'critical' => __( 'Critical', 'vigilante' ),
             );
+
+            $firewall_options = $this->settings->get_section( 'firewall' );
+            $ip_whitelist = $firewall_options['ip_whitelist'] ?? array();
+            $ip_blacklist = $firewall_options['ip_blacklist'] ?? array();
+            $ua_whitelist = $firewall_options['ua_whitelist'] ?? array();
+            $ua_blacklist = $firewall_options['ua_blacklist'] ?? array();
             ?>
 
             <div class="vigilante-log-filters">
@@ -4032,25 +4171,26 @@ class Vigilante_Admin {
                         ?>
                         <tr><td colspan="8"><?php esc_html_e( 'No log entries found.', 'vigilante' ); ?></td></tr>
                     <?php else : ?>
-                        <?php foreach ( $logs as $log ) : 
-                            $extra_data = ! empty( $log->extra_data ) ? json_decode( $log->extra_data, true ) : array();
-                            if ( ! is_array( $extra_data ) ) {
-                                $extra_data = array();
-                            }
+                        <?php foreach ( $logs as $log ) :
                             $request_method = isset( $log->request_method ) ? $log->request_method : '';
                             // Prepare details as a simple object
+                            $ip_val = (string) ( $log->ip_address ?? '' );
+                            $ua_val = (string) ( $log->user_agent ?? '' );
                             $details = array(
-                                'id'             => (int) $log->id,
-                                'type'           => (string) ( $log->event_type ?? '' ),
-                                'action'         => (string) ( $log->event_action ?? '' ),
-                                'message'        => (string) ( $log->event_message ?? '' ),
-                                'user'           => (string) ( $log->user_login ?? '' ),
-                                'ip'             => (string) ( $log->ip_address ?? '' ),
-                                'user_agent'     => (string) ( $log->user_agent ?? '' ),
-                                'request_method' => (string) $request_method,
-                                'date'           => (string) ( $log->created_at ?? '' ),
-                                'severity'       => (string) ( $log->severity ?? 'info' ),
-                                'extra'          => $extra_data,
+                                'id'                 => (int) $log->id,
+                                'type'               => (string) ( $log->event_type ?? '' ),
+                                'action'             => (string) ( $log->event_action ?? '' ),
+                                'message'            => (string) ( $log->event_message ?? '' ),
+                                'user'               => (string) ( $log->user_login ?? '' ),
+                                'ip'                 => $ip_val,
+                                'user_agent'         => $ua_val,
+                                'request_method'     => (string) $request_method,
+                                'date'               => (string) ( $log->created_at ?? '' ),
+                                'severity'           => (string) ( $log->severity ?? 'info' ),
+                                'is_ip_whitelisted'  => ( '' !== $ip_val && in_array( $ip_val, $ip_whitelist, true ) ),
+                                'is_ip_blacklisted'  => ( '' !== $ip_val && in_array( $ip_val, $ip_blacklist, true ) ),
+                                'is_ua_whitelisted'  => ( '' !== $ua_val && in_array( $ua_val, $ua_whitelist, true ) ),
+                                'is_ua_blacklisted'  => ( '' !== $ua_val && in_array( $ua_val, $ua_blacklist, true ) ),
                             );
                             $display_type = isset( $type_labels[ $log->event_type ] ) ? $type_labels[ $log->event_type ] : $log->event_type;
                             $display_severity = isset( $severity_labels[ $log->severity ] ) ? $severity_labels[ $log->severity ] : $log->severity;
@@ -4110,7 +4250,7 @@ class Vigilante_Admin {
         }
         ?>
         <form class="vigilante-settings-form <?php echo $is_disabled ? 'vigilante-form-disabled' : ''; ?>" data-section="file_integrity" <?php echo $is_disabled ? 'inert' : ''; ?>>
-            <div class="vigilante-settings-section">
+            <div id="vigilante-section-fi-monitoring" class="vigilante-settings-section">
                 <h2>
                     <?php esc_html_e( 'File Integrity Monitoring', 'vigilante' ); ?>
                     <span class="vigilante-method-badge php"><?php esc_html_e( 'PHP', 'vigilante' ); ?></span>
@@ -4234,7 +4374,7 @@ class Vigilante_Admin {
         <div id="vigilante-scan-results" class="vigilante-settings-section" style="display:none;"></div>
 
         <?php if ( $last_scan ) : ?>
-        <div class="vigilante-settings-section">
+        <div id="vigilante-section-fi-last-scan" class="vigilante-settings-section">
             <h2><?php esc_html_e( 'Last Scan Results', 'vigilante' ); ?></h2>
             <p>
                 <?php
@@ -4521,7 +4661,7 @@ class Vigilante_Admin {
         <?php endif; ?>
 
         <?php if ( ! empty( $ignored_files ) ) : ?>
-        <div class="vigilante-settings-section">
+        <div id="vigilante-section-fi-ignored" class="vigilante-settings-section">
             <h2><?php esc_html_e( 'Ignored Files', 'vigilante' ); ?></h2>
             <p class="description"><?php esc_html_e( 'These files are excluded from scan results and email notifications. They will still be scanned but any findings will be hidden.', 'vigilante' ); ?></p>
             <div class="vigilante-paginated-section">

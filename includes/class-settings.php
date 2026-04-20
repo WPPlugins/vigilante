@@ -102,8 +102,6 @@ class Vigilante_Settings {
                 
                 // File protection (htaccess-based)
                 'disable_directory_browsing' => true,
-                'hide_server_signature'      => true,
-                'remove_fingerprinting_headers' => true,
                 'protect_wp_config'          => true,
                 'protect_htaccess'           => true,
                 'protect_wp_includes'        => true,
@@ -183,6 +181,10 @@ class Vigilante_Settings {
                 'force_https'               => true,
                 'redirect_http_to_https'    => true,
                 'fix_mixed_content'         => true,
+
+                // Server Protection (moved from firewall in v2.0.0)
+                'hide_server_signature'         => true,
+                'remove_fingerprinting_headers' => true,
             ),
 
             // Login Security settings

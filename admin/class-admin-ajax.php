@@ -266,6 +266,23 @@ trait Vigilante_Admin_Ajax {
         $logs = $this->activity_log->get_logs( $args );
         $total = $this->activity_log->get_logs_count( $args );
 
+        // Attach firewall list flags so the popup can show "In whitelist"/"In blacklist"
+        // states when users paginate or filter without reloading the page.
+        $firewall_options = $this->settings->get_section( 'firewall' );
+        $ip_whitelist     = $firewall_options['ip_whitelist'] ?? array();
+        $ip_blacklist     = $firewall_options['ip_blacklist'] ?? array();
+        $ua_whitelist     = $firewall_options['ua_whitelist'] ?? array();
+        $ua_blacklist     = $firewall_options['ua_blacklist'] ?? array();
+
+        foreach ( $logs as $log ) {
+            $ip_val = (string) ( $log->ip_address ?? '' );
+            $ua_val = (string) ( $log->user_agent ?? '' );
+            $log->is_ip_whitelisted = ( '' !== $ip_val && in_array( $ip_val, $ip_whitelist, true ) );
+            $log->is_ip_blacklisted = ( '' !== $ip_val && in_array( $ip_val, $ip_blacklist, true ) );
+            $log->is_ua_whitelisted = ( '' !== $ua_val && in_array( $ua_val, $ua_whitelist, true ) );
+            $log->is_ua_blacklisted = ( '' !== $ua_val && in_array( $ua_val, $ua_blacklist, true ) );
+        }
+
         wp_send_json_success( array(
             'logs'  => $logs,
             'total' => $total,
