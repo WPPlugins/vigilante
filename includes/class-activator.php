@@ -285,6 +285,11 @@ class Vigilante_Activator {
         if ( ! wp_next_scheduled( 'vigilante_hourly_checks' ) ) {
             wp_schedule_event( time(), 'hourly', 'vigilante_hourly_checks' );
         }
+
+        // Weekly security analyzer scan
+        if ( ! wp_next_scheduled( 'vigilante_analyzer_weekly_scan' ) ) {
+            wp_schedule_event( time() + DAY_IN_SECONDS, 'weekly', 'vigilante_analyzer_weekly_scan' );
+        }
     }
 
     /**

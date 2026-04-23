@@ -3,7 +3,7 @@
  * Plugin Name: Vigilant
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Complete security solution for WordPress. Firewall, 2FA, security headers, login protection, file integrity monitoring, activity logging and more.
- * Version: 2.0.0
+ * Version: 2.1.0
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * Text Domain: vigilante
@@ -24,7 +24,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants
  */
-define( 'VIGILANTE_VERSION', '2.0.0' );
+define( 'VIGILANTE_VERSION', '2.1.0' );
 define( 'VIGILANTE_PLUGIN_FILE', __FILE__ );
 define( 'VIGILANTE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'VIGILANTE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -135,11 +135,16 @@ function vigilante_load_plugin() {
     require_once VIGILANTE_INCLUDES_DIR . 'class-under-attack.php';
     require_once VIGILANTE_INCLUDES_DIR . 'class-database-backup.php';
     require_once VIGILANTE_INCLUDES_DIR . 'class-database-prefix.php';
+    require_once VIGILANTE_INCLUDES_DIR . 'class-security-analyzer.php';
 
     // Load admin classes
     if ( is_admin() ) {
+        require_once VIGILANTE_ADMIN_DIR . 'class-admin-analyzer-ajax.php';
         require_once VIGILANTE_ADMIN_DIR . 'class-admin.php';
     }
+
+    // Weekly Security Analyzer cron (registered even outside admin so it fires on cron hit).
+    add_action( 'vigilante_analyzer_weekly_scan', 'vigilante_run_analyzer_cron' );
 
     // Initialize core components only - modules will be initialized at init
     add_action( 'init', 'vigilante_init_plugin', 1 );
@@ -404,6 +409,31 @@ final class Vigilante_Main {
 
         wp_send_json_success();
     }
+}
+
+/**
+ * Cron handler for the weekly Security Analyzer scan.
+ *
+ * Resolves the shared Vigilante_Security_Analyzer (lazily; no cost when the
+ * cron is not firing) and lets it run the scan + regression email logic.
+ */
+function vigilante_run_analyzer_cron() {
+    if ( ! class_exists( 'Vigilante_Security_Analyzer' ) ) {
+        require_once VIGILANTE_INCLUDES_DIR . 'class-security-analyzer.php';
+    }
+    if ( ! class_exists( 'Vigilante_Settings' ) ) {
+        require_once VIGILANTE_INCLUDES_DIR . 'class-settings.php';
+    }
+
+    $settings     = new Vigilante_Settings();
+    $activity_log = null;
+    if ( class_exists( 'Vigilante_Activity_Log' ) && class_exists( 'Vigilante_Database' ) ) {
+        $database     = new Vigilante_Database();
+        $activity_log = new Vigilante_Activity_Log( $settings, $database );
+    }
+
+    $analyzer = new Vigilante_Security_Analyzer( $settings, $activity_log );
+    $analyzer->cron_weekly_scan();
 }
 
 /**

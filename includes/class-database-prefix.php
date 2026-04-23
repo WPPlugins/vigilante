@@ -426,7 +426,10 @@ class Vigilante_Database_Prefix {
             foreach ( $metas as $meta ) {
                 $new_meta_key = $this->new_prefix . substr( $meta->meta_key, strlen( $this->old_prefix ) );
 
-                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Prefix migration requires updating meta_key values
+                // Prefix migration has to rewrite meta_key values by definition — the slow-query
+                // rule does not apply here. Disable around the whole statement so the sniff
+                // catches both the call and the 'meta_key' array literal inside it.
+                // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.SlowDBQuery.slow_db_query_meta_key
                 $this->wpdb->update(
                     $usermeta_table,
                     array( 'meta_key' => $new_meta_key ),
@@ -434,6 +437,7 @@ class Vigilante_Database_Prefix {
                     array( '%s' ),
                     array( '%d' )
                 );
+                // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.SlowDBQuery.slow_db_query_meta_key
             }
         }
     }

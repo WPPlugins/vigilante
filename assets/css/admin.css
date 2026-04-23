@@ -2500,3 +2500,962 @@
     opacity: 0.6;
     pointer-events: none;
 }
+
+/* =========================================================================
+   Security Analyzer (Dashboard widget) — 2.1.0
+   ========================================================================= */
+
+.vigilante-analyzer {
+    background: #fff;
+    border: 1px solid #dcdcde;
+    border-radius: 8px;
+    margin: 20px 0;
+    padding: 20px 24px 16px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+/* -------- Header (title + description + last-scan + action button) -------- */
+
+.vigilante-analyzer-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    margin-bottom: 18px;
+}
+
+.vigilante-analyzer-title {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.vigilante-analyzer-title h2 {
+    margin: 0 0 4px;
+    font-size: 18px;
+    line-height: 1.3;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.vigilante-analyzer-title h2 .dashicons {
+    color: #2271b1;
+    font-size: 22px;
+    width: 22px;
+    height: 22px;
+}
+
+.vigilante-analyzer-title .description {
+    margin: 0 0 6px;
+    color: #50575e;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.vigilante-analyzer-last-scan {
+    margin: 0;
+    font-size: 12px;
+    color: #646970;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.vigilante-analyzer-last-scan .dashicons {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+    color: #8c8f94;
+}
+
+.vigilante-analyzer-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.vigilante-analyzer-actions .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    line-height: 1;
+}
+
+.vigilante-analyzer-actions .button .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    line-height: 1;
+    margin: 0;
+}
+
+/* -------- Summary (score card + counts + sparkline) -------- */
+
+.vigilante-analyzer-summary {
+    display: grid;
+    grid-template-columns: minmax(220px, 1fr) minmax(220px, 1fr) minmax(220px, 1.2fr);
+    gap: 14px;
+    align-items: stretch;
+    margin-bottom: 18px;
+}
+
+.vigilante-analyzer-score-card,
+.vigilante-analyzer-counts,
+.vigilante-analyzer-sparkline-wrap {
+    background: #f6f7f7;
+    border: 1px solid #e2e4e7;
+    border-radius: 8px;
+    padding: 14px 16px;
+    min-height: 110px;
+    display: flex;
+    align-items: center;
+}
+
+/* Score card: circle + meta, centered as a single block */
+.vigilante-analyzer-score-card {
+    gap: 16px;
+    justify-content: center;
+}
+
+.vigilante-analyzer-score-card .vigilante-score-circle {
+    flex-shrink: 0;
+}
+
+.vigilante-analyzer-score-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.vigilante-analyzer-score-label {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #646970;
+}
+
+/* Quality tag pill (Excellent/Good/Fair/Poor/Critical) */
+.vigilante-analyzer-quality-tag {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    width: fit-content;
+    border: 1px solid transparent;
+}
+
+.vigilante-analyzer-quality-a {
+    background: #e8f5e9;
+    border-color: #a5d6a7;
+    color: #2e7d32;
+}
+
+.vigilante-analyzer-quality-b {
+    background: #e3f2fd;
+    border-color: #90caf9;
+    color: #1565c0;
+}
+
+.vigilante-analyzer-quality-c {
+    background: #fff3e0;
+    border-color: #ffcc80;
+    color: #e65100;
+}
+
+.vigilante-analyzer-quality-d {
+    background: #ffebee;
+    border-color: #ef9a9a;
+    color: #c62828;
+}
+
+.vigilante-analyzer-quality-e {
+    background: #fce4ec;
+    border-color: #f48fb1;
+    color: #880e4f;
+}
+
+/* Counts: 3 inline pass/warn/fail stats */
+.vigilante-analyzer-counts {
+    justify-content: space-around;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.vigilante-analyzer-count {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-width: 60px;
+    padding: 4px 6px;
+}
+
+.vigilante-analyzer-count .dashicons {
+    font-size: 22px;
+    width: 22px;
+    height: 22px;
+    line-height: 1;
+}
+
+.vigilante-analyzer-count strong {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: #1d2327;
+    font-variant-numeric: tabular-nums;
+}
+
+.vigilante-analyzer-count-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #646970;
+    font-weight: 600;
+}
+
+.vigilante-analyzer-count--pass .dashicons {
+    color: #2e7d32;
+}
+
+.vigilante-analyzer-count--warn .dashicons {
+    color: #ff9800;
+}
+
+.vigilante-analyzer-count--fail .dashicons {
+    color: #c62828;
+}
+
+/* Sparkline (trend) */
+.vigilante-analyzer-sparkline-wrap {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    justify-content: center;
+}
+
+.vigilante-analyzer-sparkline-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.vigilante-analyzer-sparkline-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: #646970;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+/* Score delta chip next to the label */
+.vigilante-analyzer-delta {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    padding: 1px 6px;
+    border-radius: 999px;
+    line-height: 1.4;
+    background: #f0f0f1;
+    color: #50575e;
+}
+
+.vigilante-analyzer-delta .dashicons {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+    line-height: 1;
+}
+
+.vigilante-analyzer-delta--up {
+    background: #e8f5e9;
+    color: #2e7d32;
+}
+
+.vigilante-analyzer-delta--down {
+    background: #ffebee;
+    color: #c62828;
+}
+
+.vigilante-analyzer-delta--flat {
+    background: #f0f0f1;
+    color: #646970;
+}
+
+/* Placeholder variant shown when we don't yet have 3+ scans */
+.vigilante-analyzer-sparkline-wrap--placeholder {
+    gap: 8px;
+}
+
+.vigilante-analyzer-sparkline-hint {
+    margin: 0;
+    font-size: 12px;
+    color: #646970;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    line-height: 1.45;
+}
+
+.vigilante-analyzer-sparkline-hint .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    color: #8c8f94;
+}
+
+.vigilante-analyzer-sparkline {
+    display: block;
+    width: 100%;
+    height: 60px;
+    color: #2271b1;
+}
+
+.vigilante-analyzer-sparkline path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+}
+
+.vigilante-analyzer-sparkline .vigilante-analyzer-sparkline-fill {
+    fill: currentColor;
+    opacity: 0.08;
+    stroke: none;
+}
+
+.vigilante-analyzer-sparkline circle {
+    fill: currentColor;
+}
+
+/* -------- Toggle to show detailed breakdown -------- */
+
+.vigilante-analyzer-toggle-row {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 8px;
+}
+
+.vigilante-analyzer-toggle {
+    background: none;
+    border: none;
+    color: #2271b1;
+    cursor: pointer;
+    font-size: 13px;
+    padding: 4px 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
+}
+
+.vigilante-analyzer-toggle:hover {
+    color: #135e96;
+    text-decoration: underline;
+}
+
+.vigilante-analyzer-toggle-chevron {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(45deg);
+    transition: transform 0.2s ease;
+    margin-bottom: 2px;
+}
+
+.vigilante-analyzer-toggle[aria-expanded="true"] .vigilante-analyzer-toggle-chevron {
+    transform: rotate(-135deg);
+    margin-bottom: -2px;
+}
+
+/* -------- Details (categories + weekly settings) -------- */
+
+.vigilante-analyzer-details {
+    border-top: 1px solid #e2e4e7;
+    padding-top: 16px;
+    margin-top: 4px;
+}
+
+.vigilante-analyzer-details[hidden] {
+    display: none;
+}
+
+/* -------- Category accordion (<details> / <summary>) -------- */
+
+.vigilante-analyzer-category {
+    margin: 0 0 10px;
+    border: 1px solid #e2e4e7;
+    border-radius: 8px;
+    background: #fdfdfd;
+    overflow: hidden;
+}
+
+.vigilante-analyzer-category[open] {
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.vigilante-analyzer-category-summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 12px 14px;
+    display: grid;
+    grid-template-columns:
+        16px                                   /* chevron */
+        minmax(120px, 1fr)                     /* label */
+        auto                                   /* quality pill */
+        auto                                   /* state counts */
+        auto                                   /* score */
+        140px;                                 /* bar */
+    align-items: center;
+    gap: 12px;
+    user-select: none;
+}
+
+.vigilante-analyzer-category-summary::-webkit-details-marker {
+    display: none;
+}
+
+.vigilante-analyzer-category-chevron {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-right: 1.5px solid #646970;
+    border-bottom: 1.5px solid #646970;
+    transform: rotate(-45deg);
+    transition: transform 0.15s ease;
+    margin-left: 2px;
+}
+
+.vigilante-analyzer-category[open] .vigilante-analyzer-category-chevron {
+    transform: rotate(45deg);
+}
+
+.vigilante-analyzer-category-label {
+    font-weight: 600;
+    color: #1d2327;
+    font-size: 13px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vigilante-analyzer-category-quality {
+    font-size: 11px;
+    padding: 2px 8px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* State-count chips */
+.vigilante-analyzer-category-states {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+}
+
+.vigilante-analyzer-category-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: #50575e;
+}
+
+.vigilante-analyzer-category-state .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    line-height: 1;
+}
+
+.vigilante-analyzer-category-state--pass .dashicons {
+    color: #2e7d32;
+}
+
+.vigilante-analyzer-category-state--warn .dashicons {
+    color: #ff9800;
+}
+
+.vigilante-analyzer-category-state--fail .dashicons {
+    color: #c62828;
+}
+
+.vigilante-analyzer-category-score {
+    font-variant-numeric: tabular-nums;
+    color: #1d2327;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.vigilante-analyzer-category-score-sep {
+    color: #8c8f94;
+    font-weight: 400;
+    margin: 0 1px;
+}
+
+.vigilante-analyzer-category-score-unit {
+    font-size: 11px;
+    text-transform: uppercase;
+    color: #8c8f94;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    margin-left: 2px;
+}
+
+/* Category progress bar */
+.vigilante-analyzer-category-bar {
+    display: block;
+    height: 8px;
+    background: #eaeaec;
+    border-radius: 4px;
+    overflow: hidden;
+    width: 100%;
+}
+
+.vigilante-analyzer-category-bar-fill {
+    display: block;
+    height: 100%;
+    background: #8c8f94;
+    transition: width 0.3s ease, background 0.2s ease;
+}
+
+.vigilante-analyzer-category-bar-fill--a {
+    background: #4caf50;
+}
+
+.vigilante-analyzer-category-bar-fill--b {
+    background: #2196f3;
+}
+
+.vigilante-analyzer-category-bar-fill--c {
+    background: #ff9800;
+}
+
+.vigilante-analyzer-category-bar-fill--d {
+    background: #f44336;
+}
+
+.vigilante-analyzer-category-bar-fill--e {
+    background: #c2185b;
+}
+
+/* Informational category (Reputation / DNSBL): no score, no colored bar */
+.vigilante-analyzer-category--info {
+    background: #fafbfe;
+    border-color: #d3e0ee;
+}
+
+.vigilante-analyzer-category--info[open] {
+    background: #fff;
+}
+
+.vigilante-analyzer-quality-info {
+    background: #e3f2fd;
+    border-color: #90caf9;
+    color: #1565c0;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.vigilante-analyzer-quality-info .dashicons {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+    line-height: 1;
+}
+
+.vigilante-analyzer-category-state--info .dashicons {
+    color: #2271b1;
+}
+
+.vigilante-analyzer-category-score--info {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    font-weight: 600;
+    color: #8c8f94;
+}
+
+/* Info-only category state label: "All clear" / "N findings" (replaces the old
+   dashed empty bar so the widget reads positively when nothing is wrong). */
+.vigilante-analyzer-category-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    justify-self: end;
+    grid-column: 6 / 7;              /* span the slot where the progress bar lives */
+    white-space: nowrap;
+    line-height: 1.4;
+}
+
+.vigilante-analyzer-category-status .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    line-height: 1;
+}
+
+.vigilante-analyzer-category-status--clear {
+    background: #e8f5e9;
+    color: #2e7d32;
+    border: 1px solid #a5d6a7;
+}
+
+.vigilante-analyzer-category-status--clear .dashicons {
+    color: #2e7d32;
+}
+
+.vigilante-analyzer-category-status--attention {
+    background: #fff3e0;
+    color: #ad5b00;
+    border: 1px solid #ffcc80;
+}
+
+.vigilante-analyzer-category-status--attention .dashicons {
+    color: #ff9800;
+}
+
+.vigilante-analyzer-check--info .vigilante-analyzer-check-icon {
+    color: #2271b1;
+}
+
+/* -------- Check rows inside a category -------- */
+
+.vigilante-analyzer-check-list {
+    margin: 0;
+    padding: 0 14px 12px;
+    list-style: none;
+    border-top: 1px dashed #e2e4e7;
+}
+
+.vigilante-analyzer-check-empty {
+    padding: 16px 0;
+    text-align: center;
+    color: #646970;
+    font-size: 13px;
+    font-style: italic;
+}
+
+.vigilante-analyzer-check {
+    display: grid;
+    grid-template-columns: 22px 1fr auto;
+    gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid #f1f1f2;
+    align-items: start;
+}
+
+.vigilante-analyzer-check:last-child {
+    border-bottom: 0;
+}
+
+.vigilante-analyzer-check-icon {
+    width: 20px;
+    height: 20px;
+    font-size: 20px;
+    line-height: 20px;
+    text-align: center;
+}
+
+.vigilante-analyzer-check--pass .vigilante-analyzer-check-icon {
+    color: #2e7d32;
+}
+
+.vigilante-analyzer-check--warn .vigilante-analyzer-check-icon {
+    color: #ff9800;
+}
+
+.vigilante-analyzer-check--fail .vigilante-analyzer-check-icon {
+    color: #c62828;
+}
+
+.vigilante-analyzer-check--info .vigilante-analyzer-check-icon {
+    color: #2271b1;
+}
+
+.vigilante-analyzer-check--skip .vigilante-analyzer-check-icon {
+    color: #8c8f94;
+}
+
+.vigilante-analyzer-check-body {
+    min-width: 0;
+}
+
+.vigilante-analyzer-check-label {
+    font-weight: 600;
+    color: #1d2327;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 13px;
+}
+
+.vigilante-analyzer-check-detail {
+    margin: 3px 0 0;
+    color: #50575e;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.vigilante-analyzer-check-score {
+    font-variant-numeric: tabular-nums;
+    color: #8c8f94;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+}
+
+/* Subtle inline "Go to setting →" (replaces old pill style) */
+.vigilante-analyzer-fix-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: #2271b1;
+    text-decoration: none;
+    line-height: 1.4;
+    margin-top: 4px;
+    font-weight: 500;
+}
+
+.vigilante-analyzer-fix-link:hover,
+.vigilante-analyzer-fix-link:focus {
+    color: #135e96;
+    text-decoration: underline;
+}
+
+.vigilante-analyzer-fix-arrow {
+    font-size: 14px;
+    line-height: 1;
+    transition: transform 0.15s ease;
+}
+
+.vigilante-analyzer-fix-link:hover .vigilante-analyzer-fix-arrow {
+    transform: translateX(2px);
+}
+
+/* -------- Weekly scan settings -------- */
+
+.vigilante-analyzer-weekly {
+    margin-top: 16px;
+    padding: 14px 16px;
+    background: #f6f7f7;
+    border: 1px solid #dcdcde;
+    border-radius: 8px;
+}
+
+.vigilante-analyzer-weekly h3 {
+    font-weight: 600;
+    margin: 0 0 4px;
+    font-size: 14px;
+    color: #1d2327;
+}
+
+.vigilante-analyzer-weekly .description {
+    margin: 0 0 10px;
+    font-size: 13px;
+    color: #50575e;
+    line-height: 1.5;
+}
+
+.vigilante-analyzer-toggle-option {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.vigilante-analyzer-toggle-option + .vigilante-analyzer-toggle-option {
+    margin-top: 8px;
+}
+
+.vigilante-analyzer-status-msg {
+    margin: 10px 0 0;
+    font-size: 12px;
+    color: #646970;
+    min-height: 16px;
+}
+
+.vigilante-analyzer-status-msg.is-error {
+    color: #c62828;
+}
+
+.vigilante-analyzer-status-msg.is-success {
+    color: #2e7d32;
+}
+
+/* -------- Empty state (before first scan) -------- */
+
+.vigilante-analyzer-empty {
+    padding: 18px 14px;
+    text-align: center;
+    color: #646970;
+    background: #fbfbfc;
+    border: 1px dashed #dcdcde;
+    border-radius: 6px;
+    margin: 4px 0 12px;
+    font-size: 13px;
+}
+
+/* -------- Scan button spinner + focus flash -------- */
+
+.vigilante-analyzer-spin {
+    animation: vigilante-analyzer-rotate 1s linear infinite;
+    display: inline-block;
+    vertical-align: middle;
+}
+
+@keyframes vigilante-analyzer-rotate {
+    from { transform: rotate(0deg); }
+    to   { transform: rotate(360deg); }
+}
+
+.vigilante-focus-flash {
+    animation: vigilante-focus-pulse 1.5s ease-out 1;
+    border-radius: 4px;
+}
+
+@keyframes vigilante-focus-pulse {
+    0% {
+        background-color: rgba(255, 193, 7, 0);
+        box-shadow: 0 0 0 0 rgba(255, 193, 7, 0);
+    }
+    20% {
+        background-color: rgba(255, 193, 7, 0.35);
+        box-shadow: 0 0 0 6px rgba(255, 193, 7, 0.25);
+    }
+    60% {
+        background-color: rgba(255, 193, 7, 0.18);
+        box-shadow: 0 0 0 4px rgba(255, 193, 7, 0.12);
+    }
+    100% {
+        background-color: rgba(255, 193, 7, 0);
+        box-shadow: 0 0 0 0 rgba(255, 193, 7, 0);
+    }
+}
+
+/* -------- Responsive -------- */
+
+@media (max-width: 1100px) {
+    .vigilante-analyzer-summary {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .vigilante-analyzer-sparkline-wrap {
+        grid-column: 1 / -1;
+        min-height: 80px;
+    }
+
+    .vigilante-analyzer-sparkline {
+        height: 50px;
+    }
+}
+
+@media (max-width: 900px) {
+    .vigilante-analyzer-category-summary {
+        grid-template-columns:
+            16px                         /* chevron */
+            minmax(0, 1fr)               /* label */
+            auto;                        /* score */
+        grid-template-rows: auto auto;
+        gap: 6px 10px;
+    }
+
+    .vigilante-analyzer-category-quality {
+        grid-column: 2 / 3;
+        grid-row: 2;
+        justify-self: start;
+    }
+
+    .vigilante-analyzer-category-states {
+        grid-column: 3 / 4;
+        grid-row: 2;
+        justify-self: end;
+    }
+
+    .vigilante-analyzer-category-bar {
+        grid-column: 1 / -1;
+        grid-row: 3;
+    }
+
+    .vigilante-analyzer-category-status {
+        grid-column: 3 / 4;
+        grid-row: 1;
+        justify-self: end;
+    }
+}
+
+@media (max-width: 720px) {
+    .vigilante-analyzer {
+        padding: 16px 14px 12px;
+    }
+
+    .vigilante-analyzer-summary {
+        grid-template-columns: 1fr;
+    }
+
+    .vigilante-analyzer-sparkline-wrap {
+        grid-column: auto;
+    }
+
+    .vigilante-analyzer-header {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .vigilante-analyzer-actions {
+        justify-content: flex-start;
+    }
+}
+
+@media (max-width: 600px) {
+    .vigilante-analyzer-score-card {
+        flex-direction: column;
+        text-align: center;
+        gap: 10px;
+    }
+
+    .vigilante-analyzer-score-meta {
+        align-items: center;
+    }
+
+    .vigilante-analyzer-counts {
+        justify-content: space-between;
+    }
+
+    .vigilante-analyzer-check {
+        grid-template-columns: 20px 1fr;
+    }
+
+    .vigilante-analyzer-check-score {
+        grid-column: 2 / -1;
+    }
+}

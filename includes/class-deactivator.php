@@ -145,6 +145,7 @@ class Vigilante_Deactivator {
             'vigilante_hourly_checks',
             'vigilante_file_integrity_scan',
             'vigilante_password_expiry_reminder',
+            'vigilante_analyzer_weekly_scan',
         );
 
         foreach ( $events as $event ) {
@@ -159,6 +160,7 @@ class Vigilante_Deactivator {
         wp_unschedule_hook( 'vigilante_hourly_checks' );
         wp_unschedule_hook( 'vigilante_file_integrity_scan' );
         wp_unschedule_hook( 'vigilante_password_expiry_reminder' );
+        wp_unschedule_hook( 'vigilante_analyzer_weekly_scan' );
     }
 
     /**
@@ -222,6 +224,9 @@ class Vigilante_Deactivator {
         delete_option( 'vigilante_last_integrity_results' );
         delete_option( 'vigilante_last_integrity_scan' );
         delete_option( 'vigilante_critical_files_baseline' );
+        delete_option( 'vigilante_analyzer_last_scan' );
+        delete_option( 'vigilante_analyzer_history' );
+        delete_option( 'vigilante_analyzer_fix_log' );
 
         // Remove transients
         delete_transient( 'vigilante_activated' );

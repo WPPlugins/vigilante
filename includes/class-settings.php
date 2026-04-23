@@ -410,6 +410,12 @@ class Vigilante_Settings {
                 'uninstall_cleanup'      => true,
                 'debug_mode'             => false,
             ),
+
+            // Security Analyzer (v2.1.0) — on-demand + weekly Security Check
+            'security_analyzer' => array(
+                'weekly_scan_enabled' => true,
+                'email_on_regression' => false,
+            ),
         );
     }
 

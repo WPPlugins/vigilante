@@ -26,6 +26,7 @@ require_once VIGILANTE_INCLUDES_DIR . 'class-ayudawp-promo-banner.php';
 class Vigilante_Admin {
 
     use Vigilante_Admin_Ajax;
+    use Vigilante_Admin_Analyzer_Ajax;
 
     /**
      * Settings instance
@@ -169,6 +170,12 @@ class Vigilante_Admin {
         // Firewall list management from activity log popup
         add_action( 'wp_ajax_vigilante_add_to_firewall_list', array( $this, 'ajax_add_to_firewall_list' ) );
         add_action( 'wp_ajax_vigilante_unblock_firewall_ip', array( $this, 'ajax_unblock_firewall_ip' ) );
+
+        // Security Analyzer AJAX handlers (v2.1.0)
+        add_action( 'wp_ajax_vigilante_analyzer_run', array( $this, 'ajax_analyzer_run' ) );
+        add_action( 'wp_ajax_vigilante_analyzer_history', array( $this, 'ajax_analyzer_history' ) );
+        add_action( 'wp_ajax_vigilante_analyzer_dismiss_notice', array( $this, 'ajax_analyzer_dismiss_notice' ) );
+        add_action( 'wp_ajax_vigilante_analyzer_save_settings', array( $this, 'ajax_analyzer_save_settings' ) );
 
         // Run migrations on admin load
         add_action( 'admin_init', array( $this, 'run_migrations' ) );
@@ -1323,6 +1330,31 @@ class Vigilante_Admin {
                 /* translators: 1: first item number, 2: last item number, 3: total items */
                 'paginationOf'                 => __( '%1$d–%2$d of %3$d', 'vigilante' ),
                 'paginationEmpty'              => __( '0 items', 'vigilante' ),
+                // Security Analyzer strings
+                'analyzerScanNow'              => __( 'Scan now', 'vigilante' ),
+                'analyzerScanning'             => __( 'Scanning…', 'vigilante' ),
+                'analyzerFastPhase'            => __( 'Running fast checks…', 'vigilante' ),
+                'analyzerSlowPhase'            => __( 'Running remote checks…', 'vigilante' ),
+                'analyzerScanComplete'         => __( 'Security scan complete.', 'vigilante' ),
+                'analyzerScanFailed'           => __( 'Security scan failed.', 'vigilante' ),
+                'analyzerShowDetails'          => __( 'Show detailed breakdown', 'vigilante' ),
+                'analyzerHideDetails'          => __( 'Hide detailed breakdown', 'vigilante' ),
+                'analyzerGoToSetting'          => __( 'Go to setting', 'vigilante' ),
+                'analyzerNoData'               => __( 'No data yet — run a scan to populate this category.', 'vigilante' ),
+                'analyzerJustNow'              => __( 'just now', 'vigilante' ),
+                'analyzerAgo'                  => __( 'ago', 'vigilante' ),
+                'analyzerSettingsSaved'        => __( 'Analyzer settings saved.', 'vigilante' ),
+                'analyzerLastScanJustNow'      => __( 'Last scan just now', 'vigilante' ),
+                'analyzerQualityExcellent'     => __( 'Excellent', 'vigilante' ),
+                'analyzerQualityGood'          => __( 'Good', 'vigilante' ),
+                'analyzerQualityFair'          => __( 'Fair', 'vigilante' ),
+                'analyzerQualityPoor'          => __( 'Poor', 'vigilante' ),
+                'analyzerQualityCritical'      => __( 'Critical', 'vigilante' ),
+                'analyzerPts'                  => __( 'pts', 'vigilante' ),
+                'analyzerLearnMore'            => __( 'Learn more', 'vigilante' ),
+                'analyzerInfoAllClear'         => __( 'All clear', 'vigilante' ),
+                /* translators: %d: number of findings in an info-only category */
+                'analyzerInfoFindings'         => __( '%d findings', 'vigilante' ),
             ),
         ) );
 
@@ -1536,6 +1568,420 @@ class Vigilante_Admin {
     }
 
     /**
+     * Render the Security Analyzer (Security Check) widget + expandable full report.
+     *
+     * Lives in the Dashboard tab between the Configuration Score status card and
+     * the modules grid. Uses the last persisted scan to hydrate server-side so the
+     * first paint shows real data; "Scan now" runs the 2-phase AJAX to refresh.
+     *
+     * @param array $last_scan      Result of Vigilante_Security_Analyzer::get_last_scan().
+     * @param array $history        Score history (oldest first).
+     * @param array $categories_def Category metadata (slug => label/max).
+     * @param array $analyzer_settings Settings subsection for weekly cron + email.
+     */
+    private function render_analyzer_widget( $last_scan, $history, $categories_def, $analyzer_settings ) {
+        $has_data       = ! empty( $last_scan['ran_at'] );
+        $score          = isset( $last_scan['score'] ) ? (int) $last_scan['score'] : 0;
+        $grade          = isset( $last_scan['grade'] ) ? (string) $last_scan['grade'] : '';
+        $counts         = isset( $last_scan['counts'] ) && is_array( $last_scan['counts'] ) ? $last_scan['counts'] : array();
+        $ran_at_human   = $has_data
+            ? sprintf(
+                /* translators: %s: relative time like "2 hours" */
+                __( 'Last scan %s ago', 'vigilante' ),
+                human_time_diff( (int) $last_scan['ran_at'], time() )
+            )
+            : __( 'Never scanned', 'vigilante' );
+        $categories     = isset( $last_scan['categories'] ) && is_array( $last_scan['categories'] ) ? $last_scan['categories'] : array();
+        $weekly_enabled = ! isset( $analyzer_settings['weekly_scan_enabled'] ) || ! empty( $analyzer_settings['weekly_scan_enabled'] );
+        $email_enabled  = ! empty( $analyzer_settings['email_on_regression'] );
+
+        $quality = self::analyzer_quality_tag( $score );
+        ?>
+        <div class="vigilante-analyzer" id="vigilante-analyzer"
+             data-has-data="<?php echo $has_data ? '1' : '0'; ?>">
+            <div class="vigilante-analyzer-header">
+                <div class="vigilante-analyzer-title">
+                    <h2>
+                        <span class="dashicons dashicons-shield-alt" aria-hidden="true"></span>
+                        <?php esc_html_e( 'Security Check', 'vigilante' ); ?>
+                    </h2>
+                    <p class="description">
+                        <?php esc_html_e( 'On-demand audit of what an attacker would see right now, plus 13 internal checks impossible from the outside.', 'vigilante' ); ?>
+                    </p>
+                    <p class="vigilante-analyzer-last-scan" data-role="ran-at">
+                        <span class="dashicons dashicons-clock" aria-hidden="true"></span>
+                        <?php echo esc_html( $ran_at_human ); ?>
+                    </p>
+                </div>
+                <div class="vigilante-analyzer-actions">
+                    <button type="button" class="button button-primary" id="vigilante-analyzer-scan">
+                        <span class="dashicons dashicons-update" aria-hidden="true"></span>
+                        <?php esc_html_e( 'Scan now', 'vigilante' ); ?>
+                    </button>
+                </div>
+            </div>
+
+            <div class="vigilante-analyzer-summary">
+                <div class="vigilante-analyzer-score-card">
+                    <?php if ( $has_data && $grade ) : ?>
+                        <div class="vigilante-score-circle vigilante-grade-<?php echo esc_attr( strtolower( $grade ) ); ?>">
+                            <span class="vigilante-grade"><?php echo esc_html( $grade ); ?></span>
+                            <span class="vigilante-score-text"><?php echo esc_html( $score ); ?>%</span>
+                        </div>
+                    <?php else : ?>
+                        <div class="vigilante-score-circle vigilante-grade-empty">
+                            <span class="vigilante-grade">—</span>
+                            <span class="vigilante-score-text"><?php esc_html_e( 'N/A', 'vigilante' ); ?></span>
+                        </div>
+                    <?php endif; ?>
+                    <div class="vigilante-analyzer-score-meta">
+                        <p class="vigilante-analyzer-score-label">
+                            <?php esc_html_e( 'Security Score', 'vigilante' ); ?>
+                        </p>
+                        <span class="vigilante-analyzer-quality-tag vigilante-analyzer-quality-<?php echo esc_attr( $quality['slug'] ); ?>"
+                              data-role="quality-tag">
+                            <?php echo esc_html( $quality['label'] ); ?>
+                        </span>
+                    </div>
+                </div>
+
+                <div class="vigilante-analyzer-counts">
+                    <span class="vigilante-analyzer-count vigilante-analyzer-count--pass">
+                        <span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>
+                        <strong data-role="pass"><?php echo esc_html( isset( $counts['pass'] ) ? $counts['pass'] : 0 ); ?></strong>
+                        <span class="vigilante-analyzer-count-label"><?php esc_html_e( 'Passed', 'vigilante' ); ?></span>
+                    </span>
+                    <span class="vigilante-analyzer-count vigilante-analyzer-count--warn">
+                        <span class="dashicons dashicons-warning" aria-hidden="true"></span>
+                        <strong data-role="warn"><?php echo esc_html( isset( $counts['warn'] ) ? $counts['warn'] : 0 ); ?></strong>
+                        <span class="vigilante-analyzer-count-label"><?php esc_html_e( 'Warnings', 'vigilante' ); ?></span>
+                    </span>
+                    <span class="vigilante-analyzer-count vigilante-analyzer-count--fail">
+                        <span class="dashicons dashicons-dismiss" aria-hidden="true"></span>
+                        <strong data-role="fail"><?php echo esc_html( isset( $counts['fail'] ) ? $counts['fail'] : 0 ); ?></strong>
+                        <span class="vigilante-analyzer-count-label"><?php esc_html_e( 'Failing', 'vigilante' ); ?></span>
+                    </span>
+                </div>
+
+                <?php
+                // Sparkline of recent scores. Require at least 3 data points so the trend
+                // is meaningful (2 points is just a line between dots, no real trend).
+                $hist_points = array();
+                foreach ( $history as $h ) {
+                    $hist_points[] = (int) $h['score'];
+                }
+                $hist_count = count( $hist_points );
+                if ( $hist_count >= 3 ) :
+                    $current_score  = (int) end( $hist_points );
+                    $previous_score = (int) $hist_points[ $hist_count - 2 ];
+                    $delta          = $current_score - $previous_score;
+                    $delta_class    = $delta > 0 ? 'vigilante-analyzer-delta--up' : ( $delta < 0 ? 'vigilante-analyzer-delta--down' : 'vigilante-analyzer-delta--flat' );
+                    $delta_icon     = $delta > 0 ? 'arrow-up-alt' : ( $delta < 0 ? 'arrow-down-alt' : 'minus' );
+                    if ( 0 === $delta ) {
+                        $delta_text = __( 'No change', 'vigilante' );
+                    } else {
+                        $delta_text = sprintf(
+                            /* translators: %s: signed delta, e.g. "+3" or "-5" */
+                            _n( '%s pt vs. previous scan', '%s pts vs. previous scan', abs( $delta ), 'vigilante' ),
+                            ( $delta > 0 ? '+' : '' ) . (int) $delta
+                        );
+                    }
+                    ?>
+                    <div class="vigilante-analyzer-sparkline-wrap">
+                        <div class="vigilante-analyzer-sparkline-head">
+                            <span class="vigilante-analyzer-sparkline-label">
+                                <?php
+                                echo esc_html( sprintf(
+                                    /* translators: %d: number of scans */
+                                    _n( 'Score trend (last %d scan)', 'Score trend (last %d scans)', $hist_count, 'vigilante' ),
+                                    $hist_count
+                                ) );
+                                ?>
+                            </span>
+                            <span class="vigilante-analyzer-delta <?php echo esc_attr( $delta_class ); ?>">
+                                <span class="dashicons dashicons-<?php echo esc_attr( $delta_icon ); ?>" aria-hidden="true"></span>
+                                <?php echo esc_html( $delta_text ); ?>
+                            </span>
+                        </div>
+                        <div class="vigilante-analyzer-sparkline" data-role="sparkline"
+                             data-points="<?php echo esc_attr( wp_json_encode( $hist_points ) ); ?>">
+                            <?php echo self::sparkline_svg( $hist_points ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Safe SVG from helper ?>
+                        </div>
+                    </div>
+                <?php elseif ( $has_data ) : ?>
+                    <div class="vigilante-analyzer-sparkline-wrap vigilante-analyzer-sparkline-wrap--placeholder">
+                        <span class="vigilante-analyzer-sparkline-label">
+                            <?php esc_html_e( 'Score trend', 'vigilante' ); ?>
+                        </span>
+                        <p class="vigilante-analyzer-sparkline-hint">
+                            <span class="dashicons dashicons-chart-line" aria-hidden="true"></span>
+                            <?php
+                            $needed = 3 - $hist_count;
+                            echo esc_html( sprintf(
+                                /* translators: %d: number of additional scans needed */
+                                _n( '%d more scan needed to show a trend.', '%d more scans needed to show a trend.', $needed, 'vigilante' ),
+                                $needed
+                            ) );
+                            ?>
+                        </p>
+                    </div>
+                <?php endif; ?>
+            </div>
+
+            <div class="vigilante-analyzer-toggle-row">
+                <button type="button" class="button-link vigilante-analyzer-toggle" aria-expanded="false">
+                    <?php esc_html_e( 'Show detailed breakdown', 'vigilante' ); ?>
+                    <span class="vigilante-analyzer-toggle-chevron" aria-hidden="true"></span>
+                </button>
+            </div>
+
+            <div class="vigilante-analyzer-details" hidden>
+                <div class="vigilante-analyzer-categories" data-role="categories">
+                    <?php foreach ( $categories_def as $slug => $meta ) :
+                        $cat         = isset( $categories[ $slug ] ) ? $categories[ $slug ] : array();
+                        $earned      = isset( $cat['earned'] ) ? (int) $cat['earned'] : 0;
+                        $cat_max     = isset( $cat['max'] ) ? (int) $cat['max'] : (int) $meta['max'];
+                        $info_only   = ! empty( $meta['info_only'] ) || 0 === (int) $meta['max'];
+                        $cat_pct     = $cat_max > 0 ? (int) round( ( $earned / $cat_max ) * 100 ) : 0;
+                        $checks      = isset( $cat['checks'] ) ? (array) $cat['checks'] : array();
+                        $cat_counts  = isset( $cat['counts'] ) && is_array( $cat['counts'] ) ? $cat['counts'] : array( 'pass' => 0, 'warn' => 0, 'fail' => 0, 'info' => 0 );
+                        $cat_quality = self::analyzer_quality_tag( $cat_pct );
+                        $info_count  = isset( $cat_counts['info'] ) ? (int) $cat_counts['info'] : 0;
+                        ?>
+                        <details class="vigilante-analyzer-category<?php echo $info_only ? ' vigilante-analyzer-category--info' : ''; ?>"
+                                 data-category="<?php echo esc_attr( $slug ); ?>"
+                                 data-info-only="<?php echo $info_only ? '1' : '0'; ?>">
+                            <summary class="vigilante-analyzer-category-summary">
+                                <span class="vigilante-analyzer-category-chevron" aria-hidden="true"></span>
+                                <span class="vigilante-analyzer-category-label"><?php echo esc_html( $meta['label'] ); ?></span>
+                                <?php if ( $info_only ) : ?>
+                                    <span class="vigilante-analyzer-category-quality vigilante-analyzer-quality-info"
+                                          data-role="category-quality"
+                                          title="<?php esc_attr_e( 'Informational — does not affect the security score.', 'vigilante' ); ?>">
+                                        <span class="dashicons dashicons-info-outline" aria-hidden="true"></span>
+                                        <?php esc_html_e( 'Informational', 'vigilante' ); ?>
+                                    </span>
+                                <?php else : ?>
+                                    <span class="vigilante-analyzer-category-quality vigilante-analyzer-quality-<?php echo esc_attr( $cat_quality['slug'] ); ?>"
+                                          data-role="category-quality">
+                                        <?php echo esc_html( $cat_quality['label'] ); ?>
+                                    </span>
+                                <?php endif; ?>
+                                <span class="vigilante-analyzer-category-states" data-role="category-states">
+                                    <?php if ( ! empty( $cat_counts['pass'] ) ) : ?>
+                                        <span class="vigilante-analyzer-category-state vigilante-analyzer-category-state--pass" title="<?php esc_attr_e( 'Passing', 'vigilante' ); ?>">
+                                            <span class="dashicons dashicons-yes" aria-hidden="true"></span><span data-role="state-pass"><?php echo esc_html( (int) $cat_counts['pass'] ); ?></span>
+                                        </span>
+                                    <?php endif; ?>
+                                    <?php if ( ! empty( $cat_counts['warn'] ) ) : ?>
+                                        <span class="vigilante-analyzer-category-state vigilante-analyzer-category-state--warn" title="<?php esc_attr_e( 'Warning', 'vigilante' ); ?>">
+                                            <span class="dashicons dashicons-warning" aria-hidden="true"></span><span data-role="state-warn"><?php echo esc_html( (int) $cat_counts['warn'] ); ?></span>
+                                        </span>
+                                    <?php endif; ?>
+                                    <?php if ( ! empty( $cat_counts['fail'] ) ) : ?>
+                                        <span class="vigilante-analyzer-category-state vigilante-analyzer-category-state--fail" title="<?php esc_attr_e( 'Failing', 'vigilante' ); ?>">
+                                            <span class="dashicons dashicons-no" aria-hidden="true"></span><span data-role="state-fail"><?php echo esc_html( (int) $cat_counts['fail'] ); ?></span>
+                                        </span>
+                                    <?php endif; ?>
+                                    <?php if ( $info_only && $info_count > 0 ) : ?>
+                                        <span class="vigilante-analyzer-category-state vigilante-analyzer-category-state--info" title="<?php esc_attr_e( 'Informational', 'vigilante' ); ?>">
+                                            <span class="dashicons dashicons-info-outline" aria-hidden="true"></span><span data-role="state-info"><?php echo esc_html( $info_count ); ?></span>
+                                        </span>
+                                    <?php endif; ?>
+                                </span>
+                                <?php if ( ! $info_only ) : ?>
+                                    <span class="vigilante-analyzer-category-score">
+                                        <span data-role="earned"><?php echo esc_html( $earned ); ?></span><span class="vigilante-analyzer-category-score-sep">/</span><?php echo esc_html( $cat_max ); ?>
+                                        <span class="vigilante-analyzer-category-score-unit"><?php esc_html_e( 'pts', 'vigilante' ); ?></span>
+                                    </span>
+                                    <span class="vigilante-analyzer-category-bar" aria-hidden="true">
+                                        <span class="vigilante-analyzer-category-bar-fill vigilante-analyzer-category-bar-fill--<?php echo esc_attr( $cat_quality['slug'] ); ?>"
+                                              style="width: <?php echo esc_attr( $cat_pct ); ?>%"
+                                              data-role="category-bar"></span>
+                                    </span>
+                                <?php else :
+                                    $info_warn = isset( $cat_counts['warn'] ) ? (int) $cat_counts['warn'] : 0;
+                                    $info_fail = isset( $cat_counts['fail'] ) ? (int) $cat_counts['fail'] : 0;
+                                    $info_issues = $info_warn + $info_fail;
+                                    if ( $info_issues > 0 ) : ?>
+                                        <span class="vigilante-analyzer-category-status vigilante-analyzer-category-status--attention" data-role="info-status">
+                                            <span class="dashicons dashicons-warning" aria-hidden="true"></span>
+                                            <?php
+                                            echo esc_html( sprintf(
+                                                /* translators: %d: number of findings */
+                                                _n( '%d finding', '%d findings', $info_issues, 'vigilante' ),
+                                                $info_issues
+                                            ) );
+                                            ?>
+                                        </span>
+                                    <?php else : ?>
+                                        <span class="vigilante-analyzer-category-status vigilante-analyzer-category-status--clear" data-role="info-status">
+                                            <span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>
+                                            <?php esc_html_e( 'All clear', 'vigilante' ); ?>
+                                        </span>
+                                    <?php endif; ?>
+                                <?php endif; ?>
+                            </summary>
+                            <ul class="vigilante-analyzer-check-list" data-role="check-list">
+                                <?php if ( empty( $checks ) ) : ?>
+                                    <li class="vigilante-analyzer-check-empty">
+                                        <?php esc_html_e( 'No data yet — run a scan to populate this category.', 'vigilante' ); ?>
+                                    </li>
+                                <?php else : ?>
+                                    <?php foreach ( $checks as $c ) : ?>
+                                        <?php echo self::render_analyzer_check_row( $c ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside helper ?>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </ul>
+                        </details>
+                    <?php endforeach; ?>
+                </div>
+
+                <div class="vigilante-analyzer-weekly">
+                    <h3><?php esc_html_e( 'Automatic weekly scan', 'vigilante' ); ?></h3>
+                    <p class="description">
+                        <?php esc_html_e( 'Vigilante runs this check once a week in the background. Enable email alerts to be notified if the score drops by 10 points or more, or if a new critical check starts failing.', 'vigilante' ); ?>
+                    </p>
+                    <label class="vigilante-analyzer-toggle-option">
+                        <input type="checkbox"
+                               name="security_analyzer[weekly_scan_enabled]"
+                               value="1"
+                               <?php checked( $weekly_enabled ); ?>>
+                        <?php esc_html_e( 'Run a weekly automatic scan', 'vigilante' ); ?>
+                    </label>
+                    <label class="vigilante-analyzer-toggle-option">
+                        <input type="checkbox"
+                               name="security_analyzer[email_on_regression]"
+                               value="1"
+                               <?php checked( $email_enabled ); ?>>
+                        <?php esc_html_e( 'Email me when the score drops significantly', 'vigilante' ); ?>
+                    </label>
+                </div>
+            </div>
+        </div>
+        <?php
+    }
+
+    /**
+     * Map a 0-100 percentage to a quality tag { label, slug } aligned with the
+     * Dashboard grade palette (a/b/c/d/e).
+     *
+     * @param int $pct 0..100.
+     * @return array{label:string,slug:string}
+     */
+    public static function analyzer_quality_tag( $pct ) {
+        $pct = max( 0, min( 100, (int) $pct ) );
+        // "Excellent" is reserved for a perfect score — a single missing point drops to Good.
+        if ( 100 === $pct ) {
+            return array( 'label' => __( 'Excellent', 'vigilante' ), 'slug' => 'a' );
+        }
+        if ( $pct >= 70 ) {
+            return array( 'label' => __( 'Good', 'vigilante' ), 'slug' => 'b' );
+        }
+        if ( $pct >= 50 ) {
+            return array( 'label' => __( 'Fair', 'vigilante' ), 'slug' => 'c' );
+        }
+        if ( $pct >= 30 ) {
+            return array( 'label' => __( 'Poor', 'vigilante' ), 'slug' => 'd' );
+        }
+        return array( 'label' => __( 'Critical', 'vigilante' ), 'slug' => 'e' );
+    }
+
+    /**
+     * Render a single analyzer check row (used both server-side and via JS template).
+     *
+     * @param array $check Check result array (from Vigilante_SA_Check_Result::to_array()).
+     * @return string HTML (escaped).
+     */
+    private static function render_analyzer_check_row( $check ) {
+        $id       = isset( $check['id'] ) ? $check['id'] : '';
+        $state    = isset( $check['state'] ) ? $check['state'] : 'skip';
+        $label    = isset( $check['label'] ) ? $check['label'] : '';
+        $detail   = isset( $check['detail'] ) ? $check['detail'] : '';
+        $score    = isset( $check['score'] ) ? (int) $check['score'] : 0;
+        $max      = isset( $check['max'] ) ? (int) $check['max'] : 0;
+        $fix_link = isset( $check['fix_link'] ) ? $check['fix_link'] : '';
+
+        $icons = array(
+            'pass' => 'yes-alt',
+            'warn' => 'warning',
+            'fail' => 'dismiss',
+            'info' => 'info',
+            'skip' => 'minus',
+        );
+        $icon = isset( $icons[ $state ] ) ? $icons[ $state ] : 'minus';
+
+        $html  = '<li class="vigilante-analyzer-check vigilante-analyzer-check--' . esc_attr( $state ) . '"';
+        $html .= ' data-check-id="' . esc_attr( $id ) . '">';
+        $html .= '<span class="vigilante-analyzer-check-icon dashicons dashicons-' . esc_attr( $icon ) . '" aria-hidden="true"></span>';
+        $html .= '<div class="vigilante-analyzer-check-body">';
+        $html .= '<div class="vigilante-analyzer-check-label">';
+        $html .= '<span>' . esc_html( $label ) . '</span>';
+        if ( $max > 0 && 'info' !== $state && 'skip' !== $state ) {
+            $html .= '<span class="vigilante-analyzer-check-score">' . esc_html( $score . '/' . $max ) . '</span>';
+        }
+        $html .= '</div>';
+        if ( $detail ) {
+            $html .= '<p class="vigilante-analyzer-check-detail">' . esc_html( $detail ) . '</p>';
+        }
+        if ( $fix_link && in_array( $state, array( 'fail', 'warn' ), true ) ) {
+            $html .= '<a href="' . esc_url( $fix_link ) . '" class="vigilante-analyzer-fix-link">'
+                  . esc_html__( 'Go to setting', 'vigilante' )
+                  . '<span class="vigilante-analyzer-fix-arrow" aria-hidden="true">&rarr;</span></a>';
+        } elseif ( $fix_link && 'info' === $state ) {
+            // Info rows (e.g. DNSBL lookups) get an external "Learn more" link instead.
+            $is_external = 0 === strpos( $fix_link, 'http' );
+            $html .= '<a href="' . esc_url( $fix_link ) . '" class="vigilante-analyzer-fix-link"'
+                  . ( $is_external ? ' target="_blank" rel="noopener noreferrer"' : '' ) . '>'
+                  . esc_html__( 'Learn more', 'vigilante' )
+                  . '<span class="vigilante-analyzer-fix-arrow" aria-hidden="true">&rarr;</span></a>';
+        }
+        $html .= '</div>';
+        $html .= '</li>';
+        return $html;
+    }
+
+    /**
+     * Build a minimal SVG sparkline for the score history.
+     *
+     * @param int[] $points Score values (0..100), oldest to newest.
+     * @return string SVG markup.
+     */
+    private static function sparkline_svg( $points ) {
+        $points = array_map( 'intval', (array) $points );
+        $count  = count( $points );
+        if ( $count < 2 ) {
+            return '';
+        }
+        $width   = 280;
+        $height  = 60;
+        $padding = 4;
+
+        $usable_w = $width - ( $padding * 2 );
+        $usable_h = $height - ( $padding * 2 );
+
+        $step = $usable_w / max( 1, $count - 1 );
+        $max  = 100; // Fixed scale — scores are 0..100.
+
+        $coords = array();
+        foreach ( $points as $i => $v ) {
+            $x        = $padding + ( $i * $step );
+            $y        = $padding + ( $usable_h - ( ( $v / $max ) * $usable_h ) );
+            $coords[] = round( $x, 2 ) . ',' . round( $y, 2 );
+        }
+        $path     = 'M ' . implode( ' L ', $coords );
+        $last     = end( $points );
+        $last_x   = $padding + ( ( $count - 1 ) * $step );
+        $last_y   = $padding + ( $usable_h - ( ( $last / $max ) * $usable_h ) );
+
+        $svg  = '<svg viewBox="0 0 ' . $width . ' ' . $height . '" preserveAspectRatio="none" role="img" aria-label="' . esc_attr__( 'Security Score history', 'vigilante' ) . '" focusable="false">';
+        $svg .= '<path d="' . esc_attr( $path ) . '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
+        $svg .= '<circle cx="' . esc_attr( round( $last_x, 2 ) ) . '" cy="' . esc_attr( round( $last_y, 2 ) ) . '" r="3" fill="currentColor"/>';
+        $svg .= '</svg>';
+        return $svg;
+    }
+
+    /**
      * Render dashboard tab
      */
     private function render_tab_dashboard() {
@@ -1544,13 +1990,26 @@ class Vigilante_Admin {
         $module_descriptions = $this->settings->get_module_descriptions();
         $presets = $this->settings->get_presets();
         $active_preset = get_option( 'vigilante_active_preset', '' );
-        
+
         // Calculate security score with more factors
         $security_score = $this->calculate_security_score( $options );
+
+        // Security Analyzer (v2.1.0) — hydrate widget with the last persisted scan, if any.
+        if ( ! class_exists( 'Vigilante_Security_Analyzer' ) ) {
+            require_once VIGILANTE_INCLUDES_DIR . 'class-security-analyzer.php';
+        }
+        $analyzer_instance       = new Vigilante_Security_Analyzer( $this->settings, $this->activity_log );
+        $analyzer_last_scan      = $analyzer_instance->get_last_scan();
+        $analyzer_history        = $analyzer_instance->get_score_history();
+        $analyzer_categories_def = Vigilante_Security_Analyzer::get_categories();
+        $analyzer_settings       = isset( $options['security_analyzer'] ) ? $options['security_analyzer'] : array();
         ?>
         <div class="vigilante-dashboard">
             <div class="vigilante-status-card">
-                <h2><?php esc_html_e( 'Security Status', 'vigilante' ); ?></h2>
+                <h2><?php esc_html_e( 'Configuration Score', 'vigilante' ); ?></h2>
+                <p class="vigilante-score-kind description">
+                    <?php esc_html_e( 'How well Vigilante is configured right now. Pair it with the Security Check below to see the real-world result.', 'vigilante' ); ?>
+                </p>
                 <div class="vigilante-security-score">
                     <?php
                     // Grade thresholds: A (90+), B (70-89), C (50-69), D (30-49), E (0-29)
@@ -1603,6 +2062,8 @@ class Vigilante_Admin {
                 </div>
                 <?php endif; ?>
             </div>
+
+            <?php $this->render_analyzer_widget( $analyzer_last_scan, $analyzer_history, $analyzer_categories_def, $analyzer_settings ); ?>
 
             <div class="vigilante-modules-grid">
                 <h2><?php esc_html_e( 'Security Modules', 'vigilante' ); ?></h2>
@@ -2190,7 +2651,7 @@ class Vigilante_Admin {
                 <p><?php esc_html_e( 'Server-level rules for Apache/LiteSpeed. These rules are processed before PHP.', 'vigilante' ); ?></p>
 
                 <table class="form-table">
-                    <tr>
+                    <tr id="field-disable-directory-browsing">
                         <th scope="row"><?php esc_html_e( 'Directory Browsing', 'vigilante' ); ?></th>
                         <td>
                             <label>
@@ -2277,7 +2738,7 @@ class Vigilante_Admin {
                 <p><?php esc_html_e( 'Brute force protection and WordPress login hardening.', 'vigilante' ); ?></p>
 
                 <table class="form-table">
-                    <tr>
+                    <tr id="field-max-attempts">
                         <th scope="row"><?php esc_html_e( 'Max Login Attempts', 'vigilante' ); ?></th>
                         <td>
                             <input type="number" name="login_security[max_attempts]" value="<?php echo esc_attr( $options['max_attempts'] ?? 5 ); ?>" min="1" max="20" class="small-text">
@@ -2309,7 +2770,7 @@ class Vigilante_Admin {
                             </label>
                         </td>
                     </tr>
-                    <tr>
+                    <tr id="field-disable-xmlrpc">
                         <th scope="row"><?php esc_html_e( 'Disable XML-RPC', 'vigilante' ); ?></th>
                         <td>
                             <label>
@@ -2331,7 +2792,7 @@ class Vigilante_Admin {
 
                 <h3><?php esc_html_e( 'Custom Login URL', 'vigilante' ); ?></h3>
                 <table class="form-table">
-                    <tr>
+                    <tr id="field-custom-login-url">
                         <th scope="row"><?php esc_html_e( 'Login URL Slug', 'vigilante' ); ?></th>
                         <td>
                             <code><?php echo esc_url( home_url( '/' ) ); ?></code>
@@ -2970,7 +3431,7 @@ class Vigilante_Admin {
                             <p class="description"><?php esc_html_e( 'Selective mode is recommended.', 'vigilante' ); ?></p>
                         </td>
                     </tr>
-                    <tr>
+                    <tr id="field-block-user-enumeration">
                         <th scope="row"><?php esc_html_e( 'Block User Enumeration', 'vigilante' ); ?></th>
                         <td>
                             <label>
@@ -3055,7 +3516,7 @@ class Vigilante_Admin {
                             <?php esc_html_e( 'characters', 'vigilante' ); ?>
                         </td>
                     </tr>
-                    <tr>
+                    <tr id="field-block-author-scanning">
                         <th scope="row"><?php esc_html_e( 'Block Author Scanning', 'vigilante' ); ?></th>
                         <td>
                             <label>
@@ -3777,7 +4238,7 @@ class Vigilante_Admin {
                             <p class="description"><?php esc_html_e( '&#9888; Warning: This prevents automatic updates.', 'vigilante' ); ?></p>
                         </td>
                     </tr>
-                    <tr>
+                    <tr id="field-force-ssl-admin">
                         <th scope="row"><?php esc_html_e( 'Force SSL Admin', 'vigilante' ); ?></th>
                         <td>
                             <label>
@@ -3787,7 +4248,7 @@ class Vigilante_Admin {
                             <p class="description"><?php esc_html_e( '&#9888; Warning: Only enable if your site fully supports HTTPS.', 'vigilante' ); ?></p>
                         </td>
                     </tr>
-                    <tr>
+                    <tr id="field-wp-debug">
                         <th scope="row"><?php esc_html_e( 'Disable Debug Mode', 'vigilante' ); ?></th>
                         <td>
                             <label>

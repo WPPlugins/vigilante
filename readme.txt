@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.0.0
+Stable tag: 2.1.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -171,6 +171,20 @@ Track everything happening on your site:
 * Export logs to CSV
 * Filter by event type, severity, request method, or date
 
+**Security Check**
+
+On-demand security audit built into the Dashboard. No external services, no accounts, no API keys — everything runs on your server:
+
+* 40+ checks across 6 categories: SSL/TLS, HTTP Headers, WP Exposure, Access & Auth, Sensitive Files, and Internal Checks
+* Single 0–100 score with A–E grade, plus per-category breakdown and explanatory details for every check
+* 13 exclusive internal checks impossible from the outside: PHP end-of-life status, pending updates, inactive plugins, file permissions, default salts detection, `wp_` table prefix, `admin` username, administrators without 2FA enrolled, module status, recent audit errors, and last File Integrity scan result
+* DNS-only reputation lookup against Spamhaus ZEN, Barracuda BRBL and SpamCop SCBL (informational — listings are flagged but don't deduct from the score)
+* Two-phase scan: fast local checks appear in under a second, remote checks stream in as they complete
+* Weekly automatic scan with opt-in email alert if the score drops by 10+ points or a new critical check starts failing
+* 30-scan history with sparkline trend and delta chip so you can see how changes to your site affect security over time
+* "Go to setting" fix link on every failing check — jump straight to the exact Vigilant field that resolves it, with a visual pulse on arrival
+* Smart header diagnostics report "configured but not being served" when a cache/CDN overrides your headers, instead of just marking it green or red
+
 **WordPress Hardening**
 
 Additional security measures:
@@ -216,7 +230,7 @@ When you deactivate Vigilant, all security rules are automatically removed and y
 
 ### Why choose Vigilant?
 
-Most WordPress security plugins reserve their best features for paid plans. Vigilant gives you everything upfront — no premium tier, no feature locks, no upsells. Firewall, 2FA with authenticator app, security headers, file integrity scanner, security audit, and more. All free, all maintained, all following WordPress coding standards.
+Most WordPress security plugins reserve their best features for paid plans. Vigilant gives you everything upfront — no premium tier, no feature locks, no upsells. Firewall, 2FA with authenticator app, security headers, file integrity scanner, security audit, on-demand Security Check with weekly regression alerts, and more. All free, all maintained, all following WordPress coding standards.
 
 If your current security plugin asks you to pay for features that should be basic, take a look at what Vigilant offers out of the box.
 
@@ -297,6 +311,18 @@ Yes. Vigilant includes compatibility settings for WooCommerce. The REST API secu
 = How do I test my security headers? =
 
 Use the built-in header testing tool in the Security Headers tab, or visit securityheaders.com with your site URL to get a security grade.
+
+= What is Security Check? =
+
+Security Check is an on-demand audit built into the Dashboard. It runs 40+ checks across 6 categories (SSL/TLS, HTTP headers, WordPress exposure, access and authentication, sensitive files, and internal checks) and returns a 0–100 score with an A–E grade. Unlike external online scanners, it runs entirely on your server and has access to 13 exclusive internal checks: PHP end-of-life status, pending updates, file permissions, default salts detection, administrators without 2FA enrolled, and more.
+
+= Does Security Check send my data to an external service? =
+
+No. All checks run on your server. The only external traffic is three DNS-only lookups against public blacklists (Spamhaus, Barracuda, SpamCop) for the reputation category — these are standard DNS queries with no authentication, no API keys, and no payload beyond your site's IP address. If you disable the reputation category, Security Check makes zero external network calls.
+
+= How often should I run Security Check? =
+
+Run it manually after any significant change (plugin update, server migration, new user role configuration). For ongoing monitoring, enable the weekly automatic scan from the widget. You'll only receive an email if the score drops by 10 points or more, or if a new critical check starts failing — so no spam from routine scans.
 
 = What is password expiration? =
 
@@ -386,8 +412,18 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 7. File Integrity - Scanner settings and verification results
 8. Security Audit - Filterable event viewer with export option
 9. Database Backup - Download full or partial database backups with table selection
+10. Security Check - On-demand audit widget with score, per-category breakdown, and fix links
 
 == Changelog ==
+
+= 2.1.0 =
+* New: Security Check — on-demand security audit in a Dashboard widget. 40+ checks across 6 categories (SSL/TLS, HTTP Headers, WP Exposure, Access & Auth, Sensitive Files, Internal Checks) score your site 0–100 with an A–E grade. Two-phase AJAX scan: instant results for local checks (options, filesystem, users), remote checks (HTTP headers, TLS, public files) stream in as they complete.
+* New: 13 exclusive internal checks that external online scanners can't perform — PHP end-of-life status, pending WordPress/plugin/theme updates, inactive plugins, `wp-config.php` file permissions, default salts detection, `wp_` table prefix, `admin` username, administrators without 2FA enrolled, Vigilant module status, recent critical audit events, and last File Integrity scan result.
+* New: Reputation check (informational) — DNS-only blacklist lookups against Spamhaus ZEN, Barracuda BRBL, and SpamCop SCBL. No HTTP APIs, no credentials. Listings are flagged visually but don't deduct from the score (shared hosting is often out of your control).
+* New: Weekly automatic security scan. Opt-in email alert when the score drops by 10+ points or a new critical check starts failing — perfect for catching regressions introduced by plugin updates or hosting changes.
+* New: Score history with trend chart. The widget tracks the last 30 scans and displays a sparkline plus a delta chip showing how the score moved since the previous scan.
+* New: "Go to setting" fix links on every failing check. Jump directly to the exact Vigilant field that resolves the issue, with a visual pulse to highlight it on arrival. Eight frequently-targeted fields received dedicated anchors for single-click navigation.
+* New: Configuration Score vs Security Score distinction. The Dashboard "Configuration Score" reflects how your settings are set up; the new "Security Score" from Security Check reflects how your site actually looks right now. Both coexist without confusion.
 
 = 2.0.0 =
 * New: Instant settings search — a search field inline on every tab title. Client-side matching against translated labels with English fallback. Results grouped by tab with direct links to the exact section.
@@ -400,6 +436,9 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 For older changelog entries, please check the [changelog.txt](https://plugins.svn.wordpress.org/vigilante/trunk/changelog.txt) file
 
 == Upgrade Notice ==
+
+= 2.1.0 =
+New Security Check feature: on-demand audit with 40+ checks (SSL, headers, exposure, auth, files, internal) scored 0–100. Weekly automatic scan with email on regression. Score history, trend sparkline, and "Go to setting" fix links from every failed check. DNS-only reputation check against Spamhaus, Barracuda and SpamCop. No external APIs, no accounts required.
 
 = 2.0.0 =
 New instant settings search, cleaner Security Audit popup with whitelist/blacklist badges, database backup counter shows total size. Server Protection moved from the Firewall tab to Security Headers. Existing settings are migrated automatically. Full version history now lives in changelog.txt

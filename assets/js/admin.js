@@ -3212,12 +3212,593 @@
         }
     };
 
+    /* ---------------------------------------------------------------------
+     * Security Analyzer (Dashboard widget) — v2.1.0
+     * ------------------------------------------------------------------ */
+
+    var VigilanteAnalyzer = {
+
+        $root: null,
+
+        init: function() {
+            this.$root = $('#vigilante-analyzer');
+            if (!this.$root.length) {
+                // Widget not present on this page — still run hash focus in case a fix link was followed.
+                this.hashFocusFlash();
+                return;
+            }
+
+            // Scan button — 2-phase AJAX.
+            $(document).on('click', '#vigilante-analyzer-scan', this.handleScan.bind(this));
+
+            // Expand/collapse detailed breakdown.
+            $(document).on('click', '.vigilante-analyzer-toggle', this.handleToggleDetails.bind(this));
+
+            // Save weekly cron + email toggle on change.
+            $(document).on('change',
+                '.vigilante-analyzer-weekly input[type="checkbox"]',
+                this.handleSettingsChange.bind(this));
+
+            // Pulse the row we landed on if we came from a fix link.
+            this.hashFocusFlash();
+
+            // Upgrade the server-rendered SVG (no-op if already correct).
+            this.renderSparklineFromData();
+        },
+
+        /**
+         * Kick off a scan. Phase 'fast' first for instant feedback, then 'slow' for remote checks.
+         */
+        handleScan: function(e) {
+            e.preventDefault();
+            if (this.isScanning) {
+                return;
+            }
+            this.isScanning = true;
+
+            var $btn = $('#vigilante-analyzer-scan');
+            var originalHtml = $btn.html();
+            $btn.data('original-html', originalHtml);
+            $btn.prop('disabled', true)
+                .html('<span class="dashicons dashicons-update vigilante-analyzer-spin"></span> '
+                    + (vigilanteAdmin.strings.analyzerFastPhase || 'Running fast checks…'));
+
+            var self = this;
+
+            // Expand the details section so the user sees results pour in.
+            this.expandDetails(true);
+
+            this.runScanPhase('fast')
+                .done(function(fastReport) {
+                    self.applyReport(fastReport);
+                    $btn.html('<span class="dashicons dashicons-update vigilante-analyzer-spin"></span> '
+                        + (vigilanteAdmin.strings.analyzerSlowPhase || 'Running remote checks…'));
+
+                    self.runScanPhase('slow')
+                        .done(function(slowReport) {
+                            self.applyReport(slowReport);
+                            if (typeof Vigilante_Admin !== 'undefined' && Vigilante_Admin.showNotice) {
+                                Vigilante_Admin.showNotice('success',
+                                    vigilanteAdmin.strings.analyzerScanComplete || 'Security scan complete.');
+                            }
+                        })
+                        .fail(function(msg) {
+                            if (typeof Vigilante_Admin !== 'undefined' && Vigilante_Admin.showNotice) {
+                                Vigilante_Admin.showNotice('error',
+                                    msg || vigilanteAdmin.strings.analyzerScanFailed || 'Security scan failed.');
+                            }
+                        })
+                        .always(function() {
+                            $btn.prop('disabled', false).html($btn.data('original-html') || originalHtml);
+                            self.isScanning = false;
+                        });
+                })
+                .fail(function(msg) {
+                    $btn.prop('disabled', false).html($btn.data('original-html') || originalHtml);
+                    self.isScanning = false;
+                    if (typeof Vigilante_Admin !== 'undefined' && Vigilante_Admin.showNotice) {
+                        Vigilante_Admin.showNotice('error',
+                            msg || vigilanteAdmin.strings.analyzerScanFailed || 'Security scan failed.');
+                    }
+                });
+        },
+
+        runScanPhase: function(phase) {
+            var deferred = $.Deferred();
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                timeout: 60000,
+                data: {
+                    action: 'vigilante_analyzer_run',
+                    nonce: vigilanteAdmin.nonce,
+                    phase: phase
+                }
+            }).done(function(response) {
+                if (response && response.success) {
+                    deferred.resolve(response.data);
+                } else {
+                    deferred.reject(response && response.data ? response.data : null);
+                }
+            }).fail(function(xhr, status, err) {
+                deferred.reject(err || status);
+            });
+            return deferred.promise();
+        },
+
+        /**
+         * Map a 0-100 score percentage to a quality tag {label, slug}, mirroring
+         * Vigilante_Admin::analyzer_quality_tag() in PHP.
+         */
+        qualityTag: function(pct) {
+            pct = Math.max(0, Math.min(100, parseInt(pct, 10) || 0));
+            var s = vigilanteAdmin.strings || {};
+            // "Excellent" is reserved for a perfect score — a single missing point drops to Good.
+            if (pct === 100) { return { label: s.analyzerQualityExcellent || 'Excellent', slug: 'a' }; }
+            if (pct >= 70)   { return { label: s.analyzerQualityGood      || 'Good',      slug: 'b' }; }
+            if (pct >= 50)   { return { label: s.analyzerQualityFair      || 'Fair',      slug: 'c' }; }
+            if (pct >= 30)   { return { label: s.analyzerQualityPoor      || 'Poor',      slug: 'd' }; }
+            return { label: s.analyzerQualityCritical || 'Critical', slug: 'e' };
+        },
+
+        /**
+         * Swap a {a,b,c,d,e} slug modifier class on an element.
+         */
+        setQualityClass: function($el, baseClass, slug) {
+            $el.removeClass(function(i, cls) {
+                return (cls.match(new RegExp('(^|\\s)' + baseClass + '-[abcde](?=\\s|$)', 'g')) || []).join(' ');
+            });
+            $el.addClass(baseClass + '-' + slug);
+        },
+
+        /**
+         * Merge a phase report into the widget DOM.
+         */
+        applyReport: function(report) {
+            if (!report || typeof report !== 'object') {
+                return;
+            }
+            var $root = this.$root;
+            var self  = this;
+
+            // Overall pass/warn/fail counts (summary).
+            if (report.counts && typeof report.counts === 'object') {
+                $root.find('[data-role="pass"]').text(report.counts.pass || 0);
+                $root.find('[data-role="warn"]').text(report.counts.warn || 0);
+                $root.find('[data-role="fail"]').text(report.counts.fail || 0);
+            }
+
+            // Main score circle + quality tag.
+            if (report.grade) {
+                var $card   = $root.find('.vigilante-analyzer-score-card');
+                var $circle = $card.find('.vigilante-score-circle');
+                var gradeLc = String(report.grade).toLowerCase();
+                var scoreN  = parseInt(report.score, 10) || 0;
+
+                if (!$circle.length || $circle.hasClass('vigilante-grade-empty')) {
+                    $circle.remove();
+                    $card.prepend(
+                        '<div class="vigilante-score-circle vigilante-grade-'
+                        + this.escAttr(gradeLc)
+                        + '">'
+                        + '<span class="vigilante-grade">' + this.esc(report.grade) + '</span>'
+                        + '<span class="vigilante-score-text">' + this.esc(scoreN) + '%</span>'
+                        + '</div>'
+                    );
+                } else {
+                    $circle.removeClass(function(i, cls) {
+                        return (cls.match(/(^|\s)vigilante-grade-\S+/g) || []).join(' ');
+                    }).addClass('vigilante-grade-' + gradeLc);
+                    $circle.find('.vigilante-grade').text(report.grade);
+                    $circle.find('.vigilante-score-text').text(scoreN + '%');
+                }
+
+                // Quality tag in the score card.
+                var quality = this.qualityTag(scoreN);
+                var $tag    = $root.find('[data-role="quality-tag"]');
+                if ($tag.length) {
+                    this.setQualityClass($tag, 'vigilante-analyzer-quality', quality.slug);
+                    $tag.text(quality.label);
+                }
+            }
+
+            // "Last scan" label in the header.
+            if (report.ran_at) {
+                var $ranAt   = $root.find('[data-role="ran-at"]');
+                var justNow  = vigilanteAdmin.strings.analyzerLastScanJustNow
+                    || 'Last scan just now';
+                $ranAt.html(
+                    '<span class="dashicons dashicons-clock" aria-hidden="true"></span>'
+                    + this.esc(justNow)
+                );
+            }
+
+            // Per-category rows: quality pill, state counts, score, bar, and check rows.
+            if (report.categories && typeof report.categories === 'object') {
+                $.each(report.categories, function(slug, cat) {
+                    var $cat = $root.find('.vigilante-analyzer-category[data-category="' + slug + '"]');
+                    if (!$cat.length) {
+                        return;
+                    }
+
+                    var infoOnly = $cat.attr('data-info-only') === '1';
+                    var counts   = (cat.counts && typeof cat.counts === 'object') ? cat.counts : {};
+
+                    if (!infoOnly) {
+                        var earned = parseInt(cat.earned, 10) || 0;
+                        var max    = parseInt(cat.max, 10) || 0;
+                        var pct    = max > 0 ? Math.round((earned / max) * 100) : 0;
+                        var cq     = self.qualityTag(pct);
+
+                        $cat.find('[data-role="earned"]').text(earned);
+
+                        var $catQuality = $cat.find('[data-role="category-quality"]');
+                        if ($catQuality.length) {
+                            self.setQualityClass($catQuality, 'vigilante-analyzer-quality', cq.slug);
+                            $catQuality.text(cq.label);
+                        }
+
+                        // Progress bar (width + quality color).
+                        var $bar = $cat.find('[data-role="category-bar"]');
+                        if ($bar.length) {
+                            $bar.css('width', pct + '%');
+                            self.setQualityClass($bar, 'vigilante-analyzer-category-bar-fill', cq.slug);
+                        }
+                    }
+
+                    // State counts — show each chip only when count > 0.
+                    // Info-only categories (like reputation) also show an info count.
+                    self.updateCategoryState($cat, 'pass', parseInt(counts.pass, 10) || 0);
+                    self.updateCategoryState($cat, 'warn', parseInt(counts.warn, 10) || 0);
+                    self.updateCategoryState($cat, 'fail', parseInt(counts.fail, 10) || 0);
+                    if (infoOnly) {
+                        self.updateCategoryState($cat, 'info', parseInt(counts.info, 10) || 0);
+                        // Info-only categories replace the progress bar with a status pill
+                        // ("All clear" when nothing actionable, "N findings" otherwise).
+                        self.updateInfoStatus($cat, counts);
+                    }
+
+                    // Replace the check rows only for checks this phase actually returned.
+                    if (cat.checks && cat.checks.length) {
+                        var $list = $cat.find('[data-role="check-list"]');
+                        $list.find('.vigilante-analyzer-check-empty').remove();
+
+                        $.each(cat.checks, function(i, check) {
+                            var $existing = $list.find('[data-check-id="' + check.id + '"]');
+                            var html = self.renderCheckRow(check);
+                            if ($existing.length) {
+                                $existing.replaceWith(html);
+                            } else {
+                                $list.append(html);
+                            }
+                        });
+                    }
+                });
+            }
+        },
+
+        /**
+         * Update a per-category state chip (pass/warn/fail). Adds the chip if it doesn't
+         * exist yet, updates its number, or removes it when the count is zero.
+         */
+        updateCategoryState: function($cat, state, count) {
+            var $wrap = $cat.find('[data-role="category-states"]');
+            if (!$wrap.length) {
+                return;
+            }
+            var selector = '.vigilante-analyzer-category-state--' + state;
+            var $chip    = $wrap.find(selector);
+
+            if (count > 0) {
+                if (!$chip.length) {
+                    var iconMap = { pass: 'yes', warn: 'warning', fail: 'no', info: 'info-outline' };
+                    var titleMap = {
+                        pass: 'Passing',
+                        warn: 'Warning',
+                        fail: 'Failing',
+                        info: 'Informational'
+                    };
+                    var title = titleMap[state] || '';
+                    $chip = $(
+                        '<span class="vigilante-analyzer-category-state vigilante-analyzer-category-state--'
+                        + state + '" title="' + this.escAttr(title) + '">'
+                        + '<span class="dashicons dashicons-' + iconMap[state] + '" aria-hidden="true"></span>'
+                        + '<span data-role="state-' + state + '">0</span>'
+                        + '</span>'
+                    );
+                    // Keep order: pass → warn → fail → info.
+                    if (state === 'pass') {
+                        $wrap.prepend($chip);
+                    } else if (state === 'warn') {
+                        var $passChip = $wrap.find('.vigilante-analyzer-category-state--pass');
+                        if ($passChip.length) { $chip.insertAfter($passChip); } else { $wrap.prepend($chip); }
+                    } else if (state === 'fail') {
+                        var $infoChip = $wrap.find('.vigilante-analyzer-category-state--info');
+                        if ($infoChip.length) { $chip.insertBefore($infoChip); } else { $wrap.append($chip); }
+                    } else {
+                        $wrap.append($chip);
+                    }
+                }
+                $chip.find('[data-role="state-' + state + '"]').text(count);
+            } else if ($chip.length) {
+                $chip.remove();
+            }
+        },
+
+        /**
+         * Refresh the "All clear" / "N findings" pill for an info-only category.
+         * Runs after a scan replaces the counts on the server side.
+         */
+        updateInfoStatus: function($cat, counts) {
+            var $status = $cat.find('[data-role="info-status"]');
+            if (!$status.length) {
+                return;
+            }
+            var warnN  = parseInt(counts.warn, 10) || 0;
+            var failN  = parseInt(counts.fail, 10) || 0;
+            var issues = warnN + failN;
+            var strings = (vigilanteAdmin && vigilanteAdmin.strings) || {};
+
+            if (issues > 0) {
+                var template = strings.analyzerInfoFindings || '%d findings';
+                var label    = template.replace('%d', issues);
+                $status
+                    .removeClass('vigilante-analyzer-category-status--clear')
+                    .addClass('vigilante-analyzer-category-status--attention')
+                    .html(
+                        '<span class="dashicons dashicons-warning" aria-hidden="true"></span>'
+                        + this.esc(label)
+                    );
+            } else {
+                var clear = strings.analyzerInfoAllClear || 'All clear';
+                $status
+                    .removeClass('vigilante-analyzer-category-status--attention')
+                    .addClass('vigilante-analyzer-category-status--clear')
+                    .html(
+                        '<span class="dashicons dashicons-yes-alt" aria-hidden="true"></span>'
+                        + this.esc(clear)
+                    );
+            }
+        },
+
+        renderCheckRow: function(check) {
+            var state = check.state || 'skip';
+            var icons = {
+                pass: 'yes-alt',
+                warn: 'warning',
+                fail: 'dismiss',
+                info: 'info',
+                skip: 'minus'
+            };
+            var icon = icons[state] || 'minus';
+
+            var scoreHtml = '';
+            var max = parseInt(check.max, 10) || 0;
+            if (max > 0 && state !== 'info' && state !== 'skip') {
+                scoreHtml = '<span class="vigilante-analyzer-check-score">'
+                    + this.esc((parseInt(check.score, 10) || 0) + '/' + max)
+                    + '</span>';
+            }
+
+            var fixHtml = '';
+            if (check.fix_link && (state === 'fail' || state === 'warn')) {
+                fixHtml = '<a href="' + this.escAttr(check.fix_link) + '" class="vigilante-analyzer-fix-link">'
+                    + this.esc(vigilanteAdmin.strings.analyzerGoToSetting || 'Go to setting')
+                    + '<span class="vigilante-analyzer-fix-arrow" aria-hidden="true">&rarr;</span></a>';
+            } else if (check.fix_link && state === 'info') {
+                var isExt = /^https?:\/\//i.test(check.fix_link);
+                fixHtml = '<a href="' + this.escAttr(check.fix_link) + '" class="vigilante-analyzer-fix-link"'
+                    + (isExt ? ' target="_blank" rel="noopener noreferrer"' : '') + '>'
+                    + this.esc(vigilanteAdmin.strings.analyzerLearnMore || 'Learn more')
+                    + '<span class="vigilante-analyzer-fix-arrow" aria-hidden="true">&rarr;</span></a>';
+            }
+
+            var detailHtml = '';
+            if (check.detail) {
+                detailHtml = '<p class="vigilante-analyzer-check-detail">' + this.esc(check.detail) + '</p>';
+            }
+
+            return '<li class="vigilante-analyzer-check vigilante-analyzer-check--' + this.escAttr(state) + '"'
+                + ' data-check-id="' + this.escAttr(check.id || '') + '">'
+                + '<span class="vigilante-analyzer-check-icon dashicons dashicons-' + this.escAttr(icon) + '" aria-hidden="true"></span>'
+                + '<div class="vigilante-analyzer-check-body">'
+                + '<div class="vigilante-analyzer-check-label">'
+                + '<span>' + this.esc(check.label || '') + '</span>'
+                + scoreHtml
+                + '</div>'
+                + detailHtml
+                + fixHtml
+                + '</div>'
+                + '</li>';
+        },
+
+        /**
+         * Expand or collapse the detailed breakdown section.
+         */
+        handleToggleDetails: function(e) {
+            e.preventDefault();
+            var $btn = $(e.currentTarget);
+            var expanded = $btn.attr('aria-expanded') === 'true';
+            this.expandDetails(!expanded);
+        },
+
+        expandDetails: function(expand) {
+            var $btn = this.$root.find('.vigilante-analyzer-toggle');
+            var $details = this.$root.find('.vigilante-analyzer-details');
+            var show = !!expand;
+
+            $btn.attr('aria-expanded', show ? 'true' : 'false');
+
+            var label = show
+                ? (vigilanteAdmin.strings.analyzerHideDetails || 'Hide detailed breakdown')
+                : (vigilanteAdmin.strings.analyzerShowDetails || 'Show detailed breakdown');
+
+            // Preserve the chevron element; only swap the label text.
+            var $chevron = $btn.find('.vigilante-analyzer-toggle-chevron').detach();
+            if (!$chevron.length) {
+                $chevron = $('<span class="vigilante-analyzer-toggle-chevron" aria-hidden="true"></span>');
+            }
+            $btn.text(label).append(' ').append($chevron);
+
+            if (show) {
+                $details.removeAttr('hidden');
+            } else {
+                $details.attr('hidden', 'hidden');
+            }
+        },
+
+        /**
+         * Auto-save weekly scan + email toggles.
+         */
+        handleSettingsChange: function(e) {
+            var $input = $(e.currentTarget);
+            var $weekly = this.$root.find('input[name="security_analyzer[weekly_scan_enabled]"]');
+            var $email = this.$root.find('input[name="security_analyzer[email_on_regression]"]');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_analyzer_save_settings',
+                    nonce: vigilanteAdmin.nonce,
+                    weekly_scan_enabled: $weekly.is(':checked') ? 1 : 0,
+                    email_on_regression: $email.is(':checked') ? 1 : 0
+                },
+                success: function(response) {
+                    if (response && response.success) {
+                        if (typeof Vigilante_Admin !== 'undefined' && Vigilante_Admin.showNotice) {
+                            Vigilante_Admin.showNotice('success',
+                                vigilanteAdmin.strings.analyzerSettingsSaved || 'Analyzer settings saved.');
+                        }
+                    } else {
+                        if (typeof Vigilante_Admin !== 'undefined' && Vigilante_Admin.showNotice) {
+                            Vigilante_Admin.showNotice('error',
+                                (response && response.data) || vigilanteAdmin.strings.error);
+                        }
+                        $input.prop('checked', !$input.is(':checked'));
+                    }
+                },
+                error: function() {
+                    if (typeof Vigilante_Admin !== 'undefined' && Vigilante_Admin.showNotice) {
+                        Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
+                    }
+                    $input.prop('checked', !$input.is(':checked'));
+                }
+            });
+        },
+
+        /**
+         * Re-render the sparkline from data-points (no-op if no points).
+         */
+        renderSparklineFromData: function() {
+            var $wrap = this.$root.find('[data-role="sparkline"]');
+            if (!$wrap.length) {
+                return;
+            }
+            var raw = $wrap.attr('data-points');
+            if (!raw) {
+                return;
+            }
+            try {
+                var points = JSON.parse(raw);
+                if (!points || points.length < 2) {
+                    return;
+                }
+                // Only regenerate if the SVG is missing (e.g. server gave empty markup).
+                if (!$wrap.find('svg').length) {
+                    $wrap.html(this.buildSparklineSvg(points));
+                }
+            } catch (err) { /* ignore parse errors */ }
+        },
+
+        buildSparklineSvg: function(points) {
+            var width = 280;
+            var height = 60;
+            var padding = 4;
+            var usableW = width - (padding * 2);
+            var usableH = height - (padding * 2);
+            var count = points.length;
+            var step = usableW / Math.max(1, count - 1);
+            var max = 100;
+
+            var coords = [];
+            for (var i = 0; i < count; i++) {
+                var x = padding + (i * step);
+                var y = padding + (usableH - ((points[i] / max) * usableH));
+                coords.push(x.toFixed(2) + ',' + y.toFixed(2));
+            }
+            var path = 'M ' + coords.join(' L ');
+            var lastX = padding + ((count - 1) * step);
+            var lastY = padding + (usableH - ((points[count - 1] / max) * usableH));
+
+            return '<svg viewBox="0 0 ' + width + ' ' + height + '" preserveAspectRatio="none" '
+                + 'role="img" focusable="false">'
+                + '<path d="' + path + '" fill="none" stroke="currentColor" '
+                + 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+                + '<circle cx="' + lastX.toFixed(2) + '" cy="' + lastY.toFixed(2) + '" r="3" fill="currentColor"/>'
+                + '</svg>';
+        },
+
+        /**
+         * When landing on a fix link (#field-* or #vigilante-section-*),
+         * scroll smoothly and flash-highlight the target.
+         */
+        hashFocusFlash: function() {
+            var hash = window.location.hash;
+            if (!hash || hash.length < 2) {
+                return;
+            }
+            // Accept both section anchors and field anchors.
+            if (!/^#(?:field-|vigilante-section-)/.test(hash)) {
+                return;
+            }
+
+            setTimeout(function() {
+                var $target;
+                try {
+                    $target = $(hash);
+                } catch (err) { return; }
+                if (!$target || !$target.length) {
+                    return;
+                }
+
+                // Scroll to it smoothly.
+                if ('scrollIntoView' in $target[0]) {
+                    $target[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+
+                // Flash — remove any previous flash first.
+                $('.vigilante-focus-flash').removeClass('vigilante-focus-flash');
+                $target.addClass('vigilante-focus-flash');
+                setTimeout(function() {
+                    $target.removeClass('vigilante-focus-flash');
+                }, 1800);
+            }, 150);
+        },
+
+        /** Escape text for HTML. */
+        esc: function(str) {
+            return String(str == null ? '' : str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        },
+
+        /** Escape text for HTML attribute. */
+        escAttr: function(str) {
+            return this.esc(str);
+        }
+    };
+
     // Initialize on document ready
     $(document).ready(function() {
         Vigilante_Admin.init();
         Vigilante_Admin.initPasswordReset();
         Vigilante_Admin.initUserApproval();
         Vigilante_Admin.initSessionManagement();
+        VigilanteAnalyzer.init();
     });
 
 })(jQuery);

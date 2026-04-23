@@ -3,6 +3,14 @@ Vigilant — Full changelog
 For each release, see the entries below. The latest version is always at the top.
 The current release notes also live in readme.txt under "== Changelog ==".
 
+= 2.1.0 =
+* New: Security Check analyzer — on-demand audit with a 0-100 Security Score and A-E grade, 43 checks across 6 categories (SSL/TLS, HTTP headers, WP exposure, auth/access, sensitive files, internal exclusives). Lives in the Dashboard with a compact widget and a full expandable report.
+* New: 13 internal-exclusive checks impossible from external scanners: PHP EOL, WP core/plugins/themes updates, inactive plugins, file permissions, default salts, `wp_` table prefix, `admin` username, admins without 2FA, Vigilante modules off, recent activity log errors, file integrity status.
+* New: Every failed check links directly to the relevant Vigilante setting with a visual pulse on arrival, so you know exactly what to change.
+* New: Weekly automatic scan with optional email alert when the score drops 10+ points or new critical checks fail. SVG sparkline of the last 30 scans shows score evolution over time.
+* New: Two separate metrics clarified — "Configuration Score" (how well you configured Vigilante) vs "Security Score" (how secure the site really is right now), displayed side by side on the Dashboard.
+* Improved: Two-phase scan (fast checks first, then slow HTTP checks) so the report paints progressively instead of waiting 15s for a single response.
+
 = 2.0.0 =
 * New: Instant settings search — a search field inline on every tab title. Client-side matching against translated labels with English fallback. Results grouped by tab with direct links to the exact section.
 * Improved: "Server Protection" section moved from the Firewall tab to the Security Headers tab, where it fits better. Existing settings are migrated automatically.
