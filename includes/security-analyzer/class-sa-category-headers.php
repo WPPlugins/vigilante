@@ -92,7 +92,7 @@ class Vigilante_SA_Category_Headers {
         }
 
         if ( $setting_on ) {
-            $args['detail'] = __( 'CSP is enabled in Vigilante but the Content-Security-Policy header is not reaching the browser. A server rule or CDN is likely stripping it.', 'vigilante' );
+            $args['detail'] = __( 'CSP is enabled in Vigilant but the Content-Security-Policy header is not reaching the browser. A server rule or CDN is likely stripping it.', 'vigilante' );
             return Vigilante_SA_Check_Result::warn( $args );
         }
 
@@ -122,7 +122,7 @@ class Vigilante_SA_Category_Headers {
         }
 
         if ( $setting_on ) {
-            $args['detail'] = __( 'HSTS is enabled in Vigilante but the header is not being served (often caused by caching layers or HTTP-level servers).', 'vigilante' );
+            $args['detail'] = __( 'HSTS is enabled in Vigilant but the header is not being served (often caused by caching layers or HTTP-level servers).', 'vigilante' );
             return Vigilante_SA_Check_Result::warn( $args );
         }
 

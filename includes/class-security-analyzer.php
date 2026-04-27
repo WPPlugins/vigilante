@@ -554,7 +554,7 @@ class Vigilante_Security_Analyzer {
 
         $subject = sprintf(
             /* translators: 1: previous grade, 2: previous score, 3: current grade, 4: current score */
-            __( '[Vigilante] Security Score dropped from %1$s (%2$d) to %3$s (%4$d)', 'vigilante' ),
+            __( '[Vigilant] Security Score dropped from %1$s (%2$d) to %3$s (%4$d)', 'vigilante' ),
             $prev['grade'],
             (int) $prev['score'],
             $curr['grade'],
@@ -564,7 +564,7 @@ class Vigilante_Security_Analyzer {
         $body  = '<p>' . esc_html(
             sprintf(
                 /* translators: 1: site name */
-                __( 'Vigilante ran the weekly Security Check on %s and the result changed.', 'vigilante' ),
+                __( 'Vigilant ran the weekly Security Check on %s and the result changed.', 'vigilante' ),
                 get_bloginfo( 'name' )
             )
         ) . '</p>';

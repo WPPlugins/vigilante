@@ -68,9 +68,12 @@ class Vigilante_User_Security {
         // Warn about existing insecure users (always active, independent of settings)
         add_action( 'admin_notices', array( $this, 'show_insecure_user_warning' ) );
 
-        // Block author scanning
+        // Block author scanning — must run BEFORE WordPress core's redirect_canonical()
+        // (also on template_redirect, default priority 10), which would otherwise redirect
+        // /?author=N to /author/USERNAME/ and leak the login. Priority 1 puts our redirect
+        // first so the username never reaches the response.
         if ( ! empty( $this->options['block_author_scanning'] ) ) {
-            add_action( 'template_redirect', array( $this, 'block_author_scan' ) );
+            add_action( 'template_redirect', array( $this, 'block_author_scan' ), 1 );
         }
 
         // Block user enumeration via REST API

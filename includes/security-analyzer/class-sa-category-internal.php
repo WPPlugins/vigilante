@@ -532,7 +532,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'vigilante_modules_off',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'Core Vigilante modules enabled', 'vigilante' ),
+            'label'    => __( 'Core Vigilant modules enabled', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'dashboard', 'vigilante-section-dashboard-modules' ),
         );
 
@@ -554,7 +554,7 @@ class Vigilante_SA_Category_Internal {
         $args['data'] = array( 'off' => $off );
 
         if ( empty( $off ) ) {
-            $args['detail'] = __( 'All core Vigilante modules are enabled.', 'vigilante' );
+            $args['detail'] = __( 'All core Vigilant modules are enabled.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 

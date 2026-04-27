@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.1.0
+Stable tag: 2.1.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -416,6 +416,17 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
+= 2.1.1 =
+* Fix: `?author=N` author enumeration was still leaking the username even with "Block author scanning" enabled. The protection's hook ran with the same priority as WordPress core's canonical redirect, which executed first and exposed the login. Hook now runs at priority 1 so the username never reaches the response.
+* Improved: Security Check distinguishes three scenarios when a probe still detects a leak — sub-toggle on but master module off (explicit FAIL pointing to the master switch), both toggles on but probe still leaks (WARN suggesting cache/CDN purge), or both off (clean FAIL). Applied to both `?author=N` and REST API user enumeration checks.
+* Improved: "Excellent" quality tag is now reserved for a perfect 100/100 score. A single missing point drops to "Good" so the label stays meaningful.
+* Improved: Warning color in the Security Check widget now uses the same amber (#ff9800) as the Configuration Score warnings — less alarming than the previous deep-orange and consistent across the plugin.
+* Improved: Trend card now requires at least 3 scans before drawing a sparkline, adds a delta chip showing the score change vs. the previous scan, and a clearer "Score trend (last N scans)" label. Shows a friendly placeholder when fewer than 3 scans exist.
+* Improved: Security Score card content centered (was floating left with empty space) and the Scan now button icon and text now align correctly.
+* Changed: Informational categories (Reputation/DNSBL) replaced the confusing "Not scored" placeholder with an explicit "All clear" (green check) or "N findings" (amber warning) status. Listed-on-blacklist results now register visually as warnings without deducting from the score.
+* Changed: User-visible English strings now consistently use "Vigilant" (matching the plugin's published name) instead of "Vigilante" in detail messages, email subjects, and the analyzer User-Agent. Internal identifiers (text domain, class names) remain unchanged.
+* Internal: Plugin Check report cleaned up — added missing `translators:` comments for two header detail strings, fixed `_n()` singular without placeholder, scoped the `meta_key` slow-query and `fclose` (TLS stream socket, not filesystem) sniffer ignores precisely.
+
 = 2.1.0 =
 * New: Security Check — on-demand security audit in a Dashboard widget. 40+ checks across 6 categories (SSL/TLS, HTTP Headers, WP Exposure, Access & Auth, Sensitive Files, Internal Checks) score your site 0–100 with an A–E grade. Two-phase AJAX scan: instant results for local checks (options, filesystem, users), remote checks (HTTP headers, TLS, public files) stream in as they complete.
 * New: 13 exclusive internal checks that external online scanners can't perform — PHP end-of-life status, pending WordPress/plugin/theme updates, inactive plugins, `wp-config.php` file permissions, default salts detection, `wp_` table prefix, `admin` username, administrators without 2FA enrolled, Vigilant module status, recent critical audit events, and last File Integrity scan result.
@@ -437,8 +448,11 @@ For older changelog entries, please check the [changelog.txt](https://plugins.sv
 
 == Upgrade Notice ==
 
+= 2.1.1 =
+Security fix: `?author=N` was still leaking usernames despite the protection — hook now runs before WP core's canonical redirect. Recommended for everyone using Block author scanning. Plus Security Check polish (clearer trend, amber warnings, "All clear" pill on info categories).
+
 = 2.1.0 =
-New Security Check feature: on-demand audit with 40+ checks (SSL, headers, exposure, auth, files, internal) scored 0–100. Weekly automatic scan with email on regression. Score history, trend sparkline, and "Go to setting" fix links from every failed check. DNS-only reputation check against Spamhaus, Barracuda and SpamCop. No external APIs, no accounts required.
+New Security Check: on-demand audit with 40+ checks scored 0–100 across SSL, headers, exposure, auth, files and internal categories. Weekly scan with email on regression, score trend, fix links to settings, DNS-only blacklist check. No external APIs, no accounts.
 
 = 2.0.0 =
 New instant settings search, cleaner Security Audit popup with whitelist/blacklist badges, database backup counter shows total size. Server Protection moved from the Firewall tab to Security Headers. Existing settings are migrated automatically. Full version history now lives in changelog.txt

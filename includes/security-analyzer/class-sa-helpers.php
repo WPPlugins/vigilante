@@ -128,7 +128,7 @@ class Vigilante_SA_Helpers {
                 'redirection' => 2,
                 'sslverify'   => true,
                 'headers'     => array(
-                    'User-Agent' => 'Vigilante-Security-Analyzer/1.0',
+                    'User-Agent' => 'Vigilant-Security-Analyzer/1.0',
                 ),
             )
         );
@@ -160,7 +160,7 @@ class Vigilante_SA_Helpers {
                 'redirection' => 0,
                 'sslverify'   => true,
                 'headers'     => array(
-                    'User-Agent' => 'Vigilante-Security-Analyzer/1.0',
+                    'User-Agent' => 'Vigilant-Security-Analyzer/1.0',
                 ),
             ),
             $extra

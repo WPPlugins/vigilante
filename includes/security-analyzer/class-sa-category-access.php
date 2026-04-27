@@ -88,7 +88,7 @@ class Vigilante_SA_Category_Access {
 
         $disabled = (int) $this->settings->get_option( 'login_security', 'disable_xmlrpc', 0 );
         if ( $disabled ) {
-            $args['detail'] = __( 'XML-RPC is disabled at the Vigilante level. Brute-force and pingback amplification vectors are closed.', 'vigilante' );
+            $args['detail'] = __( 'XML-RPC is disabled at the Vigilant level. Brute-force and pingback amplification vectors are closed.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 

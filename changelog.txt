@@ -3,12 +3,23 @@ Vigilant — Full changelog
 For each release, see the entries below. The latest version is always at the top.
 The current release notes also live in readme.txt under "== Changelog ==".
 
+= 2.1.1 =
+* Fix: `?author=N` author enumeration was still leaking the username even with "Block author scanning" enabled. The protection's hook ran at the same priority as WordPress core's canonical redirect, which executed first and exposed the login. Hook now runs at priority 1 so the username never reaches the response.
+* Improved: Security Check distinguishes three scenarios when a probe still detects a leak — sub-toggle on but master module off (explicit FAIL pointing to the master switch), both toggles on but probe still leaks (WARN suggesting cache/CDN purge), or both off (clean FAIL). Applied to both `?author=N` and REST API user enumeration checks.
+* Improved: "Excellent" quality tag is now reserved for a perfect 100/100 score. A single missing point drops to "Good" so the label stays meaningful.
+* Improved: Warning color in the Security Check widget now uses the same amber (#ff9800) as the Configuration Score warnings — less alarming than the previous deep-orange and consistent across the plugin.
+* Improved: Trend card now requires at least 3 scans before drawing a sparkline, adds a delta chip showing the score change vs. the previous scan, and a clearer "Score trend (last N scans)" label. Shows a friendly placeholder when fewer than 3 scans exist.
+* Improved: Security Score card content centered (was floating left with empty space) and the Scan now button icon and text now align correctly.
+* Changed: Informational categories (Reputation/DNSBL) replaced the confusing "Not scored" placeholder with an explicit "All clear" (green check) or "N findings" (amber warning) status. Listed-on-blacklist results now register visually as warnings without deducting from the score.
+* Changed: User-visible English strings now consistently use "Vigilant" (matching the plugin's published name) instead of "Vigilante" in detail messages, email subjects, and the analyzer User-Agent. Internal identifiers (text domain, class names) remain unchanged.
+* Internal: Plugin Check report cleaned up — added missing `translators:` comments for two header detail strings, fixed `_n()` singular without placeholder, scoped the `meta_key` slow-query and `fclose` (TLS stream socket, not filesystem) sniffer ignores precisely.
+
 = 2.1.0 =
 * New: Security Check analyzer — on-demand audit with a 0-100 Security Score and A-E grade, 43 checks across 6 categories (SSL/TLS, HTTP headers, WP exposure, auth/access, sensitive files, internal exclusives). Lives in the Dashboard with a compact widget and a full expandable report.
-* New: 13 internal-exclusive checks impossible from external scanners: PHP EOL, WP core/plugins/themes updates, inactive plugins, file permissions, default salts, `wp_` table prefix, `admin` username, admins without 2FA, Vigilante modules off, recent activity log errors, file integrity status.
-* New: Every failed check links directly to the relevant Vigilante setting with a visual pulse on arrival, so you know exactly what to change.
+* New: 13 internal-exclusive checks impossible from external scanners: PHP EOL, WP core/plugins/themes updates, inactive plugins, file permissions, default salts, `wp_` table prefix, `admin` username, admins without 2FA, Vigilant modules off, recent activity log errors, file integrity status.
+* New: Every failed check links directly to the relevant Vigilant setting with a visual pulse on arrival, so you know exactly what to change.
 * New: Weekly automatic scan with optional email alert when the score drops 10+ points or new critical checks fail. SVG sparkline of the last 30 scans shows score evolution over time.
-* New: Two separate metrics clarified — "Configuration Score" (how well you configured Vigilante) vs "Security Score" (how secure the site really is right now), displayed side by side on the Dashboard.
+* New: Two separate metrics clarified — "Configuration Score" (how well you configured Vigilant) vs "Security Score" (how secure the site really is right now), displayed side by side on the Dashboard.
 * Improved: Two-phase scan (fast checks first, then slow HTTP checks) so the report paints progressively instead of waiting 15s for a single response.
 
 = 2.0.0 =

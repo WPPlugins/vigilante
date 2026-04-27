@@ -178,7 +178,7 @@ class Vigilante_SA_Category_WP_Exposure {
         if ( $setting_on ) {
             $args['detail'] = sprintf(
                 /* translators: %d: HTTP status code */
-                __( 'The probe returned status %d, but Vigilante\'s user enumeration block is fully active.', 'vigilante' ),
+                __( 'The probe returned status %d, but Vigilant\'s user enumeration block is fully active.', 'vigilante' ),
                 $code
             );
             return Vigilante_SA_Check_Result::pass( $args );
@@ -201,9 +201,16 @@ class Vigilante_SA_Category_WP_Exposure {
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'users', 'field-block-author-scanning' ),
         );
 
-        $setting_on = (int) $this->settings->get_option( 'user_security', 'block_author_scanning', 0 );
-        $url        = add_query_arg( 'author', 1, home_url( '/' ) );
-        $response   = Vigilante_SA_Helpers::get( $url, array( 'redirection' => 0 ) );
+        // The sub-toggle is only effective when the User Security module is enabled.
+        // If the master module is off, the class is never instantiated and the hook is
+        // never registered — the sub-toggle alone does nothing. Detect both so we can
+        // tell the user exactly which switch is missing.
+        $module_on  = (int) $this->settings->is_module_enabled( 'user_security' );
+        $sub_on     = (int) $this->settings->get_option( 'user_security', 'block_author_scanning', 0 );
+        $setting_on = $module_on && $sub_on;
+
+        $url      = add_query_arg( 'author', 1, home_url( '/' ) );
+        $response = Vigilante_SA_Helpers::get( $url, array( 'redirection' => 0 ) );
 
         if ( is_wp_error( $response ) ) {
             $args['detail'] = __( 'Could not probe ?author=1.', 'vigilante' );
@@ -212,21 +219,49 @@ class Vigilante_SA_Category_WP_Exposure {
 
         $code     = (int) wp_remote_retrieve_response_code( $response );
         $location = (string) wp_remote_retrieve_header( $response, 'location' );
-        $args['data'] = array( 'code' => $code, 'location' => $location );
+        $args['data'] = array(
+            'code'             => $code,
+            'location'         => $location,
+            'module_enabled'   => (bool) $module_on,
+            'block_sub_toggle' => (bool) $sub_on,
+        );
 
         // Stock WP redirects /?author=1 to /author/USERNAME/ — that's the leak.
         if ( $code >= 300 && $code < 400 && $location && preg_match( '#/author/([^/?]+)#i', $location, $m ) ) {
             $args['data']['leaked_login'] = $m[1];
+
+            // Common configuration trap: sub-toggle on but master module off.
+            if ( $sub_on && ! $module_on ) {
+                $args['detail'] = sprintf(
+                    /* translators: %s: leaked username */
+                    __( 'Author scanning still leaks the username "%s". The "Block author scanning" option is on, but the User Security module itself is disabled — so the protection never runs. Enable the module from the Dashboard modules grid.', 'vigilante' ),
+                    $m[1]
+                );
+                return Vigilante_SA_Check_Result::fail( $args );
+            }
+
+            // Both flags on but the probe still leaks — usually a caching/CDN layer
+            // serving a stale anonymous response, or a server cache bypassing PHP.
+            if ( $setting_on ) {
+                $args['detail'] = sprintf(
+                    /* translators: %s: leaked username */
+                    __( 'Author scanning still leaks the username "%s" even though the protection is enabled. A cache or CDN may be serving an old response — purge your page cache and re-scan.', 'vigilante' ),
+                    $m[1]
+                );
+                return Vigilante_SA_Check_Result::warn( $args );
+            }
+
+            // Both flags off: clean FAIL.
             $args['detail'] = sprintf(
                 /* translators: %s: leaked username */
                 __( 'Author scanning leaks the username "%s" via redirect to /author/NAME/.', 'vigilante' ),
                 $m[1]
             );
-            return $setting_on ? Vigilante_SA_Check_Result::warn( $args ) : Vigilante_SA_Check_Result::fail( $args );
+            return Vigilante_SA_Check_Result::fail( $args );
         }
 
         // Any 3xx redirect that does NOT point to /author/NAME/ is a valid protection
-        // (Vigilante's block_author_scan redirects to home_url() with 301).
+        // (Vigilant's block_author_scan redirects to home_url() with 301).
         if ( $code >= 300 && $code < 400 ) {
             $args['detail'] = __( 'Author scanning redirects elsewhere (no username leaked).', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
@@ -241,7 +276,7 @@ class Vigilante_SA_Category_WP_Exposure {
         if ( $setting_on ) {
             $args['detail'] = sprintf(
                 /* translators: %d: HTTP status code */
-                __( '?author=1 returned %d. Vigilante\'s block is active so the protection is applied.', 'vigilante' ),
+                __( '?author=1 returned %d. Vigilant\'s block is active so the protection is applied.', 'vigilante' ),
                 $code
             );
             return Vigilante_SA_Check_Result::pass( $args );
