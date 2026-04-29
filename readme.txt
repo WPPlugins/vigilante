@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.1.1
+Stable tag: 2.2.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -416,6 +416,12 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
+= 2.2.0 =
+* New: Two opt-in protections for `wp-cron.php` abuse, both off by default and clearly labeled as "only enable if your host has real server-side cron":
+* New: **Protect wp-cron.php** (Firewall &rarr; File Protection) — adds an `.htaccess` rule (`<Files wp-cron.php> Require all denied </Files>`) that blocks direct external HTTP access. This is the actual protection against cron-spam DoS abuse.
+* New: **Disable WP Cron** (WP Hardening &rarr; wp-config.php Security) — writes `define('DISABLE_WP_CRON', true)` to wp-config.php, stopping WordPress from auto-spawning cron from page views. Pairs with the .htaccess block for full coverage.
+* Improved: wp-cron.php Security Check now reads both Vigilant settings plus the `DISABLE_WP_CRON` constant and gives accurate, scenario-specific messages instead of the previous generic "consider disabling WordPress cron" advice. PASS when the URL is blocked (with extra confirmation when both Vigilant toggles are also active). When the URL is still reachable, the message tells you exactly which protection is missing — and never tells you to "disable WP cron" if you already have. Clicking "Go to setting" now jumps straight to the Vigilant toggle that fixes it.
+
 = 2.1.1 =
 * Fix: `?author=N` author enumeration was still leaking the username even with "Block author scanning" enabled. The protection's hook ran with the same priority as WordPress core's canonical redirect, which executed first and exposed the login. Hook now runs at priority 1 so the username never reaches the response.
 * Improved: Security Check distinguishes three scenarios when a probe still detects a leak — sub-toggle on but master module off (explicit FAIL pointing to the master switch), both toggles on but probe still leaks (WARN suggesting cache/CDN purge), or both off (clean FAIL). Applied to both `?author=N` and REST API user enumeration checks.
@@ -447,6 +453,9 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 For older changelog entries, please check the [changelog.txt](https://plugins.svn.wordpress.org/vigilante/trunk/changelog.txt) file
 
 == Upgrade Notice ==
+
+= 2.2.0 =
+New opt-in wp-cron.php protections: `.htaccess` block (Firewall) and `DISABLE_WP_CRON` constant (WP Hardening), both off by default. Only enable if your host has real server-side cron. The Security Check analyzer now points to these toggles with scenario-specific advice.
 
 = 2.1.1 =
 Security fix: `?author=N` was still leaking usernames despite the protection — hook now runs before WP core's canonical redirect. Recommended for everyone using Block author scanning. Plus Security Check polish (clearer trend, amber warnings, "All clear" pill on info categories).

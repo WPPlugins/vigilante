@@ -248,26 +248,72 @@ class Vigilante_SA_Category_Files {
             'category' => self::SLUG,
             'max'      => 1,
             'label'    => __( 'wp-cron.php not abusable', 'vigilante' ),
-            'fix_link' => '',
+            'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'firewall', 'field-protect-wp-cron' ),
         );
+
+        // Two separate protections, both off by default and both controlled by Vigilant.
+        // DISABLE_WP_CRON (wp-config constant) stops WordPress from auto-spawning cron on
+        // page views — does NOT block direct HTTP access to /wp-cron.php. The .htaccess
+        // rule (firewall.protect_wp_cron) is what actually blocks external cron-spam
+        // abuse. Both depend on the host having a real server-side cron job calling
+        // wp-cron.php from CLI. Read both Vigilant settings AND the runtime constant —
+        // a savvy user might define DISABLE_WP_CRON manually outside the plugin.
+        $constant_active   = defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON;
+        $disable_setting   = (int) $this->settings->get_option( 'wp_hardening', 'disable_wp_cron', 0 );
+        $htaccess_setting  = (int) $this->settings->get_option( 'firewall', 'protect_wp_cron', 0 );
 
         $url      = home_url( '/wp-cron.php?doing_wp_cron=probe' );
         $response = Vigilante_SA_Helpers::get( $url, array( 'redirection' => 0, 'timeout' => 2 ) );
         if ( is_wp_error( $response ) ) {
-            $args['detail'] = __( 'Could not reach wp-cron.php (it may be blocked — good).', 'vigilante' );
+            $args['detail'] = __( 'Could not reach wp-cron.php from this server. If a firewall is blocking it, that is the desired state.', 'vigilante' );
+            $args['data']   = array(
+                'constant_active'  => $constant_active,
+                'disable_setting'  => (bool) $disable_setting,
+                'htaccess_setting' => (bool) $htaccess_setting,
+            );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
         $code = (int) wp_remote_retrieve_response_code( $response );
+        $args['data'] = array(
+            'code'             => $code,
+            'constant_active'  => $constant_active,
+            'disable_setting'  => (bool) $disable_setting,
+            'htaccess_setting' => (bool) $htaccess_setting,
+        );
 
-        // 403/401: protected at server level (good).
+        // 403/401: blocked at the server level — best case.
         if ( in_array( $code, array( 401, 403 ), true ) ) {
-            $args['detail'] = __( 'wp-cron.php is blocked at the server level.', 'vigilante' );
+            if ( $htaccess_setting && $constant_active ) {
+                $args['detail'] = __( 'wp-cron.php is fully hardened — Vigilant is blocking external HTTP access via .htaccess and DISABLE_WP_CRON is set in wp-config. Make sure your host has a real server-side cron job calling wp-cron.php from CLI.', 'vigilante' );
+            } elseif ( $htaccess_setting ) {
+                $args['detail'] = __( 'wp-cron.php is blocked at the server level by Vigilant\'s .htaccess rule. Consider also enabling DISABLE_WP_CRON in WP Hardening so WordPress stops trying to auto-spawn cron on page views.', 'vigilante' );
+            } else {
+                $args['detail'] = __( 'wp-cron.php is blocked at the server level (returns 403/401). This is the strongest protection against cron-spam abuse.', 'vigilante' );
+            }
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
-        // 200/204/302: reachable. Not a hard failure (WP cron uses it legitimately), info-only warning.
-        $args['detail'] = __( 'wp-cron.php is reachable. If your host runs real cron, consider disabling WordPress cron to prevent abuse.', 'vigilante' );
+        // 200/204/302: reachable. Differentiate by which protections are active so the
+        // detail message tells the user exactly what's left to do.
+        if ( $constant_active && $htaccess_setting ) {
+            // Settings on but probe still goes through — usually a cache/CDN bypassing
+            // .htaccess, or .htaccess not being loaded by the server (nginx, IIS).
+            $args['detail'] = __( 'Both DISABLE_WP_CRON and Vigilant\'s .htaccess block are active, but /wp-cron.php is still reachable. Either a cache/CDN is serving an old response, or your server doesn\'t honor .htaccess (nginx/IIS) — check the server config or purge the cache.', 'vigilante' );
+            return Vigilante_SA_Check_Result::warn( $args );
+        }
+
+        if ( $constant_active ) {
+            $args['detail'] = __( 'DISABLE_WP_CRON is set in wp-config (good — your host runs real cron), but /wp-cron.php is still reachable publicly. The constant only stops WordPress from auto-spawning cron on page views; it does not block direct HTTP access. To fully harden, enable "Protect wp-cron.php" in Firewall &rarr; File Protection.', 'vigilante' );
+            return Vigilante_SA_Check_Result::warn( $args );
+        }
+
+        if ( $htaccess_setting ) {
+            $args['detail'] = __( 'Vigilant is configured to block /wp-cron.php at the server level, but the URL is still reachable. Check that .htaccess is being honored by your server (nginx/IIS users need an equivalent rule), then re-scan.', 'vigilante' );
+            return Vigilante_SA_Check_Result::warn( $args );
+        }
+
+        $args['detail'] = __( '/wp-cron.php is publicly reachable. WordPress is using the default page-view trigger, which is functional but lets attackers spam the URL to exhaust resources. If your host supports real cron, enable both "Disable WP Cron" (WP Hardening) and "Protect wp-cron.php" (Firewall) and add a server-side cron job calling wp-cron.php from CLI.', 'vigilante' );
         return Vigilante_SA_Check_Result::warn( $args );
     }
 }

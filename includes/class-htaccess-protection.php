@@ -187,6 +187,7 @@ class Vigilante_Htaccess_Protection {
      * - "Directory Browsing"      -> disable_directory_browsing  -> Options -Indexes
      * - "Server Signature"        -> hide_server_signature       -> ServerSignature Off
      * - "Protect wp-config.php"   -> protect_wp_config           -> Files wp-config.php
+     * - "Protect wp-cron.php"     -> protect_wp_cron             -> Files wp-cron.php (opt-in)
      * - "Protect wp-includes"     -> protect_wp_includes         -> RewriteRule wp-includes
      * - "PHP in Uploads"          -> protect_uploads_php         -> RewriteRule uploads/*.php
      * - "Sensitive Files"         -> protect_sensitive_files     -> FilesMatch extensions
@@ -300,6 +301,26 @@ class Vigilante_Htaccess_Protection {
         if ( ! empty( $this->options['protect_wp_config'] ) ) {
             $rules[] = '# Block direct access to wp-config.php';
             $rules[] = '<Files "wp-config.php">';
+            $rules[] = '    <IfModule mod_authz_core.c>';
+            $rules[] = '        Require all denied';
+            $rules[] = '    </IfModule>';
+            $rules[] = '    <IfModule !mod_authz_core.c>';
+            $rules[] = '        Order Allow,Deny';
+            $rules[] = '        Deny from all';
+            $rules[] = '    </IfModule>';
+            $rules[] = '</Files>';
+            $rules[] = '';
+        }
+
+        // Option: protect_wp_cron
+        // UI: "Protect wp-cron.php" checkbox (off by default — opt-in only)
+        // Blocks direct HTTP access to wp-cron.php to prevent cron-spam DoS abuse.
+        // ONLY safe when the host has a real server-side cron job calling wp-cron.php;
+        // otherwise scheduled WP tasks stop running. Pairs with the wp-config
+        // DISABLE_WP_CRON constant in WP Hardening for full coverage.
+        if ( ! empty( $this->options['protect_wp_cron'] ) ) {
+            $rules[] = '# Block direct HTTP access to wp-cron.php (host-side cron required)';
+            $rules[] = '<Files "wp-cron.php">';
             $rules[] = '    <IfModule mod_authz_core.c>';
             $rules[] = '        Require all denied';
             $rules[] = '    </IfModule>';

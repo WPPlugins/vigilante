@@ -107,6 +107,9 @@ class Vigilante_Settings {
                 'protect_wp_includes'        => true,
                 'protect_uploads_php'        => true,
                 'protect_sensitive_files'    => true,
+                // Off by default — only safe when host has a real server-side cron job
+                // calling wp-cron.php; otherwise scheduled tasks stop running silently.
+                'protect_wp_cron'            => false,
                 'block_php_in_plugins'       => false,
                 'block_php_in_themes'        => false,
                 'limit_http_methods'         => true,
@@ -317,6 +320,10 @@ class Vigilante_Settings {
                 'disallow_file_mods'    => false,
                 'force_ssl_admin'       => true,
                 'wp_debug'              => true,
+                // Off by default — only safe when host has a real server-side cron job;
+                // pairs with firewall.protect_wp_cron to block both internal triggering
+                // (this constant) and external HTTP abuse (the .htaccess rule).
+                'disable_wp_cron'       => false,
                 
                 // Comment security
                 'disable_pingbacks'       => true,

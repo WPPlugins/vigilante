@@ -77,6 +77,7 @@ class Vigilante_Wpconfig_Security {
         'WP_DEBUG_LOG',
         'WP_DEBUG_DISPLAY',
         'SCRIPT_DEBUG',
+        'DISABLE_WP_CRON',
     );
 
     /**
@@ -446,6 +447,17 @@ class Vigilante_Wpconfig_Security {
         } else {
             $constants[] = "// Debug disabled (production)";
             $constants[] = "define( 'WP_DEBUG', false );";
+            $constants[] = '';
+        }
+
+        // Disable WordPress's built-in pseudo-cron (page-view trigger). Pairs with the
+        // .htaccess block from firewall.protect_wp_cron — this constant alone does NOT
+        // block external HTTP access to wp-cron.php, only the auto-spawn from front-end
+        // page views. Both pieces are needed for full coverage; both require a real
+        // server-side cron job calling wp-cron.php from CLI.
+        if ( ! empty( $this->options['disable_wp_cron'] ) ) {
+            $constants[] = "// Disable WordPress pseudo-cron (use real server-side cron instead)";
+            $constants[] = "define( 'DISABLE_WP_CRON', true );";
             $constants[] = '';
         }
 
