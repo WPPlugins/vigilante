@@ -801,11 +801,6 @@
     color: #d63638;
 }
 
-.vigilante-ua-indicator {
-    background: #d63638 !important;
-    color: #fff !important;
-}
-
 .vigilante-ua-countdown {
     display: flex;
     align-items: center;
@@ -960,6 +955,27 @@
     justify-content: flex-end;
     margin-bottom: 8px;
     min-height: 28px;
+}
+
+/* File integrity bulk action bar (above each scan results table) */
+.vigilante-fi-bulk-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 0;
+}
+
+.vigilante-fi-bulk-count {
+    color: #50575e;
+    font-size: 13px;
+}
+
+/* Tighten the checkbox column to match WP core list-table look */
+.vigilante-fi-paginated th.check-column,
+.vigilante-fi-paginated td.check-column {
+    width: 2.2em;
+    padding: 6px 0 6px 8px;
+    vertical-align: middle;
 }
 
 .vigilante-log-filters select,

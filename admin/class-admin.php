@@ -123,6 +123,8 @@ class Vigilante_Admin {
         add_action( 'wp_ajax_vigilante_clear_scan', array( $this, 'ajax_clear_scan' ) );
         add_action( 'wp_ajax_vigilante_ignore_file', array( $this, 'ajax_ignore_file' ) );
         add_action( 'wp_ajax_vigilante_unignore_file', array( $this, 'ajax_unignore_file' ) );
+        add_action( 'wp_ajax_vigilante_bulk_ignore_files', array( $this, 'ajax_bulk_ignore_files' ) );
+        add_action( 'wp_ajax_vigilante_bulk_unignore_files', array( $this, 'ajax_bulk_unignore_files' ) );
         add_action( 'wp_ajax_vigilante_clear_ignored', array( $this, 'ajax_clear_ignored' ) );
         add_action( 'wp_ajax_vigilante_approve_critical_file', array( $this, 'ajax_approve_critical_file' ) );
         add_action( 'wp_ajax_vigilante_export_settings', array( $this, 'ajax_export_settings' ) );
@@ -1159,6 +1161,15 @@ class Vigilante_Admin {
                 'fileUnignored'       => __( 'File removed from ignored list.', 'vigilante' ),
                 'confirmClearIgnored' => __( 'Remove all files from the ignored list? They will appear in scan results again.', 'vigilante' ),
                 'ignoredCleared'      => __( 'Ignored files list cleared. Page will reload...', 'vigilante' ),
+                'selectAll'           => __( 'Select all', 'vigilante' ),
+                'bulkIgnoreSelected'  => __( 'Ignore selected', 'vigilante' ),
+                'bulkUnignoreSelected'=> __( 'Stop ignoring selected', 'vigilante' ),
+                'bulkNoSelection'     => __( 'Select at least one file first.', 'vigilante' ),
+                'bulkConfirmIgnore'   => __( 'Ignore the selected files? They will be hidden from future scan results until you remove them from the ignored list.', 'vigilante' ),
+                'bulkConfirmUnignore' => __( 'Remove the selected files from the ignored list? They will appear in scan results again.', 'vigilante' ),
+                'bulkProcessing'      => __( 'Processing...', 'vigilante' ),
+                /* translators: %d: number of files selected for bulk action. */
+                'bulkSelectedCount'   => __( '%d selected', 'vigilante' ),
                 'allClear'            => __( 'All files verified - no issues found!', 'vigilante' ),
                 'criticalConfigTitle' => __( 'Critical config files modified', 'vigilante' ),
                 'criticalConfigDesc'  => __( 'These files are common targets for code injection. Review the changes and approve if they are legitimate. Vigilant\'s own blocks are excluded from this check.', 'vigilante' ),
@@ -2124,9 +2135,6 @@ class Vigilante_Admin {
                     $ua_remaining_mins   = floor( ( $ua_remaining % 3600 ) / 60 );
                     ?>
                     <div class="vigilante-preset-card vigilante-under-attack-card <?php echo $ua_active ? 'vigilante-under-attack-active' : ''; ?>">
-                        <?php if ( $ua_active ) : ?>
-                        <span class="vigilante-active-indicator vigilante-ua-indicator"><?php esc_html_e( 'Active', 'vigilante' ); ?></span>
-                        <?php endif; ?>
                         <h3>
                             <span class="dashicons dashicons-shield"></span>
                             <?php esc_html_e( 'Under Attack', 'vigilante' ); ?>
@@ -2612,15 +2620,37 @@ class Vigilante_Admin {
                     <tr>
                         <th scope="row"><?php esc_html_e( 'IP Whitelist', 'vigilante' ); ?></th>
                         <td>
-                            <textarea name="firewall[ip_whitelist]" rows="4" class="large-text code"><?php echo esc_textarea( implode( "\n", $options['ip_whitelist'] ?? array() ) ); ?></textarea>
-                            <p class="description"><?php esc_html_e( 'One IP per line. These IPs will bypass firewall checks.', 'vigilante' ); ?></p>
+                            <textarea name="firewall[ip_whitelist]" rows="4" class="large-text code" placeholder="192.168.1.50&#10;192.168.1.0/24&#10;192.168.1.*"><?php echo esc_textarea( implode( "\n", $options['ip_whitelist'] ?? array() ) ); ?></textarea>
+                            <p class="description">
+                                <?php esc_html_e( 'One IP per line. These IPs will bypass firewall checks.', 'vigilante' ); ?>
+                                <br>
+                                <?php
+                                printf(
+                                    /* translators: 1: opening <code>, 2: closing </code>. Placeholders wrap the IP, CIDR and wildcard examples. */
+                                    esc_html__( 'Accepts exact IPs (%1$s192.168.1.50%2$s), CIDR ranges (%1$s192.168.1.0/24%2$s, IPv4 only), and wildcards with %1$s*%2$s (e.g. %1$s192.168.1.*%2$s).', 'vigilante' ),
+                                    '<code>',
+                                    '</code>'
+                                ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- HTML tags are hardcoded.
+                                ?>
+                            </p>
                         </td>
                     </tr>
                     <tr>
                         <th scope="row"><?php esc_html_e( 'IP Blacklist', 'vigilante' ); ?></th>
                         <td>
-                            <textarea name="firewall[ip_blacklist]" rows="4" class="large-text code"><?php echo esc_textarea( implode( "\n", $options['ip_blacklist'] ?? array() ) ); ?></textarea>
-                            <p class="description"><?php esc_html_e( 'One IP per line. These IPs will be blocked immediately.', 'vigilante' ); ?></p>
+                            <textarea name="firewall[ip_blacklist]" rows="4" class="large-text code" placeholder="203.0.113.42&#10;203.0.113.0/24&#10;203.0.113.*"><?php echo esc_textarea( implode( "\n", $options['ip_blacklist'] ?? array() ) ); ?></textarea>
+                            <p class="description">
+                                <?php esc_html_e( 'One IP per line. These IPs will be blocked immediately.', 'vigilante' ); ?>
+                                <br>
+                                <?php
+                                printf(
+                                    /* translators: 1: opening <code>, 2: closing </code>. Placeholders wrap the IP, CIDR and wildcard examples. */
+                                    esc_html__( 'Accepts exact IPs (%1$s203.0.113.42%2$s), CIDR ranges (%1$s203.0.113.0/24%2$s, IPv4 only), and wildcards with %1$s*%2$s (e.g. %1$s203.0.113.*%2$s).', 'vigilante' ),
+                                    '<code>',
+                                    '</code>'
+                                ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- HTML tags are hardcoded.
+                                ?>
+                            </p>
                         </td>
                     </tr>
                 </table>
@@ -4925,13 +4955,18 @@ class Vigilante_Admin {
                     </div>
 
                     <?php if ( ! empty( $last_results['suspicious'] ) ) : ?>
-                    <div class="vigilante-file-list vigilante-suspicious-files vigilante-paginated-section">
+                    <div class="vigilante-file-list vigilante-suspicious-files vigilante-paginated-section" data-bulk-mode="ignore">
                         <h3 style="color: #d63638;"><?php esc_html_e( 'Suspicious Files', 'vigilante' ); ?></h3>
                         <p class="description" style="color: #d63638;"><?php esc_html_e( '&#9888; Warning: These files may contain malicious code or are in unexpected locations. Review immediately!', 'vigilante' ); ?></p>
+                        <div class="vigilante-fi-bulk-bar">
+                            <button type="button" class="button vigilante-bulk-ignore" disabled><?php esc_html_e( 'Ignore selected', 'vigilante' ); ?></button>
+                            <span class="vigilante-fi-bulk-count" aria-live="polite"></span>
+                        </div>
                         <div class="vigilante-fi-pagination-wrap"></div>
                         <table class="wp-list-table widefat fixed striped vigilante-fi-paginated">
                             <thead>
                                 <tr>
+                                    <td class="manage-column column-cb check-column"><input type="checkbox" class="vigilante-fi-cb-all" aria-label="<?php esc_attr_e( 'Select all', 'vigilante' ); ?>"></td>
                                     <th><?php esc_html_e( 'File', 'vigilante' ); ?></th>
                                     <th style="width: 250px;"><?php esc_html_e( 'Reason', 'vigilante' ); ?></th>
                                     <th style="width: 120px;"><?php esc_html_e( 'Type', 'vigilante' ); ?></th>
@@ -4939,12 +4974,12 @@ class Vigilante_Admin {
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php 
+                                <?php
                                 foreach ( $last_results['suspicious'] as $item ) {
                                     $file_path = '';
                                     $file_reason = __( 'Unknown', 'vigilante' );
                                     $file_type = 'unknown';
-                                    
+
                                     if ( is_array( $item ) ) {
                                         if ( isset( $item['file'] ) ) {
                                             $file_path = $item['file'];
@@ -4960,6 +4995,7 @@ class Vigilante_Admin {
                                     }
                                     ?>
                                     <tr>
+                                        <th scope="row" class="check-column"><input type="checkbox" class="vigilante-fi-cb" value="<?php echo esc_attr( $file_path ); ?>"></th>
                                         <td><code style="color: #d63638;"><?php echo esc_html( $file_path ); ?></code></td>
                                         <td><?php echo esc_html( $file_reason ); ?></td>
                                         <td><?php echo esc_html( $file_type ); ?></td>
@@ -4974,13 +5010,18 @@ class Vigilante_Admin {
                     <?php endif; ?>
 
                     <?php if ( ! empty( $last_results['extra'] ) ) : ?>
-                    <div class="vigilante-file-list vigilante-extra-files vigilante-paginated-section">
+                    <div class="vigilante-file-list vigilante-extra-files vigilante-paginated-section" data-bulk-mode="ignore">
                         <h3 style="color: #b32d2e;"><?php esc_html_e( 'Extra Files', 'vigilante' ); ?></h3>
                         <p class="description"><?php esc_html_e( 'PHP files found in plugins or themes that are not part of the original distribution from WordPress.org. May be legitimate customizations or injected backdoors.', 'vigilante' ); ?></p>
+                        <div class="vigilante-fi-bulk-bar">
+                            <button type="button" class="button vigilante-bulk-ignore" disabled><?php esc_html_e( 'Ignore selected', 'vigilante' ); ?></button>
+                            <span class="vigilante-fi-bulk-count" aria-live="polite"></span>
+                        </div>
                         <div class="vigilante-fi-pagination-wrap"></div>
                         <table class="wp-list-table widefat fixed striped vigilante-fi-paginated">
                             <thead>
                                 <tr>
+                                    <td class="manage-column column-cb check-column"><input type="checkbox" class="vigilante-fi-cb-all" aria-label="<?php esc_attr_e( 'Select all', 'vigilante' ); ?>"></td>
                                     <th><?php esc_html_e( 'File', 'vigilante' ); ?></th>
                                     <th style="width: 250px;"><?php esc_html_e( 'Reason', 'vigilante' ); ?></th>
                                     <th style="width: 120px;"><?php esc_html_e( 'Type', 'vigilante' ); ?></th>
@@ -4988,13 +5029,14 @@ class Vigilante_Admin {
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php 
+                                <?php
                                 foreach ( $last_results['extra'] as $item ) {
                                     $file_path = is_array( $item ) ? ( $item['file'] ?? '' ) : (string) $item;
                                     $file_reason = is_array( $item ) ? ( $item['reason'] ?? __( 'Unknown', 'vigilante' ) ) : __( 'Unknown', 'vigilante' );
                                     $file_type = is_array( $item ) ? ( $item['type'] ?? 'unknown' ) : 'unknown';
                                     ?>
                                     <tr>
+                                        <th scope="row" class="check-column"><input type="checkbox" class="vigilante-fi-cb" value="<?php echo esc_attr( $file_path ); ?>"></th>
                                         <td><code style="color: #b32d2e;"><?php echo esc_html( $file_path ); ?></code></td>
                                         <td><?php echo esc_html( $file_reason ); ?></td>
                                         <td><?php echo esc_html( $file_type ); ?></td>
@@ -5108,24 +5150,29 @@ class Vigilante_Admin {
                     <?php endif; ?>
 
                     <?php if ( ! empty( $regular_modified ) ) : ?>
-                    <div class="vigilante-file-list vigilante-paginated-section">
+                    <div class="vigilante-file-list vigilante-paginated-section" data-bulk-mode="ignore">
                         <h3><?php esc_html_e( 'Modified Files', 'vigilante' ); ?></h3>
                         <p class="description"><?php esc_html_e( 'These files (apparently) differ from the original WordPress or plugin versions.', 'vigilante' ); ?></p>
+                        <div class="vigilante-fi-bulk-bar">
+                            <button type="button" class="button vigilante-bulk-ignore" disabled><?php esc_html_e( 'Ignore selected', 'vigilante' ); ?></button>
+                            <span class="vigilante-fi-bulk-count" aria-live="polite"></span>
+                        </div>
                         <div class="vigilante-fi-pagination-wrap"></div>
                         <table class="wp-list-table widefat fixed striped vigilante-fi-paginated">
                             <thead>
                                 <tr>
+                                    <td class="manage-column column-cb check-column"><input type="checkbox" class="vigilante-fi-cb-all" aria-label="<?php esc_attr_e( 'Select all', 'vigilante' ); ?>"></td>
                                     <th><?php esc_html_e( 'File', 'vigilante' ); ?></th>
                                     <th style="width: 100px;"><?php esc_html_e( 'Type', 'vigilante' ); ?></th>
                                     <th style="width: 80px;"><?php esc_html_e( 'Actions', 'vigilante' ); ?></th>
                                 </tr>
                             </thead>
                             <tbody>
-                                <?php 
+                                <?php
                                 foreach ( $regular_modified as $item ) {
                                     $file_path = '';
                                     $file_type = 'unknown';
-                                    
+
                                     if ( is_array( $item ) ) {
                                         if ( isset( $item['file'] ) ) {
                                             $file_path = $item['file'];
@@ -5138,6 +5185,7 @@ class Vigilante_Admin {
                                     }
                                     ?>
                                     <tr>
+                                        <th scope="row" class="check-column"><input type="checkbox" class="vigilante-fi-cb" value="<?php echo esc_attr( $file_path ); ?>"></th>
                                         <td><code><?php echo esc_html( $file_path ); ?></code></td>
                                         <td><?php echo esc_html( $file_type ); ?></td>
                                         <td><button type="button" class="button button-small vigilante-ignore-file" data-file="<?php echo esc_attr( $file_path ); ?>"><?php esc_html_e( 'Ignore', 'vigilante' ); ?></button></td>
@@ -5165,11 +5213,16 @@ class Vigilante_Admin {
         <div id="vigilante-section-fi-ignored" class="vigilante-settings-section">
             <h2><?php esc_html_e( 'Ignored Files', 'vigilante' ); ?></h2>
             <p class="description"><?php esc_html_e( 'These files are excluded from scan results and email notifications. They will still be scanned but any findings will be hidden.', 'vigilante' ); ?></p>
-            <div class="vigilante-paginated-section">
+            <div class="vigilante-paginated-section" data-bulk-mode="unignore">
+                <div class="vigilante-fi-bulk-bar">
+                    <button type="button" class="button vigilante-bulk-unignore" disabled><?php esc_html_e( 'Stop ignoring selected', 'vigilante' ); ?></button>
+                    <span class="vigilante-fi-bulk-count" aria-live="polite"></span>
+                </div>
                 <div class="vigilante-fi-pagination-wrap"></div>
                 <table class="wp-list-table widefat fixed striped vigilante-fi-paginated">
                 <thead>
                     <tr>
+                        <td class="manage-column column-cb check-column"><input type="checkbox" class="vigilante-fi-cb-all" aria-label="<?php esc_attr_e( 'Select all', 'vigilante' ); ?>"></td>
                         <th><?php esc_html_e( 'File', 'vigilante' ); ?></th>
                         <th style="width: 120px;"><?php esc_html_e( 'Actions', 'vigilante' ); ?></th>
                     </tr>
@@ -5177,6 +5230,7 @@ class Vigilante_Admin {
                 <tbody>
                     <?php foreach ( $ignored_files as $file ) : ?>
                     <tr>
+                        <th scope="row" class="check-column"><input type="checkbox" class="vigilante-fi-cb" value="<?php echo esc_attr( $file ); ?>"></th>
                         <td><code><?php echo esc_html( $file ); ?></code></td>
                         <td><button type="button" class="button button-small vigilante-unignore-file" data-file="<?php echo esc_attr( $file ); ?>"><?php esc_html_e( 'Stop ignoring', 'vigilante' ); ?></button></td>
                     </tr>
@@ -5946,6 +6000,123 @@ class Vigilante_Admin {
         $file_integrity->unignore_file( $file );
 
         wp_send_json_success( __( 'File removed from ignored list.', 'vigilante' ) );
+    }
+
+    /**
+     * AJAX: Bulk ignore multiple files at once
+     *
+     * Processes a single batch into ignored list and prunes them from the
+     * stored scan results so the UI updates without a re-scan.
+     */
+    public function ajax_bulk_ignore_files() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized below per-item.
+        $raw_files = isset( $_POST['files'] ) ? wp_unslash( $_POST['files'] ) : array();
+        if ( ! is_array( $raw_files ) ) {
+            wp_send_json_error( __( 'Invalid request.', 'vigilante' ) );
+        }
+
+        $files = array();
+        foreach ( $raw_files as $f ) {
+            $clean = sanitize_text_field( $f );
+            if ( '' !== $clean ) {
+                $files[] = $clean;
+            }
+        }
+
+        if ( empty( $files ) ) {
+            wp_send_json_error( __( 'No files selected.', 'vigilante' ) );
+        }
+
+        $file_integrity = new Vigilante_File_Integrity( $this->settings, $this->database );
+        $count = 0;
+        foreach ( $files as $file ) {
+            $file_integrity->ignore_file( $file );
+            $count++;
+        }
+
+        // Also prune the stored scan results so the UI matches the new ignore list.
+        $results = get_option( 'vigilante_last_integrity_results' );
+        if ( $results ) {
+            $files_set = array_flip( $files );
+            foreach ( array( 'modified', 'suspicious', 'extra' ) as $category ) {
+                if ( ! empty( $results[ $category ] ) ) {
+                    $results[ $category ] = array_values(
+                        array_filter(
+                            $results[ $category ],
+                            function ( $item ) use ( $files_set ) {
+                                $path = is_array( $item ) ? ( $item['file'] ?? '' ) : (string) $item;
+                                return ! isset( $files_set[ $path ] );
+                            }
+                        )
+                    );
+                }
+            }
+            update_option( 'vigilante_last_integrity_results', $results );
+        }
+
+        wp_send_json_success(
+            array(
+                'count'   => $count,
+                'message' => sprintf(
+                    /* translators: %d: number of files added to the ignored list */
+                    _n( '%d file added to ignored list.', '%d files added to ignored list.', $count, 'vigilante' ),
+                    $count
+                ),
+            )
+        );
+    }
+
+    /**
+     * AJAX: Bulk un-ignore multiple files at once
+     */
+    public function ajax_bulk_unignore_files() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized below per-item.
+        $raw_files = isset( $_POST['files'] ) ? wp_unslash( $_POST['files'] ) : array();
+        if ( ! is_array( $raw_files ) ) {
+            wp_send_json_error( __( 'Invalid request.', 'vigilante' ) );
+        }
+
+        $files = array();
+        foreach ( $raw_files as $f ) {
+            $clean = sanitize_text_field( $f );
+            if ( '' !== $clean ) {
+                $files[] = $clean;
+            }
+        }
+
+        if ( empty( $files ) ) {
+            wp_send_json_error( __( 'No files selected.', 'vigilante' ) );
+        }
+
+        $file_integrity = new Vigilante_File_Integrity( $this->settings, $this->database );
+        $count = 0;
+        foreach ( $files as $file ) {
+            $file_integrity->unignore_file( $file );
+            $count++;
+        }
+
+        wp_send_json_success(
+            array(
+                'count'   => $count,
+                'message' => sprintf(
+                    /* translators: %d: number of files removed from the ignored list */
+                    _n( '%d file removed from ignored list.', '%d files removed from ignored list.', $count, 'vigilante' ),
+                    $count
+                ),
+            )
+        );
     }
 
     /**

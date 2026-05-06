@@ -3,6 +3,13 @@ Vigilant — Full changelog
 For each release, see the entries below. The latest version is always at the top.
 The current release notes also live in readme.txt under "== Changelog ==".
 
+= 2.3.0 =
+* New: Bulk selection in File Integrity scan results. Each table (Suspicious, Extra, Modified, Ignored) now has a checkbox column with native WordPress "select all" header, plus an "Ignore selected" / "Stop ignoring selected" action button per table. No more clicking Ignore one row at a time after a plugin update bumps a checksum and a hundred files appear.
+* New: Developer filter `vigilante_skip_rate_limit` for modules that need to opt visitors out of firewall rate limiting (used internally by Under Attack mode for verified visitors).
+* Improved: Firewall &rarr; IP Whitelist and IP Blacklist now document the supported formats inline. The descriptions and placeholders show that exact IPs, CIDR ranges (IPv4 only) and wildcards with `*` are accepted — the matcher already supported all three, but it wasn't visible in the UI.
+* Fix: Under Attack mode no longer leaves visitors stuck on the JavaScript challenge page until rate limiting kicks in. Verified visitors (those who already passed the challenge) now bypass the aggressive 30 req/min cap that the mode applies — previously, loading a normal page with many WordPress-served images/scripts could burn the cap and produce a "Rate limit exceeded" message that looked like the challenge had failed.
+* Fix: Refreshing the JS challenge page no longer invalidates an in-flight challenge nonce. The transient is now reused if still valid, breaking the loop where a user pressing F5 would post a stale nonce and bounce back to a new challenge endlessly. Nonce TTL also raised to 15 minutes (was 5) to tolerate slow Proof-of-Work on weak CPUs.
+
 = 2.2.0 =
 * New: Two opt-in protections for `wp-cron.php` abuse, both off by default and clearly labeled as "only enable if your host has real server-side cron":
 * New: **Protect wp-cron.php** (Firewall &rarr; File Protection) — adds an `.htaccess` rule (`<Files wp-cron.php> Require all denied </Files>`) that blocks direct external HTTP access. This is the actual protection against cron-spam DoS abuse.

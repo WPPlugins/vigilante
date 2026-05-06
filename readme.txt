@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.2.0
+Stable tag: 2.3.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -416,6 +416,13 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
+= 2.3.0 =
+* New: Bulk selection in File Integrity scan results. Each table (Suspicious, Extra, Modified, Ignored) now has a checkbox column with native WordPress "select all" header, plus an "Ignore selected" / "Stop ignoring selected" action button per table. No more clicking Ignore one row at a time after a plugin update bumps a checksum and a hundred files appear.
+* New: Developer filter `vigilante_skip_rate_limit` for modules that need to opt visitors out of firewall rate limiting (used internally by Under Attack mode for verified visitors).
+* Improved: Firewall &rarr; IP Whitelist and IP Blacklist now document the supported formats inline. The descriptions and placeholders show that exact IPs, CIDR ranges (IPv4 only) and wildcards with `*` are accepted — the matcher already supported all three, but it wasn't visible in the UI.
+* Fix: Under Attack mode no longer leaves visitors stuck on the JavaScript challenge page until rate limiting kicks in. Verified visitors (those who already passed the challenge) now bypass the aggressive 30 req/min cap that the mode applies — previously, loading a normal page with many WordPress-served images/scripts could burn the cap and produce a "Rate limit exceeded" message that looked like the challenge had failed.
+* Fix: Refreshing the JS challenge page no longer invalidates an in-flight challenge nonce. The transient is now reused if still valid, breaking the loop where a user pressing F5 would post a stale nonce and bounce back to a new challenge endlessly. Nonce TTL also raised to 15 minutes (was 5) to tolerate slow Proof-of-Work on weak CPUs.
+
 = 2.2.0 =
 * New: Two opt-in protections for `wp-cron.php` abuse, both off by default and clearly labeled as "only enable if your host has real server-side cron":
 * New: **Protect wp-cron.php** (Firewall &rarr; File Protection) — adds an `.htaccess` rule (`<Files wp-cron.php> Require all denied </Files>`) that blocks direct external HTTP access. This is the actual protection against cron-spam DoS abuse.
@@ -454,17 +461,8 @@ For older changelog entries, please check the [changelog.txt](https://plugins.sv
 
 == Upgrade Notice ==
 
-= 2.2.0 =
-New opt-in wp-cron.php protections: `.htaccess` block (Firewall) and `DISABLE_WP_CRON` constant (WP Hardening), both off by default. Only enable if your host has real server-side cron. The Security Check analyzer now points to these toggles with scenario-specific advice.
-
-= 2.1.1 =
-Security fix: `?author=N` was still leaking usernames despite the protection — hook now runs before WP core's canonical redirect. Recommended for everyone using Block author scanning. Plus Security Check polish (clearer trend, amber warnings, "All clear" pill on info categories).
-
-= 2.1.0 =
-New Security Check: on-demand audit with 40+ checks scored 0–100 across SSL, headers, exposure, auth, files and internal categories. Weekly scan with email on regression, score trend, fix links to settings, DNS-only blacklist check. No external APIs, no accounts.
-
-= 2.0.0 =
-New instant settings search, cleaner Security Audit popup with whitelist/blacklist badges, database backup counter shows total size. Server Protection moved from the Firewall tab to Security Headers. Existing settings are migrated automatically. Full version history now lives in changelog.txt
+= 2.3.0 =
+Fixes Under Attack mode getting stuck on the JS challenge: verified visitors now skip the aggressive rate limit, and refreshing the challenge no longer invalidates the in-flight nonce. New: bulk-select files in File Integrity scan results to ignore many at once.
 
 == Support ==
 

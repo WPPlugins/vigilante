@@ -721,6 +721,13 @@ class Vigilante_Firewall {
             return;
         }
 
+        // Allow other modules to opt out — Under Attack mode uses this so that
+        // visitors who already passed the JS challenge don't burn the
+        // aggressive 30 req/min cap loading a normal page's assets.
+        if ( apply_filters( 'vigilante_skip_rate_limit', false ) ) {
+            return;
+        }
+
         $ip         = $this->get_client_ip();
         $rate_limit = $this->options['rate_limiting'];
 

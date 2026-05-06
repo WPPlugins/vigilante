@@ -175,6 +175,18 @@ class Vigilante_Promo_Banner {
                 'description' => __( 'Add your own custom feeds and links to the news and events dashboard widget and replace WordPress default one.', 'vigilante' ),
                 'button'      => __( 'Install Periscopio', 'vigilante' ),
             ),
+            'noindexer' => array(
+            'icon'        => 'dashicons-editor-unlink',
+            'title'       => __( 'Control search indexing', 'vigilante' ),
+            'description' => __( 'Tell search engines what not to index. Apply noindex per post, page, or entire post types with simple override controls.', 'vigilante' ),
+            'button'      => __( 'Install NoIndexer', 'vigilante' ),
+            ),
+            'core-diet' => array(
+                'icon'        => 'dashicons-food',
+                'title'       => __( 'Reduce WordPress Fat', 'vigilante' ),
+                'description' => __( 'Put your WordPress on a diet. Disable unnecessary default features to improve performance and reduce bloat.', 'vigilante' ),
+                'button'      => __( 'Install DietPress', 'vigilante' ),
+            ),
         );
     }
 

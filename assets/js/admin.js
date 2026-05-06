@@ -55,6 +55,12 @@
             $(document).on('click', '.vigilante-unignore-file', this.handleUnignoreFile.bind(this));
             $(document).on('click', '.vigilante-clear-ignored', this.handleClearIgnored.bind(this));
 
+            // Bulk selection inside file integrity tables
+            $(document).on('change', '.vigilante-fi-cb-all', this.handleFiSelectAll.bind(this));
+            $(document).on('change', '.vigilante-fi-cb', this.handleFiCheckboxChange.bind(this));
+            $(document).on('click', '.vigilante-bulk-ignore', this.handleBulkIgnore.bind(this));
+            $(document).on('click', '.vigilante-bulk-unignore', this.handleBulkUnignore.bind(this));
+
             // Clear scan results
             $(document).on('click', '.vigilante-clear-scan', this.handleClearScan.bind(this));
 
@@ -933,6 +939,179 @@
         },
 
         /**
+         * Toggle all checkboxes inside a file integrity table when the
+         * header "select all" checkbox changes. Only operates on visible
+         * rows so it plays nice with client-side pagination.
+         */
+        handleFiSelectAll: function(e) {
+            var $cb = $(e.currentTarget);
+            var $section = $cb.closest('.vigilante-paginated-section');
+            $section.find('table.vigilante-fi-paginated tbody tr:visible .vigilante-fi-cb').prop('checked', $cb.prop('checked'));
+            this.refreshBulkBar($section);
+        },
+
+        /**
+         * Refresh bulk bar state after individual checkbox change.
+         */
+        handleFiCheckboxChange: function(e) {
+            var $section = $(e.currentTarget).closest('.vigilante-paginated-section');
+            this.refreshBulkBar($section);
+
+            // Sync the header "select all" with the current visible state
+            var $allCb = $section.find('.vigilante-fi-cb-all');
+            var $visible = $section.find('table.vigilante-fi-paginated tbody tr:visible .vigilante-fi-cb');
+            var $checked = $visible.filter(':checked');
+            $allCb.prop('checked', $visible.length > 0 && $checked.length === $visible.length);
+        },
+
+        /**
+         * Update the count label and enable/disable the bulk action button.
+         */
+        refreshBulkBar: function($section) {
+            var strings = vigilanteAdmin.strings;
+            var mode = $section.data('bulk-mode'); // 'ignore' or 'unignore'
+            var $checked = $section.find('.vigilante-fi-cb:checked');
+            var count = $checked.length;
+            var $btn = $section.find(mode === 'unignore' ? '.vigilante-bulk-unignore' : '.vigilante-bulk-ignore');
+            var $count = $section.find('.vigilante-fi-bulk-count');
+
+            $btn.prop('disabled', count === 0);
+
+            if (count === 0) {
+                $count.text('');
+            } else {
+                var template = (strings.bulkSelectedCount || '%d selected');
+                $count.text(template.replace('%d', count));
+            }
+        },
+
+        /**
+         * Collect the file paths checked inside a section.
+         */
+        collectSelectedFiles: function($section) {
+            var files = [];
+            $section.find('.vigilante-fi-cb:checked').each(function() {
+                var v = $(this).val();
+                if (v) {
+                    files.push(v);
+                }
+            });
+            return files;
+        },
+
+        /**
+         * Bulk add to ignored list.
+         */
+        handleBulkIgnore: function(e) {
+            e.preventDefault();
+            var self = this;
+            var strings = vigilanteAdmin.strings;
+            var $btn = $(e.currentTarget);
+            var $section = $btn.closest('.vigilante-paginated-section');
+            var files = this.collectSelectedFiles($section);
+
+            if (files.length === 0) {
+                Vigilante_Admin.showNotice('error', strings.bulkNoSelection || 'Select at least one file first.');
+                return;
+            }
+
+            if (!confirm(strings.bulkConfirmIgnore || 'Ignore the selected files?')) {
+                return;
+            }
+
+            var originalText = $btn.text();
+            $btn.prop('disabled', true).text(strings.bulkProcessing || 'Processing...');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_bulk_ignore_files',
+                    nonce: vigilanteAdmin.nonce,
+                    files: files
+                },
+                success: function(response) {
+                    if (response.success) {
+                        // Remove processed rows from this section
+                        files.forEach(function(file) {
+                            $section.find('.vigilante-fi-cb').filter(function() {
+                                return $(this).val() === file;
+                            }).closest('tr').remove();
+                        });
+                        $section.find('.vigilante-fi-cb-all').prop('checked', false);
+                        Vigilante_Admin.refreshFilePagination($section);
+                        self.refreshBulkBar($section);
+                        Vigilante_Admin.showNotice('success', (response.data && response.data.message) || strings.fileIgnored);
+                    } else {
+                        Vigilante_Admin.showNotice('error', (response.data && response.data.message) || response.data || 'Failed to ignore files');
+                        $btn.prop('disabled', false).text(originalText);
+                    }
+                },
+                error: function() {
+                    $btn.prop('disabled', false).text(originalText);
+                }
+            });
+        },
+
+        /**
+         * Bulk remove from ignored list.
+         */
+        handleBulkUnignore: function(e) {
+            e.preventDefault();
+            var self = this;
+            var strings = vigilanteAdmin.strings;
+            var $btn = $(e.currentTarget);
+            var $section = $btn.closest('.vigilante-paginated-section');
+            var files = this.collectSelectedFiles($section);
+
+            if (files.length === 0) {
+                Vigilante_Admin.showNotice('error', strings.bulkNoSelection || 'Select at least one file first.');
+                return;
+            }
+
+            if (!confirm(strings.bulkConfirmUnignore || 'Remove the selected files from ignored list?')) {
+                return;
+            }
+
+            var originalText = $btn.text();
+            $btn.prop('disabled', true).text(strings.bulkProcessing || 'Processing...');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_bulk_unignore_files',
+                    nonce: vigilanteAdmin.nonce,
+                    files: files
+                },
+                success: function(response) {
+                    if (response.success) {
+                        files.forEach(function(file) {
+                            $section.find('.vigilante-fi-cb').filter(function() {
+                                return $(this).val() === file;
+                            }).closest('tr').remove();
+                        });
+                        $section.find('.vigilante-fi-cb-all').prop('checked', false);
+                        Vigilante_Admin.refreshFilePagination($section);
+                        self.refreshBulkBar($section);
+                        Vigilante_Admin.showNotice('success', (response.data && response.data.message) || strings.fileUnignored);
+
+                        // If the ignored table is now empty, hide its section.
+                        if ($section.find('table.vigilante-fi-paginated tbody tr').length === 0) {
+                            $('#vigilante-section-fi-ignored').fadeOut(300, function() { $(this).remove(); });
+                        }
+                    } else {
+                        Vigilante_Admin.showNotice('error', (response.data && response.data.message) || response.data || 'Failed');
+                        $btn.prop('disabled', false).text(originalText);
+                    }
+                },
+                error: function() {
+                    $btn.prop('disabled', false).text(originalText);
+                }
+            });
+        },
+
+        /**
          * Display scan results
          */
         displayScanResults: function(results, $container, ignoredCount) {
@@ -975,17 +1154,25 @@
             html += '</div>';
             html += '</div>';
 
+            var bulkBar = '<div class="vigilante-fi-bulk-bar">'
+                + '<button type="button" class="button vigilante-bulk-ignore" disabled>' + (strings.bulkIgnoreSelected || 'Ignore selected') + '</button>'
+                + '<span class="vigilante-fi-bulk-count" aria-live="polite"></span>'
+                + '</div>';
+            var selectAllCell = '<td class="manage-column column-cb check-column"><input type="checkbox" class="vigilante-fi-cb-all" aria-label="' + (strings.selectAll || 'Select all') + '"></td>';
+
             // Suspicious files table
             if (results.suspicious.length > 0) {
-                html += '<div class="vigilante-file-list vigilante-suspicious-files vigilante-paginated-section">';
+                html += '<div class="vigilante-file-list vigilante-suspicious-files vigilante-paginated-section" data-bulk-mode="ignore">';
                 html += '<h3 style="color: #d63638;">' + strings.suspiciousFiles + '</h3>';
                 html += '<p class="description" style="color: #d63638;">' + strings.suspiciousWarning + '</p>';
+                html += bulkBar;
                 html += '<div class="vigilante-fi-pagination-wrap"></div>';
                 html += '<table class="wp-list-table widefat fixed striped vigilante-fi-paginated">';
-                html += '<thead><tr><th>' + strings.file + '</th><th style="width: 250px;">' + strings.reason + '</th><th style="width: 120px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
+                html += '<thead><tr>' + selectAllCell + '<th>' + strings.file + '</th><th style="width: 250px;">' + strings.reason + '</th><th style="width: 120px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
                 html += '<tbody>';
                 results.suspicious.forEach(function(file) {
                     html += '<tr>';
+                    html += '<th scope="row" class="check-column"><input type="checkbox" class="vigilante-fi-cb" value="' + file.file + '"></th>';
                     html += '<td><code style="color: #d63638;">' + file.file + '</code></td>';
                     html += '<td>' + (file.reason || strings.unknown) + '</td>';
                     html += '<td>' + (file.type || strings.unknown) + '</td>';
@@ -998,15 +1185,17 @@
 
             // Extra files table
             if (results.extra.length > 0) {
-                html += '<div class="vigilante-file-list vigilante-extra-files vigilante-paginated-section">';
+                html += '<div class="vigilante-file-list vigilante-extra-files vigilante-paginated-section" data-bulk-mode="ignore">';
                 html += '<h3 style="color: #b32d2e;">' + (strings.extraFiles || 'Extra Files') + '</h3>';
                 html += '<p class="description">' + (strings.extraDescription || 'PHP files not in original distribution.') + '</p>';
+                html += bulkBar;
                 html += '<div class="vigilante-fi-pagination-wrap"></div>';
                 html += '<table class="wp-list-table widefat fixed striped vigilante-fi-paginated">';
-                html += '<thead><tr><th>' + strings.file + '</th><th style="width: 250px;">' + strings.reason + '</th><th style="width: 120px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
+                html += '<thead><tr>' + selectAllCell + '<th>' + strings.file + '</th><th style="width: 250px;">' + strings.reason + '</th><th style="width: 120px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
                 html += '<tbody>';
                 results.extra.forEach(function(file) {
                     html += '<tr>';
+                    html += '<th scope="row" class="check-column"><input type="checkbox" class="vigilante-fi-cb" value="' + file.file + '"></th>';
                     html += '<td><code style="color: #b32d2e;">' + file.file + '</code></td>';
                     html += '<td>' + (file.reason || strings.unknown) + '</td>';
                     html += '<td>' + (file.type || strings.unknown) + '</td>';
@@ -1090,15 +1279,17 @@
 
             // Regular modified files table
             if (regularModified.length > 0) {
-                html += '<div class="vigilante-file-list vigilante-paginated-section">';
+                html += '<div class="vigilante-file-list vigilante-paginated-section" data-bulk-mode="ignore">';
                 html += '<h3>' + strings.modifiedFiles + '</h3>';
                 html += '<p class="description">' + strings.modifiedDescription + '</p>';
+                html += bulkBar;
                 html += '<div class="vigilante-fi-pagination-wrap"></div>';
                 html += '<table class="wp-list-table widefat fixed striped vigilante-fi-paginated">';
-                html += '<thead><tr><th>' + strings.file + '</th><th style="width: 100px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
+                html += '<thead><tr>' + selectAllCell + '<th>' + strings.file + '</th><th style="width: 100px;">' + strings.type + '</th><th style="width: 80px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
                 html += '<tbody>';
                 regularModified.forEach(function(file) {
                     html += '<tr>';
+                    html += '<th scope="row" class="check-column"><input type="checkbox" class="vigilante-fi-cb" value="' + file.file + '"></th>';
                     html += '<td><code>' + file.file + '</code></td>';
                     html += '<td>' + (file.type || strings.unknown) + '</td>';
                     html += '<td><button type="button" class="button button-small vigilante-ignore-file" data-file="' + file.file + '">' + (strings.ignore || 'Ignore') + '</button></td>';
@@ -1216,6 +1407,16 @@
             // Update controls
             var $wrap = $container.find('.vigilante-fi-pagination-wrap');
             $wrap.html(this.buildFilePaginationHtml(page, perPage, total));
+
+            // Sync the "select all" header with what is now visible.
+            // Selections in other pages remain checked and will be included
+            // in any bulk action, but the header reflects only this page.
+            var $allCb = $container.find('.vigilante-fi-cb-all');
+            if ($allCb.length) {
+                var $visible = $container.find('table.vigilante-fi-paginated tbody tr:visible .vigilante-fi-cb');
+                var $checked = $visible.filter(':checked');
+                $allCb.prop('checked', $visible.length > 0 && $checked.length === $visible.length);
+            }
         },
 
         /**

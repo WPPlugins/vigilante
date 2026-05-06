@@ -41,6 +41,14 @@ class Vigilante_Under_Attack {
     const CHALLENGE_DIFFICULTY = 4;
 
     /**
+     * Challenge nonce TTL in seconds (15 minutes).
+     *
+     * Long enough to tolerate slow Proof-of-Work on weak CPUs and short tab
+     * idle, but not so long that abandoned challenges accumulate transients.
+     */
+    const NONCE_TTL = 900;
+
+    /**
      * .htaccess block markers for cache bypass
      */
     const HTACCESS_MARKER_START = '# BEGIN Vigilante Under Attack';
@@ -89,6 +97,11 @@ class Vigilante_Under_Attack {
             // Override rate limiting to aggressive values
             add_filter( 'vigilante_rate_limit_requests', array( $this, 'aggressive_rate_limit' ) );
             add_filter( 'vigilante_rate_limit_duration', array( $this, 'aggressive_block_duration' ) );
+
+            // Verified visitors bypass rate limiting — once a human passed the JS challenge
+            // they should not be capped at the aggressive 30 req/min limit while loading
+            // a page with many image/asset requests served through WordPress.
+            add_filter( 'vigilante_skip_rate_limit', array( $this, 'maybe_skip_rate_limit' ) );
 
             // Block restricted HTTP methods and empty user agents (wp_loaded fires after init)
             add_action( 'wp_loaded', array( $this, 'restrict_http_methods' ) );
@@ -650,9 +663,12 @@ class Vigilante_Under_Attack {
     /**
      * Check if visitor has a valid verification cookie
      *
+     * Public so other modules (firewall) can grant verified visitors
+     * bypass on rate-limit checks.
+     *
      * @return bool
      */
-    private function has_valid_cookie() {
+    public function has_valid_cookie() {
         if ( ! isset( $_COOKIE[ self::COOKIE_NAME ] ) ) {
             return false;
         }
@@ -738,15 +754,16 @@ class Vigilante_Under_Attack {
     private function render_challenge_page() {
         $site_name = get_bloginfo( 'name' );
 
-        // Generate a unique nonce for this challenge
-        $challenge_nonce = wp_generate_password( 32, false );
+        // Reuse an existing nonce if one is still valid for this visitor.
+        // Without reuse, a refresh while the JS solver is running invalidates
+        // the in-flight nonce and the visitor gets stuck in a challenge loop.
+        $transient_key   = 'vigilante_ua_nonce_' . $this->get_visitor_ip_hash();
+        $challenge_nonce = get_transient( $transient_key );
 
-        // Store nonce as transient (valid for 5 minutes)
-        set_transient(
-            'vigilante_ua_nonce_' . $this->get_visitor_ip_hash(),
-            $challenge_nonce,
-            300
-        );
+        if ( ! $challenge_nonce ) {
+            $challenge_nonce = wp_generate_password( 32, false );
+            set_transient( $transient_key, $challenge_nonce, self::NONCE_TTL );
+        }
 
         // Get current URL for redirect after verification
         $current_url = ( is_ssl() ? 'https' : 'http' ) . '://' . sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ?? '' ) ) . sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ?? '/' ) );
@@ -808,6 +825,23 @@ class Vigilante_Under_Attack {
      */
     public function aggressive_rate_limit( $requests ) {
         return 30;
+    }
+
+    /**
+     * Skip rate limiting for visitors who already passed the JS challenge.
+     *
+     * Without this bypass, a verified human loading a normal page (with 20-30
+     * images/scripts served through WordPress) burns the aggressive 30 req/min
+     * cap and gets a 429 — which used to look like the challenge was failing.
+     *
+     * @param bool $skip Current value passed by the filter chain.
+     * @return bool True to skip the check, otherwise the value passed in.
+     */
+    public function maybe_skip_rate_limit( $skip ) {
+        if ( $skip ) {
+            return true;
+        }
+        return $this->has_valid_cookie();
     }
 
     /**
