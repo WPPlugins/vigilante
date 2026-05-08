@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.4.0
+Stable tag: 2.4.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -416,6 +416,12 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
+= 2.4.1 =
+* New: Score trend sparkline now shows the score on hover for every plotted point, not just the last one. Quick way to read the exact value of any past scan without expanding the breakdown.
+* Improved: "Disable Debug Mode" hardening setting renamed to "Hide PHP errors from visitors" with clearer copy. The double-negative label confused users who weren't sure whether checking the box disabled the option or the debug mode itself. The description now also explains that hiding errors prevents a public `debug.log` file from leaking paths.
+* Improved: Security Check titles reworded from positive affirmations to neutral descriptive labels (e.g. "HTTPS active" → "HTTPS status", "readme.html removed" → "readme.html presence"). The previous wording made a failing check read as a positive statement next to its red icon.
+* Improved: Pass-state detail messages rewritten in factual terms instead of restating that the configuration is correct ("All active plugins are at their latest version" → "All active plugins on their latest version", "MIME sniffing is disabled (nosniff)" → "X-Content-Type-Options header set to nosniff").
+
 = 2.4.0 =
 * Improved: Maximum Security preset rebalanced. Minimum password length raised to 16; File Integrity switched to instant alerts with full scope (core, plugins, themes, uploads, critical config) and daily auto-scan; CSP applied actively instead of report-only mode; Activity Log records every event type, including option changes. HSTS and `close_old_comments` are no longer touched by the preset — your existing decisions are respected, so a site without a healthy HTTPS setup isn't accidentally locked out and a content decision (closing old comments) doesn't get bundled with security hardening.
 * Improved: Standard preset declares its REST API mode (selective) explicitly instead of relying on the global default.
@@ -433,8 +439,8 @@ For older changelog entries, please check the [changelog.txt](https://plugins.sv
 
 == Upgrade Notice ==
 
-= 2.4.0 =
-Fixes REST API "Authenticated" mode (was leaking posts/pages/categories). Fixes modules disabling themselves when saving their tab. Maximum preset rebalanced and respects your HSTS choice. Under Attack now applies Maximum + stricter overrides and restores your exact previous state when it ends.
+= 2.4.1 =
+Security Check titles and pass-state messages reworded to neutral wording — a failing check no longer reads as a positive statement next to its red icon. "Disable Debug Mode" renamed to "Hide PHP errors from visitors". Sparkline shows score on hover for every plotted point.
 
 == Support ==
 

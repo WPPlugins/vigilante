@@ -63,7 +63,7 @@ class Vigilante_SA_Category_Files {
             'id'       => 'debug_log_public',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'debug.log not publicly accessible', 'vigilante' ),
+            'label'    => __( 'debug.log public access', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'wp-hardening', 'field-wp-debug' ),
         );
 
@@ -86,7 +86,7 @@ class Vigilante_SA_Category_Files {
             'id'       => 'env_file',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( '.env not exposed', 'vigilante' ),
+            'label'    => __( '.env exposure', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'firewall', 'vigilante-section-firewall-file-protection' ),
         );
 
@@ -104,7 +104,7 @@ class Vigilante_SA_Category_Files {
             'id'       => 'git_config',
             'category' => self::SLUG,
             'max'      => 1,
-            'label'    => __( '.git/config not exposed', 'vigilante' ),
+            'label'    => __( '.git/config exposure', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'firewall', 'vigilante-section-firewall-file-protection' ),
         );
 
@@ -122,7 +122,7 @@ class Vigilante_SA_Category_Files {
             'id'       => 'wp_config_backups',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'No wp-config backup copies leaked', 'vigilante' ),
+            'label'    => __( 'wp-config backup files', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'firewall', 'vigilante-section-firewall-file-protection' ),
         );
 
@@ -161,7 +161,7 @@ class Vigilante_SA_Category_Files {
             'id'       => 'uploads_listing',
             'category' => self::SLUG,
             'max'      => 1,
-            'label'    => __( 'Directory listing disabled in /uploads', 'vigilante' ),
+            'label'    => __( 'Directory listing in /uploads', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'firewall', 'field-disable-directory-browsing' ),
         );
 
@@ -195,7 +195,7 @@ class Vigilante_SA_Category_Files {
             return Vigilante_SA_Check_Result::fail( $args );
         }
 
-        $args['detail'] = __( 'Directory listing is disabled.', 'vigilante' );
+        $args['detail'] = __( 'No directory listing markers found in the /uploads/ response.', 'vigilante' );
         return Vigilante_SA_Check_Result::pass( $args );
     }
 
@@ -204,7 +204,7 @@ class Vigilante_SA_Category_Files {
             'id'       => 'phpinfo_adminer',
             'category' => self::SLUG,
             'max'      => 1,
-            'label'    => __( 'No phpinfo / adminer / installer scripts', 'vigilante' ),
+            'label'    => __( 'phpinfo / adminer / installer scripts', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'firewall', 'vigilante-section-firewall-file-protection' ),
         );
 
@@ -247,7 +247,7 @@ class Vigilante_SA_Category_Files {
             'id'       => 'wp_cron_public',
             'category' => self::SLUG,
             'max'      => 1,
-            'label'    => __( 'wp-cron.php not abusable', 'vigilante' ),
+            'label'    => __( 'wp-cron.php public access', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'firewall', 'field-protect-wp-cron' ),
         );
 
@@ -285,11 +285,11 @@ class Vigilante_SA_Category_Files {
         // 403/401: blocked at the server level — best case.
         if ( in_array( $code, array( 401, 403 ), true ) ) {
             if ( $htaccess_setting && $constant_active ) {
-                $args['detail'] = __( 'wp-cron.php is fully hardened — Vigilant is blocking external HTTP access via .htaccess and DISABLE_WP_CRON is set in wp-config. Make sure your host has a real server-side cron job calling wp-cron.php from CLI.', 'vigilante' );
+                $args['detail'] = __( 'Vigilant is blocking external HTTP access to wp-cron.php via .htaccess, and DISABLE_WP_CRON is set in wp-config. Make sure your host has a real server-side cron job calling wp-cron.php from CLI.', 'vigilante' );
             } elseif ( $htaccess_setting ) {
-                $args['detail'] = __( 'wp-cron.php is blocked at the server level by Vigilant\'s .htaccess rule. Consider also enabling DISABLE_WP_CRON in WP Hardening so WordPress stops trying to auto-spawn cron on page views.', 'vigilante' );
+                $args['detail'] = __( 'Vigilant\'s .htaccess rule blocks /wp-cron.php at the server level. Consider also enabling DISABLE_WP_CRON in WP Hardening so WordPress stops trying to auto-spawn cron on page views.', 'vigilante' );
             } else {
-                $args['detail'] = __( 'wp-cron.php is blocked at the server level (returns 403/401). This is the strongest protection against cron-spam abuse.', 'vigilante' );
+                $args['detail'] = __( 'Server returned 403/401 for /wp-cron.php; direct external access is blocked at the server level.', 'vigilante' );
             }
             return Vigilante_SA_Check_Result::pass( $args );
         }

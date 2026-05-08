@@ -436,7 +436,7 @@ class Vigilante_Wpconfig_Security {
             $constants[] = '';
         }
 
-        // Debug settings - generate when "Disable Debug Mode" is unchecked (development mode)
+        // Debug settings - generate when "Hide PHP errors from visitors" is unchecked (development mode)
         if ( empty( $this->options['wp_debug'] ) ) {
             $constants[] = "// Debug settings (enabled for development)";
             $constants[] = "define( 'WP_DEBUG', true );";

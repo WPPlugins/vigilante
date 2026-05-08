@@ -69,12 +69,12 @@ class Vigilante_SA_Category_SSL {
             'id'       => 'ssl_present',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'HTTPS active', 'vigilante' ),
+            'label'    => __( 'HTTPS status', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'headers', 'vigilante-section-headers-force-https' ),
         );
 
         if ( $has_ssl && $urls_ok ) {
-            $args['detail'] = __( 'The site is served over HTTPS and the WordPress Address is https://.', 'vigilante' );
+            $args['detail'] = __( 'Site uses HTTPS; both home and siteurl URLs start with https://.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
         if ( $has_ssl && ! $urls_ok ) {
@@ -90,7 +90,7 @@ class Vigilante_SA_Category_SSL {
             'id'       => 'ssl_cert_valid',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'TLS certificate valid', 'vigilante' ),
+            'label'    => __( 'TLS certificate', 'vigilante' ),
             'fix_link' => '',
         );
 
@@ -168,7 +168,7 @@ class Vigilante_SA_Category_SSL {
 
         $args['detail'] = sprintf(
             /* translators: %d: days remaining */
-            __( 'Valid for another %d days.', 'vigilante' ),
+            __( '%d days until the certificate expires.', 'vigilante' ),
             $days
         );
         return Vigilante_SA_Check_Result::pass( $args );
@@ -195,7 +195,7 @@ class Vigilante_SA_Category_SSL {
         $location = (string) wp_remote_retrieve_header( $response, 'location' );
 
         if ( $code >= 300 && $code < 400 && 0 === strpos( $location, 'https://' ) ) {
-            $args['detail'] = __( 'HTTP traffic is permanently redirected to HTTPS.', 'vigilante' );
+            $args['detail'] = __( 'HTTP requests received a 3xx redirect to an https:// URL.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
@@ -208,7 +208,7 @@ class Vigilante_SA_Category_SSL {
             'id'       => 'tls_version',
             'category' => self::SLUG,
             'max'      => 1,
-            'label'    => __( 'Modern TLS version', 'vigilante' ),
+            'label'    => __( 'TLS version', 'vigilante' ),
             'fix_link' => '',
         );
 
@@ -242,7 +242,7 @@ class Vigilante_SA_Category_SSL {
             'id'       => 'mixed_content',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'No mixed content on the homepage', 'vigilante' ),
+            'label'    => __( 'Mixed content on the homepage', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'headers', 'vigilante-section-headers-main' ),
         );
 
@@ -271,7 +271,7 @@ class Vigilante_SA_Category_SSL {
 
         if ( 0 === $count ) {
             $args['detail'] = $fix_setting
-                ? __( 'No insecure references in the homepage. Mixed-content fix is also active.', 'vigilante' )
+                ? __( 'No insecure references in the homepage HTML; mixed-content fix is enabled in settings.', 'vigilante' )
                 : __( 'No insecure references found in the homepage HTML.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
@@ -304,7 +304,7 @@ class Vigilante_SA_Category_SSL {
 
         $active = defined( 'FORCE_SSL_ADMIN' ) && FORCE_SSL_ADMIN;
         if ( $active ) {
-            $args['detail'] = __( 'FORCE_SSL_ADMIN is defined as true — the admin area and login are forced to HTTPS.', 'vigilante' );
+            $args['detail'] = __( 'FORCE_SSL_ADMIN is defined as true; admin and login traffic requires HTTPS.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 

@@ -3909,7 +3909,55 @@
                 if (!$wrap.find('svg').length) {
                     $wrap.html(this.buildSparklineSvg(points));
                 }
+                this.attachSparklineHotspots($wrap, points);
             } catch (err) { /* ignore parse errors */ }
+        },
+
+        /**
+         * Inject invisible hot-spots over each sparkline point and wire up a tooltip
+         * that shows the score on hover/focus.
+         */
+        attachSparklineHotspots: function($wrap, points) {
+            if (!points || points.length < 2) {
+                return;
+            }
+            // Idempotent: clear any previous hot-spots/tooltip first.
+            $wrap.find('.vigilante-analyzer-sparkline-dot, .vigilante-analyzer-sparkline-tooltip').remove();
+
+            var SVG_W = 280, SVG_H = 60, PAD = 4;
+            var usableW = SVG_W - PAD * 2;
+            var usableH = SVG_H - PAD * 2;
+            var step = usableW / Math.max(1, points.length - 1);
+            var max = 100;
+
+            var $tooltip = $('<div class="vigilante-analyzer-sparkline-tooltip" aria-hidden="true"></div>');
+            $wrap.append($tooltip);
+
+            for (var i = 0; i < points.length; i++) {
+                var x = PAD + (i * step);
+                var y = PAD + (usableH - ((points[i] / max) * usableH));
+                var xPct = (x / SVG_W) * 100;
+                var yPct = (y / SVG_H) * 100;
+
+                var $dot = $('<button type="button" class="vigilante-analyzer-sparkline-dot"></button>')
+                    .css({ left: xPct + '%', top: yPct + '%' })
+                    .attr('data-score', points[i])
+                    .attr('data-index', i)
+                    .attr('aria-label', String(points[i]));
+                $wrap.append($dot);
+            }
+
+            $wrap.off('.vigSpark');
+            $wrap.on('mouseenter.vigSpark focus.vigSpark', '.vigilante-analyzer-sparkline-dot', function() {
+                var $dot = $(this);
+                $tooltip
+                    .text($dot.attr('data-score'))
+                    .css({ left: $dot.css('left'), top: $dot.css('top') })
+                    .addClass('is-visible');
+            });
+            $wrap.on('mouseleave.vigSpark blur.vigSpark', '.vigilante-analyzer-sparkline-dot', function() {
+                $tooltip.removeClass('is-visible');
+            });
         },
 
         buildSparklineSvg: function(points) {

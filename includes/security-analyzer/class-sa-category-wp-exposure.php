@@ -65,7 +65,7 @@ class Vigilante_SA_Category_WP_Exposure {
             'id'       => 'meta_generator',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'No <meta name="generator"> in HTML', 'vigilante' ),
+            'label'    => __( '<meta name="generator"> in HTML', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'wp-hardening', 'vigilante-section-hardening-headers' ),
         );
 
@@ -79,7 +79,7 @@ class Vigilante_SA_Category_WP_Exposure {
 
         $found = (bool) preg_match( '#<meta\s+name=["\']generator["\']#i', $probe['body'] );
         if ( ! $found ) {
-            $args['detail'] = __( 'No generator meta tag exposed in the homepage HTML.', 'vigilante' );
+            $args['detail'] = __( 'No <meta name="generator"> tag found in the homepage HTML.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
@@ -97,7 +97,7 @@ class Vigilante_SA_Category_WP_Exposure {
             'id'       => 'rest_users_enum',
             'category' => self::SLUG,
             'max'      => 3,
-            'label'    => __( 'REST /wp/v2/users blocked for the public', 'vigilante' ),
+            'label'    => __( 'REST /wp/v2/users public access', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'rest-api', 'field-block-user-enumeration' ),
         );
 
@@ -124,24 +124,24 @@ class Vigilante_SA_Category_WP_Exposure {
 
         // 401/403 => protected at the auth layer (e.g. Vigilante REST mode = authenticated_only).
         if ( in_array( $code, array( 401, 403 ), true ) ) {
-            $args['detail'] = __( 'The REST users endpoint refuses unauthenticated requests.', 'vigilante' );
+            $args['detail'] = __( 'REST /wp/v2/users requires authentication.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
         // 404 with rest_no_route => Vigilante's rest_endpoints filter removed the route. Correct protection.
         if ( 404 === $code ) {
             if ( false !== strpos( $body, 'rest_no_route' ) || false !== strpos( $body, '"code":"rest_no_route"' ) ) {
-                $args['detail'] = __( 'The REST users endpoint is unregistered for anonymous clients (route hidden).', 'vigilante' );
+                $args['detail'] = __( 'REST /wp/v2/users route is unregistered for anonymous clients.', 'vigilante' );
                 return Vigilante_SA_Check_Result::pass( $args );
             }
-            $args['detail'] = __( 'The REST users endpoint returned 404 — likely blocked by a firewall rule.', 'vigilante' );
+            $args['detail'] = __( 'REST /wp/v2/users returned 404 to the anonymous probe (likely a firewall rule).', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
         if ( 200 === $code ) {
             $decoded = json_decode( $body, true );
             if ( is_array( $decoded ) && empty( $decoded ) ) {
-                $args['detail'] = __( 'The REST users endpoint returns an empty list to unauthenticated clients.', 'vigilante' );
+                $args['detail'] = __( 'REST /wp/v2/users returned an empty list to the unauthenticated probe.', 'vigilante' );
                 return Vigilante_SA_Check_Result::pass( $args );
             }
             if ( is_array( $decoded ) && ! empty( $decoded ) ) {
@@ -178,7 +178,7 @@ class Vigilante_SA_Category_WP_Exposure {
         if ( $setting_on ) {
             $args['detail'] = sprintf(
                 /* translators: %d: HTTP status code */
-                __( 'The probe returned status %d, but Vigilant\'s user enumeration block is fully active.', 'vigilante' ),
+                __( 'Probe returned status %d; Vigilant user-enumeration block is enabled in settings.', 'vigilante' ),
                 $code
             );
             return Vigilante_SA_Check_Result::pass( $args );
@@ -197,7 +197,7 @@ class Vigilante_SA_Category_WP_Exposure {
             'id'       => 'author_scanning',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( '?author=N not enumerable', 'vigilante' ),
+            'label'    => __( '?author=N enumeration', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'users', 'field-block-author-scanning' ),
         );
 
@@ -263,12 +263,12 @@ class Vigilante_SA_Category_WP_Exposure {
         // Any 3xx redirect that does NOT point to /author/NAME/ is a valid protection
         // (Vigilant's block_author_scan redirects to home_url() with 301).
         if ( $code >= 300 && $code < 400 ) {
-            $args['detail'] = __( 'Author scanning redirects elsewhere (no username leaked).', 'vigilante' );
+            $args['detail'] = __( '?author=1 redirected to a URL that does not contain /author/<username>/.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
         if ( 200 === $code || 404 === $code || 403 === $code ) {
-            $args['detail'] = __( 'Author scanning is blocked or does not leak a username.', 'vigilante' );
+            $args['detail'] = __( '?author=1 response did not contain an author username.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
@@ -276,7 +276,7 @@ class Vigilante_SA_Category_WP_Exposure {
         if ( $setting_on ) {
             $args['detail'] = sprintf(
                 /* translators: %d: HTTP status code */
-                __( '?author=1 returned %d. Vigilant\'s block is active so the protection is applied.', 'vigilante' ),
+                __( '?author=1 returned %d; Vigilant author-scanning block is enabled in settings.', 'vigilante' ),
                 $code
             );
             return Vigilante_SA_Check_Result::pass( $args );
@@ -295,7 +295,7 @@ class Vigilante_SA_Category_WP_Exposure {
             'id'       => 'wp_version_public',
             'category' => self::SLUG,
             'max'      => 1,
-            'label'    => __( 'WordPress version not exposed in assets', 'vigilante' ),
+            'label'    => __( 'WordPress version in assets', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'wp-hardening', 'vigilante-section-hardening-headers' ),
         );
 
@@ -323,7 +323,7 @@ class Vigilante_SA_Category_WP_Exposure {
             return Vigilante_SA_Check_Result::fail( $args );
         }
 
-        $args['detail'] = __( 'The WordPress version is not visible in homepage assets.', 'vigilante' );
+        $args['detail'] = __( 'No WordPress version markers found in homepage asset URLs.', 'vigilante' );
         return Vigilante_SA_Check_Result::pass( $args );
     }
 
@@ -332,7 +332,7 @@ class Vigilante_SA_Category_WP_Exposure {
             'id'       => 'readme_exists',
             'category' => self::SLUG,
             'max'      => 1,
-            'label'    => __( 'readme.html removed', 'vigilante' ),
+            'label'    => __( 'readme.html presence', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'tools', 'vigilante-section-tools-cleanup' ),
         );
 
@@ -350,7 +350,7 @@ class Vigilante_SA_Category_WP_Exposure {
             'id'       => 'license_exists',
             'category' => self::SLUG,
             'max'      => 1,
-            'label'    => __( 'license.txt removed', 'vigilante' ),
+            'label'    => __( 'license.txt presence', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'tools', 'vigilante-section-tools-cleanup' ),
         );
 
@@ -368,8 +368,8 @@ class Vigilante_SA_Category_WP_Exposure {
             'rsd_link',
             'wp_hardening',
             'remove_rsd_link',
-            __( 'RSD link removed', 'vigilante' ),
-            __( 'The Really Simple Discovery link is being removed from the HTML head.', 'vigilante' ),
+            __( 'RSD link in HTML', 'vigilante' ),
+            __( 'RSD link removal setting is enabled.', 'vigilante' ),
             __( 'The RSD link is still rendered in the HTML head. Disable it under WP Hardening.', 'vigilante' ),
             1,
             Vigilante_SA_Helpers::build_fix_url( 'wp-hardening', 'vigilante-section-hardening-headers' )
@@ -381,8 +381,8 @@ class Vigilante_SA_Category_WP_Exposure {
             'wlw_manifest',
             'wp_hardening',
             'remove_wlw_manifest',
-            __( 'Windows Live Writer manifest removed', 'vigilante' ),
-            __( 'The WLW manifest link is being removed from the HTML head.', 'vigilante' ),
+            __( 'Windows Live Writer manifest in HTML', 'vigilante' ),
+            __( 'WLW manifest removal setting is enabled.', 'vigilante' ),
             __( 'The WLW manifest link is still rendered. Disable it under WP Hardening.', 'vigilante' ),
             1,
             Vigilante_SA_Helpers::build_fix_url( 'wp-hardening', 'vigilante-section-hardening-headers' )
@@ -394,8 +394,8 @@ class Vigilante_SA_Category_WP_Exposure {
             'shortlink',
             'wp_hardening',
             'remove_shortlink',
-            __( 'Shortlink header removed', 'vigilante' ),
-            __( 'The Shortlink header is being removed from the response.', 'vigilante' ),
+            __( 'Shortlink header', 'vigilante' ),
+            __( 'Shortlink header removal setting is enabled.', 'vigilante' ),
             __( 'The Shortlink header is still rendered. Disable it under WP Hardening.', 'vigilante' ),
             1,
             Vigilante_SA_Helpers::build_fix_url( 'wp-hardening', 'vigilante-section-hardening-headers' )

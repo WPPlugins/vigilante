@@ -2853,9 +2853,16 @@
 
 .vigilante-analyzer-sparkline {
     display: block;
+    position: relative;
     width: 100%;
     height: 60px;
     color: #2271b1;
+}
+
+.vigilante-analyzer-sparkline > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .vigilante-analyzer-sparkline path {
@@ -2872,6 +2879,74 @@
 
 .vigilante-analyzer-sparkline circle {
     fill: currentColor;
+}
+
+.vigilante-analyzer-sparkline-dot {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    margin: -7px 0 0 -7px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    border-radius: 50%;
+    cursor: pointer;
+    appearance: none;
+}
+
+.vigilante-analyzer-sparkline-dot::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 7px;
+    height: 7px;
+    margin: -3.5px 0 0 -3.5px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+}
+
+.vigilante-analyzer-sparkline-dot:hover::before,
+.vigilante-analyzer-sparkline-dot:focus::before {
+    opacity: 1;
+}
+
+.vigilante-analyzer-sparkline-dot:focus {
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(34, 113, 177, 0.4);
+}
+
+.vigilante-analyzer-sparkline-tooltip {
+    position: absolute;
+    transform: translate(-50%, calc(-100% - 10px));
+    padding: 3px 8px;
+    background: #1d2327;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+    border-radius: 3px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.12s ease;
+    z-index: 10;
+}
+
+.vigilante-analyzer-sparkline-tooltip::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    margin-left: -4px;
+    border: 4px solid transparent;
+    border-top-color: #1d2327;
+}
+
+.vigilante-analyzer-sparkline-tooltip.is-visible {
+    opacity: 1;
 }
 
 /* -------- Toggle to show detailed breakdown -------- */

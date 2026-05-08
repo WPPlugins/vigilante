@@ -71,7 +71,7 @@ class Vigilante_SA_Category_Access {
 
         $args['detail'] = sprintf(
             /* translators: %s: slug */
-            __( 'Login moved to /%s. Remember to bookmark the new URL.', 'vigilante' ),
+            __( 'Custom login URL set to /%s. Remember to bookmark it.', 'vigilante' ),
             $url
         );
         return Vigilante_SA_Check_Result::pass( $args );
@@ -82,13 +82,13 @@ class Vigilante_SA_Category_Access {
             'id'       => 'xmlrpc',
             'category' => self::SLUG,
             'max'      => 5,
-            'label'    => __( 'XML-RPC disabled', 'vigilante' ),
+            'label'    => __( 'XML-RPC status', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'login', 'field-disable-xmlrpc' ),
         );
 
         $disabled = (int) $this->settings->get_option( 'login_security', 'disable_xmlrpc', 0 );
         if ( $disabled ) {
-            $args['detail'] = __( 'XML-RPC is disabled at the Vigilant level. Brute-force and pingback amplification vectors are closed.', 'vigilante' );
+            $args['detail'] = __( 'Vigilant XML-RPC block is enabled in settings; brute-force and pingback amplification vectors closed.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
@@ -142,7 +142,7 @@ class Vigilante_SA_Category_Access {
             'id'       => 'two_factor_enabled',
             'category' => self::SLUG,
             'max'      => 3,
-            'label'    => __( 'Two-factor authentication enabled', 'vigilante' ),
+            'label'    => __( 'Two-factor authentication status', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'login', 'vigilante-section-login-2fa' ),
         );
 
@@ -151,7 +151,7 @@ class Vigilante_SA_Category_Access {
             $method = isset( $two_factor['method'] ) ? $two_factor['method'] : 'email';
             $args['detail'] = sprintf(
                 /* translators: %s: 2FA method */
-                __( '2FA is active globally using %s.', 'vigilante' ),
+                __( '2FA enabled globally using %s.', 'vigilante' ),
                 strtoupper( $method )
             );
             return Vigilante_SA_Check_Result::pass( $args );
@@ -166,7 +166,7 @@ class Vigilante_SA_Category_Access {
             'id'       => 'wp_admin_direct',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( '/wp-admin/ not directly accessible to anonymous visitors', 'vigilante' ),
+            'label'    => __( '/wp-admin/ public access', 'vigilante' ),
             'fix_link' => '',
         );
 
@@ -185,7 +185,7 @@ class Vigilante_SA_Category_Access {
         // redirects to a login page (typical) or is blocked/hidden (4xx).
         // A 200 with an HTML body is the only truly bad outcome.
         if ( in_array( $code, array( 301, 302, 303, 307, 308 ), true ) && $location ) {
-            $args['detail'] = __( 'Anonymous visits to /wp-admin/ redirect to the login page (expected).', 'vigilante' );
+            $args['detail'] = __( '/wp-admin/ redirected anonymous visits to the login page.', 'vigilante' );
             $args['data']   = array( 'code' => $code, 'location' => $location );
             return Vigilante_SA_Check_Result::pass( $args );
         }
@@ -194,7 +194,7 @@ class Vigilante_SA_Category_Access {
         if ( $code >= 400 && $code < 500 ) {
             $args['detail'] = sprintf(
                 /* translators: %d: HTTP status code */
-                __( '/wp-admin/ returned %d to anonymous visitors — access is blocked.', 'vigilante' ),
+                __( '/wp-admin/ returned %d to anonymous visitors.', 'vigilante' ),
                 $code
             );
             $args['data'] = array( 'code' => $code );
@@ -222,7 +222,7 @@ class Vigilante_SA_Category_Access {
             'id'       => 'rest_users_me',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'REST /wp/v2/users/me requires auth', 'vigilante' ),
+            'label'    => __( 'REST /wp/v2/users/me access', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'rest-api', 'vigilante-section-rest-api-main' ),
         );
 
@@ -236,11 +236,11 @@ class Vigilante_SA_Category_Access {
 
         $code = (int) wp_remote_retrieve_response_code( $response );
         if ( 401 === $code ) {
-            $args['detail'] = __( 'The endpoint correctly returns 401 to unauthenticated requests.', 'vigilante' );
+            $args['detail'] = __( 'The endpoint returns 401 to unauthenticated requests.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
         if ( 403 === $code ) {
-            $args['detail'] = __( 'The endpoint returns 403 (blocked for anonymous).', 'vigilante' );
+            $args['detail'] = __( 'The endpoint returns 403 to unauthenticated requests.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 

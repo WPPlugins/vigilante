@@ -89,7 +89,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'php_version_eol',
             'category' => self::SLUG,
             'max'      => 3,
-            'label'    => __( 'PHP version is in support', 'vigilante' ),
+            'label'    => __( 'PHP version support', 'vigilante' ),
             'fix_link' => '',
         );
 
@@ -136,7 +136,7 @@ class Vigilante_SA_Category_Internal {
 
         $args['detail'] = sprintf(
             /* translators: 1: branch, 2: EOL date */
-            __( 'PHP %1$s is in active support (EOL %2$s).', 'vigilante' ),
+            __( 'PHP %1$s within support window (EOL %2$s).', 'vigilante' ),
             $branch,
             $table[ $branch ]
         );
@@ -148,7 +148,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'wp_core_updates',
             'category' => self::SLUG,
             'max'      => 3,
-            'label'    => __( 'WordPress core is up to date', 'vigilante' ),
+            'label'    => __( 'WordPress core version', 'vigilante' ),
             'fix_link' => admin_url( 'update-core.php' ),
         );
 
@@ -197,7 +197,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'plugin_updates',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'Plugins up to date', 'vigilante' ),
+            'label'    => __( 'Plugin updates', 'vigilante' ),
             'fix_link' => admin_url( 'plugins.php?plugin_status=upgrade' ),
         );
 
@@ -209,7 +209,7 @@ class Vigilante_SA_Category_Internal {
         $args['data'] = array( 'count' => $count );
 
         if ( 0 === $count ) {
-            $args['detail'] = __( 'All active plugins are at their latest version.', 'vigilante' );
+            $args['detail'] = __( 'All active plugins on their latest version.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
         if ( $count <= 2 ) {
@@ -234,7 +234,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'theme_updates',
             'category' => self::SLUG,
             'max'      => 1,
-            'label'    => __( 'Themes up to date', 'vigilante' ),
+            'label'    => __( 'Theme updates', 'vigilante' ),
             'fix_link' => admin_url( 'themes.php' ),
         );
 
@@ -246,7 +246,7 @@ class Vigilante_SA_Category_Internal {
         $args['data'] = array( 'count' => $count );
 
         if ( 0 === $count ) {
-            $args['detail'] = __( 'All installed themes are at their latest version.', 'vigilante' );
+            $args['detail'] = __( 'All installed themes on their latest version.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
@@ -263,7 +263,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'inactive_plugins',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'No dormant (inactive) plugins', 'vigilante' ),
+            'label'    => __( 'Inactive plugins', 'vigilante' ),
             'fix_link' => admin_url( 'plugins.php?plugin_status=inactive' ),
         );
 
@@ -301,7 +301,7 @@ class Vigilante_SA_Category_Internal {
         );
 
         if ( 0 === $count ) {
-            $args['detail'] = __( 'No inactive plugins installed. Less dormant code means less attack surface.', 'vigilante' );
+            $args['detail'] = __( 'No inactive plugins installed.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
         if ( $count <= 2 ) {
@@ -333,7 +333,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'file_permissions',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'Core file permissions are tight', 'vigilante' ),
+            'label'    => __( 'Core file permissions', 'vigilante' ),
             'fix_link' => '',
         );
 
@@ -359,7 +359,7 @@ class Vigilante_SA_Category_Internal {
         $args['data'] = array( 'issues' => $issues );
 
         if ( empty( $issues ) ) {
-            $args['detail'] = __( 'wp-config.php and .htaccess have appropriate permissions (not world-writable).', 'vigilante' );
+            $args['detail'] = __( 'wp-config.php and .htaccess are not world-writable.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
@@ -376,7 +376,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'salts_default',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'Secret keys (salts) are strong', 'vigilante' ),
+            'label'    => __( 'Secret keys (salts)', 'vigilante' ),
             'fix_link' => '',
         );
 
@@ -402,7 +402,7 @@ class Vigilante_SA_Category_Internal {
         $args['data'] = array( 'weak_keys' => $missing_or_weak );
 
         if ( empty( $missing_or_weak ) ) {
-            $args['detail'] = __( 'All WordPress secret keys are defined and sufficiently long.', 'vigilante' );
+            $args['detail'] = __( 'All WordPress secret keys are defined and at least 32 characters long.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
@@ -420,7 +420,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'table_prefix',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'Database prefix is not the default "wp_"', 'vigilante' ),
+            'label'    => __( 'Database prefix', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'wp-hardening', 'vigilante-section-hardening-database' ),
         );
 
@@ -445,7 +445,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'admin_username',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'No user named "admin" with administrator role', 'vigilante' ),
+            'label'    => __( 'Administrator named "admin"', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'users', 'vigilante-section-users-main' ),
         );
 
@@ -532,7 +532,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'vigilante_modules_off',
             'category' => self::SLUG,
             'max'      => 2,
-            'label'    => __( 'Core Vigilant modules enabled', 'vigilante' ),
+            'label'    => __( 'Core Vigilant modules', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'dashboard', 'vigilante-section-dashboard-modules' ),
         );
 
@@ -554,7 +554,7 @@ class Vigilante_SA_Category_Internal {
         $args['data'] = array( 'off' => $off );
 
         if ( empty( $off ) ) {
-            $args['detail'] = __( 'All core Vigilant modules are enabled.', 'vigilante' );
+            $args['detail'] = __( 'Firewall, Login Security, File Integrity and Security Headers modules all detected as enabled.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
@@ -573,7 +573,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'activity_log_errors',
             'category' => self::SLUG,
             'max'      => 1,
-            'label'    => __( 'No critical activity in the last 24 hours', 'vigilante' ),
+            'label'    => __( 'Critical activity in the last 24 hours', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'activity-log', 'vigilante-section-audit-recent' ),
         );
 
@@ -628,7 +628,7 @@ class Vigilante_SA_Category_Internal {
             'id'       => 'file_integrity_status',
             'category' => self::SLUG,
             'max'      => 1,
-            'label'    => __( 'File integrity scan clean', 'vigilante' ),
+            'label'    => __( 'File integrity scan', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'file-integrity', 'vigilante-section-fi-last-scan' ),
         );
 

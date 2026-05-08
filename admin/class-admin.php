@@ -4322,11 +4322,11 @@ class Vigilante_Admin {
                         </td>
                     </tr>
                     <tr id="field-wp-debug">
-                        <th scope="row"><?php esc_html_e( 'Disable Debug Mode', 'vigilante' ); ?></th>
+                        <th scope="row"><?php esc_html_e( 'Hide PHP errors from visitors', 'vigilante' ); ?></th>
                         <td>
                             <label>
                                 <input type="checkbox" name="wp_hardening[wp_debug]" value="1" <?php checked( ! empty( $options['wp_debug'] ) ); ?>>
-                                <?php esc_html_e( 'Don\'t display PHP errors to visitors. Disable only for development and debugging.', 'vigilante' ); ?>
+                                <?php esc_html_e( 'Prevents PHP errors and warnings from being displayed publicly. Also avoids exposing a debug.log file in wp-content/ that could leak paths and code. Uncheck only on development or staging sites.', 'vigilante' ); ?>
                             </label>
                         </td>
                     </tr>

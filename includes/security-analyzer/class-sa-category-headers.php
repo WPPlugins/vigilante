@@ -115,7 +115,7 @@ class Vigilante_SA_Category_Headers {
         if ( $header ) {
             $args['detail'] = sprintf(
                 /* translators: %s: HSTS header value */
-                __( 'HSTS active: %s', 'vigilante' ),
+                __( 'HSTS header value: %s', 'vigilante' ),
                 $header
             );
             return Vigilante_SA_Check_Result::pass( $args );
@@ -143,7 +143,7 @@ class Vigilante_SA_Category_Headers {
         if ( $header ) {
             $args['detail'] = sprintf(
                 /* translators: %s: x-frame-options value */
-                __( 'Frame protection active: %s', 'vigilante' ),
+                __( 'X-Frame-Options header value: %s', 'vigilante' ),
                 $header
             );
             return Vigilante_SA_Check_Result::pass( $args );
@@ -164,7 +164,7 @@ class Vigilante_SA_Category_Headers {
 
         $header = $this->header_value( $headers, array( 'x-content-type-options' ) );
         if ( $header && stripos( $header, 'nosniff' ) !== false ) {
-            $args['detail'] = __( 'MIME sniffing is disabled (nosniff).', 'vigilante' );
+            $args['detail'] = __( 'X-Content-Type-Options header set to nosniff.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
@@ -208,7 +208,7 @@ class Vigilante_SA_Category_Headers {
         if ( $header ) {
             $args['detail'] = sprintf(
                 /* translators: %s: header value (truncated) */
-                __( 'Permissions-Policy active: %s', 'vigilante' ),
+                __( 'Permissions-Policy header value: %s', 'vigilante' ),
                 $this->truncate( $header, 80 )
             );
             return Vigilante_SA_Check_Result::pass( $args );
@@ -263,7 +263,7 @@ class Vigilante_SA_Category_Headers {
             'id'       => 'server_signature',
             'category' => self::SLUG,
             'max'      => 1,
-            'label'    => __( 'Server fingerprint hidden', 'vigilante' ),
+            'label'    => __( 'Server fingerprint exposure', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'headers', 'vigilante-section-headers-fingerprint' ),
         );
 
@@ -279,7 +279,7 @@ class Vigilante_SA_Category_Headers {
         }
 
         if ( empty( $leaks ) ) {
-            $args['detail'] = __( 'The server and PHP versions are not exposed in response headers.', 'vigilante' );
+            $args['detail'] = __( 'No server or PHP version information found in response headers.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
