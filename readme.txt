@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.3.0
+Stable tag: 2.4.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -416,53 +416,25 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
-= 2.3.0 =
-* New: Bulk selection in File Integrity scan results. Each table (Suspicious, Extra, Modified, Ignored) now has a checkbox column with native WordPress "select all" header, plus an "Ignore selected" / "Stop ignoring selected" action button per table. No more clicking Ignore one row at a time after a plugin update bumps a checksum and a hundred files appear.
-* New: Developer filter `vigilante_skip_rate_limit` for modules that need to opt visitors out of firewall rate limiting (used internally by Under Attack mode for verified visitors).
-* Improved: Firewall &rarr; IP Whitelist and IP Blacklist now document the supported formats inline. The descriptions and placeholders show that exact IPs, CIDR ranges (IPv4 only) and wildcards with `*` are accepted — the matcher already supported all three, but it wasn't visible in the UI.
-* Fix: Under Attack mode no longer leaves visitors stuck on the JavaScript challenge page until rate limiting kicks in. Verified visitors (those who already passed the challenge) now bypass the aggressive 30 req/min cap that the mode applies — previously, loading a normal page with many WordPress-served images/scripts could burn the cap and produce a "Rate limit exceeded" message that looked like the challenge had failed.
-* Fix: Refreshing the JS challenge page no longer invalidates an in-flight challenge nonce. The transient is now reused if still valid, breaking the loop where a user pressing F5 would post a stale nonce and bounce back to a new challenge endlessly. Nonce TTL also raised to 15 minutes (was 5) to tolerate slow Proof-of-Work on weak CPUs.
-
-= 2.2.0 =
-* New: Two opt-in protections for `wp-cron.php` abuse, both off by default and clearly labeled as "only enable if your host has real server-side cron":
-* New: **Protect wp-cron.php** (Firewall &rarr; File Protection) — adds an `.htaccess` rule (`<Files wp-cron.php> Require all denied </Files>`) that blocks direct external HTTP access. This is the actual protection against cron-spam DoS abuse.
-* New: **Disable WP Cron** (WP Hardening &rarr; wp-config.php Security) — writes `define('DISABLE_WP_CRON', true)` to wp-config.php, stopping WordPress from auto-spawning cron from page views. Pairs with the .htaccess block for full coverage.
-* Improved: wp-cron.php Security Check now reads both Vigilant settings plus the `DISABLE_WP_CRON` constant and gives accurate, scenario-specific messages instead of the previous generic "consider disabling WordPress cron" advice. PASS when the URL is blocked (with extra confirmation when both Vigilant toggles are also active). When the URL is still reachable, the message tells you exactly which protection is missing — and never tells you to "disable WP cron" if you already have. Clicking "Go to setting" now jumps straight to the Vigilant toggle that fixes it.
-
-= 2.1.1 =
-* Fix: `?author=N` author enumeration was still leaking the username even with "Block author scanning" enabled. The protection's hook ran with the same priority as WordPress core's canonical redirect, which executed first and exposed the login. Hook now runs at priority 1 so the username never reaches the response.
-* Improved: Security Check distinguishes three scenarios when a probe still detects a leak — sub-toggle on but master module off (explicit FAIL pointing to the master switch), both toggles on but probe still leaks (WARN suggesting cache/CDN purge), or both off (clean FAIL). Applied to both `?author=N` and REST API user enumeration checks.
-* Improved: "Excellent" quality tag is now reserved for a perfect 100/100 score. A single missing point drops to "Good" so the label stays meaningful.
-* Improved: Warning color in the Security Check widget now uses the same amber (#ff9800) as the Configuration Score warnings — less alarming than the previous deep-orange and consistent across the plugin.
-* Improved: Trend card now requires at least 3 scans before drawing a sparkline, adds a delta chip showing the score change vs. the previous scan, and a clearer "Score trend (last N scans)" label. Shows a friendly placeholder when fewer than 3 scans exist.
-* Improved: Security Score card content centered (was floating left with empty space) and the Scan now button icon and text now align correctly.
-* Changed: Informational categories (Reputation/DNSBL) replaced the confusing "Not scored" placeholder with an explicit "All clear" (green check) or "N findings" (amber warning) status. Listed-on-blacklist results now register visually as warnings without deducting from the score.
-* Changed: User-visible English strings now consistently use "Vigilant" (matching the plugin's published name) instead of "Vigilante" in detail messages, email subjects, and the analyzer User-Agent. Internal identifiers (text domain, class names) remain unchanged.
-* Internal: Plugin Check report cleaned up — added missing `translators:` comments for two header detail strings, fixed `_n()` singular without placeholder, scoped the `meta_key` slow-query and `fclose` (TLS stream socket, not filesystem) sniffer ignores precisely.
-
-= 2.1.0 =
-* New: Security Check — on-demand security audit in a Dashboard widget. 40+ checks across 6 categories (SSL/TLS, HTTP Headers, WP Exposure, Access & Auth, Sensitive Files, Internal Checks) score your site 0–100 with an A–E grade. Two-phase AJAX scan: instant results for local checks (options, filesystem, users), remote checks (HTTP headers, TLS, public files) stream in as they complete.
-* New: 13 exclusive internal checks that external online scanners can't perform — PHP end-of-life status, pending WordPress/plugin/theme updates, inactive plugins, `wp-config.php` file permissions, default salts detection, `wp_` table prefix, `admin` username, administrators without 2FA enrolled, Vigilant module status, recent critical audit events, and last File Integrity scan result.
-* New: Reputation check (informational) — DNS-only blacklist lookups against Spamhaus ZEN, Barracuda BRBL, and SpamCop SCBL. No HTTP APIs, no credentials. Listings are flagged visually but don't deduct from the score (shared hosting is often out of your control).
-* New: Weekly automatic security scan. Opt-in email alert when the score drops by 10+ points or a new critical check starts failing — perfect for catching regressions introduced by plugin updates or hosting changes.
-* New: Score history with trend chart. The widget tracks the last 30 scans and displays a sparkline plus a delta chip showing how the score moved since the previous scan.
-* New: "Go to setting" fix links on every failing check. Jump directly to the exact Vigilant field that resolves the issue, with a visual pulse to highlight it on arrival. Eight frequently-targeted fields received dedicated anchors for single-click navigation.
-* New: Configuration Score vs Security Score distinction. The Dashboard "Configuration Score" reflects how your settings are set up; the new "Security Score" from Security Check reflects how your site actually looks right now. Both coexist without confusion.
-
-= 2.0.0 =
-* New: Instant settings search — a search field inline on every tab title. Client-side matching against translated labels with English fallback. Results grouped by tab with direct links to the exact section.
-* New: Whitelist/blacklist state in the Security Audit "View" popup — IPs and User-Agents already in a firewall list now show a disabled "In whitelist" / "In blacklist" button inline, without extra clicks.
-* Improved: "Server Protection" section moved from the Firewall tab to the Security Headers tab, where it fits better. Existing settings are migrated automatically.
-* Improved: Database backup table selector now shows the total size next to the table count. When you deselect tables, the counter switches to "X tables selected" with the size recalculated live.
-* Improved: Cleaner "View" popup in Security Audit — removed the non-actionable "Extra Data" JSON dump and fixed the double line that appeared below the "Message" row.
-* Changed: Version history moved to a dedicated changelog.txt file served from the plugin's public SVN, keeping readme.txt focused on the current release.
+= 2.4.0 =
+* Improved: Maximum Security preset rebalanced. Minimum password length raised to 16; File Integrity switched to instant alerts with full scope (core, plugins, themes, uploads, critical config) and daily auto-scan; CSP applied actively instead of report-only mode; Activity Log records every event type, including option changes. HSTS and `close_old_comments` are no longer touched by the preset — your existing decisions are respected, so a site without a healthy HTTPS setup isn't accidentally locked out and a content decision (closing old comments) doesn't get bundled with security hardening.
+* Improved: Standard preset declares its REST API mode (selective) explicitly instead of relying on the global default.
+* Improved: REST API protection no longer blocks `/wp/v2/users` from two places at once. The selective-mode "protected endpoints" list shipped with `/wp/v2/users` baked in by default, duplicating the dedicated "Block user enumeration" toggle — turning that toggle off didn't unblock users. The default list is now empty: one toggle, one behaviour. Existing installs with the legacy single-element default are migrated; custom lists are left alone. If you want to protect additional endpoints in selective mode, add them explicitly under the protected list.
+* Improved: Under Attack mode now applies the Maximum preset on top of your existing configuration plus stricter overrides — 2 login attempts before lockout (vs. Maximum's 3), all security modules forced on, REST API authenticated-only enforced at the network layer, full File Integrity scope, Activity Log retention bumped to at least 30 days / 10 000 entries (only raised, never lowered, to preserve forensic visibility), new registrations paused and every comment sent to moderation while the mode is active.
+* Improved: Under Attack mode now snapshots your full configuration (including which preset, if any, was active) before activating. When the mode ends — manually or by timer — the snapshot is restored verbatim, so your custom settings, Standard, Maximum, or any other previous state come back exactly as they were.
+* Improved: Both when Under Attack activates and when it deactivates, the Security Analyzer is refreshed (a fast offline pass synchronously plus a full scan via wp-cron) so the Dashboard widget reflects the current configuration.
+* Improved: A persistent admin notice now shows that any changes made to Vigilant settings while Under Attack is active will be reverted when the mode ends, plus an inline warning on the Tools tab when exporting or importing settings during the mode.
+* Fix: REST API "Authenticated" mode wasn't really blocking. Two compounding bugs were responsible: applying Maximum or saving "Authenticated" manually wrote one string while the backend looked for another (so the field appeared as "Open" after Maximum and manual saves were silently no-ops); and the helper that decides what is allowed without authentication was reusing the selective-mode "public list", so `/wp/v2/posts`, `/wp/v2/pages`, `/wp/v2/categories`, `/wp/v2/tags` and `/oembed/` were leaking through anyway. Authenticated mode now only allows hard-coded essentials (oEmbed, Site Health) plus endpoints from compatible plugins (WooCommerce, Contact Form 7, Gravity Forms, WPForms, Elementor, Jetpack — each gated by its own compatibility toggle). Existing installs with the legacy bad value are migrated on activation.
+* Fix: every security module silently switched itself off whenever its tab was saved. The generic save handler treated the absence of each section's top-level `enabled` flag (which is controlled by the Dashboard module toggle, not by a checkbox in the section form) as a checkbox the user had unchecked, and stored it as false. The save handler no longer touches that flag, and the plugin self-heals existing affected installs on the next page load.
+* Fix: applying a preset no longer overwrites fields the preset doesn't mention. Previously, applying Standard or Maximum reset every field that wasn't explicitly listed back to the global default — for example, HSTS was switched off any time you applied Maximum, even if you had it deliberately enabled. Presets now layer on top of your current configuration: only the fields the preset declares change. Use "Reset to Defaults" if you want a clean slate.
+* Fix: importing a settings file no longer leaves the Dashboard showing the previously-active preset. The active preset marker is re-evaluated against the imported data using a tolerant subset match (boolean variants `"1"`/`1`/`true` vs `"0"`/`0`/`""`/`false` are normalised before comparing). The Security Score widget is also refreshed in the background after an import so it reflects the new configuration.
 
 For older changelog entries, please check the [changelog.txt](https://plugins.svn.wordpress.org/vigilante/trunk/changelog.txt) file
 
 == Upgrade Notice ==
 
-= 2.3.0 =
-Fixes Under Attack mode getting stuck on the JS challenge: verified visitors now skip the aggressive rate limit, and refreshing the challenge no longer invalidates the in-flight nonce. New: bulk-select files in File Integrity scan results to ignore many at once.
+= 2.4.0 =
+Fixes REST API "Authenticated" mode (was leaking posts/pages/categories). Fixes modules disabling themselves when saving their tab. Maximum preset rebalanced and respects your HSTS choice. Under Attack now applies Maximum + stricter overrides and restores your exact previous state when it ends.
 
 == Support ==
 

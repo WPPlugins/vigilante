@@ -111,8 +111,17 @@ class Vigilante_Under_Attack {
             add_filter( 'xmlrpc_enabled', '__return_false' );
             add_filter( 'xmlrpc_methods', '__return_empty_array' );
 
-            // Restrict REST API to authenticated users only
+            // Restrict REST API to authenticated users only at the network layer.
+            // (vigilante_options is also forced to authenticated_only via the snapshot,
+            //  but this filter is stricter — it doesn't allow the public endpoints
+            //  that the regular module's "selective" mode exposes.)
             add_filter( 'rest_authentication_errors', array( $this, 'restrict_rest_api' ), 99 );
+
+            // Pause new user registrations regardless of WP core setting.
+            add_filter( 'pre_option_users_can_register', '__return_zero' );
+
+            // Force every new comment to moderation queue.
+            add_filter( 'pre_comment_approved', array( $this, 'force_comment_moderation' ), 99 );
 
             // Tell caching plugins to stop serving cached pages
             $this->send_nocache_headers_for_plugins();
@@ -154,10 +163,12 @@ class Vigilante_Under_Attack {
     public function get_status() {
         if ( null === $this->status ) {
             $this->status = get_option( self::OPTION_NAME, array(
-                'active'       => false,
-                'activated_at' => 0,
-                'duration'     => self::DEFAULT_DURATION,
-                'secret'       => '',
+                'active'           => false,
+                'activated_at'     => 0,
+                'duration'         => self::DEFAULT_DURATION,
+                'secret'           => '',
+                'previous_options' => null,
+                'previous_preset'  => null,
             ) );
         }
         return $this->status;
@@ -192,20 +203,48 @@ class Vigilante_Under_Attack {
             $duration = self::DEFAULT_DURATION;
         }
 
+        // Snapshot the user's current configuration so we can restore it on
+        // deactivate. We snapshot BEFORE applying the hardened config — any
+        // changes the user makes to vigilante_options while the mode is active
+        // will be reverted when the mode ends. The admin UI shows a banner
+        // warning about this.
+        $previous_options = get_option( Vigilante_Settings::OPTION_NAME, array() );
+        $previous_preset  = get_option( 'vigilante_active_preset', '' );
+
         // Generate a secret for HMAC cookie signing
         $secret = wp_generate_password( 64, true, true );
 
         $status = array(
-            'active'       => true,
-            'activated_at' => time(),
-            'duration'     => absint( $duration ),
-            'secret'       => $secret,
+            'active'           => true,
+            'activated_at'     => time(),
+            'duration'         => absint( $duration ),
+            'secret'           => $secret,
+            'previous_options' => $previous_options,
+            'previous_preset'  => $previous_preset,
         );
 
         $result = update_option( self::OPTION_NAME, $status );
         $this->status = null;
 
         if ( $result ) {
+            // Apply the hardened configuration: Maximum preset + Under Attack overrides.
+            $this->apply_hardened_options( $previous_options );
+
+            // Refresh the Security Analyzer score so the dashboard reflects the
+            // hardened config instead of the snapshot of the previous one.
+            //
+            // 1) Run the 'fast' phase synchronously (sub-second, offline checks
+            //    like filesystem, options, WP version, modules) so the dashboard
+            //    has at least the cheap checks refreshed when the AJAX returns
+            //    and the page reloads.
+            // 2) Schedule a full ('all') scan in the background to also refresh
+            //    the slow HTTP-probe checks. The page reload triggers wp-cron,
+            //    which picks up the one-shot event.
+            $this->run_analyzer_scan( 'fast' );
+            if ( ! wp_next_scheduled( 'vigilante_under_attack_post_scan' ) ) {
+                wp_schedule_single_event( time() + 5, 'vigilante_under_attack_post_scan' );
+            }
+
             // Cache bypass - best-effort, must not break activation AJAX response
             $this->safe_manage_cache( 'activate' );
 
@@ -237,11 +276,31 @@ class Vigilante_Under_Attack {
      * @return bool Success.
      */
     public function deactivate( $reason = 'manual' ) {
+        // Restore the user's previous configuration BEFORE clearing the snapshot —
+        // if the restore fails for any reason we want the snapshot to remain so
+        // the next activation can recover.
+        $current_status   = $this->get_status();
+        $previous_options = $current_status['previous_options'] ?? null;
+        $previous_preset  = $current_status['previous_preset'] ?? null;
+
+        if ( is_array( $previous_options ) && ! empty( $previous_options ) ) {
+            update_option( Vigilante_Settings::OPTION_NAME, $previous_options );
+        }
+        if ( null !== $previous_preset ) {
+            if ( '' === $previous_preset ) {
+                delete_option( 'vigilante_active_preset' );
+            } else {
+                update_option( 'vigilante_active_preset', $previous_preset );
+            }
+        }
+
         $status = array(
-            'active'       => false,
-            'activated_at' => 0,
-            'duration'     => self::DEFAULT_DURATION,
-            'secret'       => '',
+            'active'           => false,
+            'activated_at'     => 0,
+            'duration'         => self::DEFAULT_DURATION,
+            'secret'           => '',
+            'previous_options' => null,
+            'previous_preset'  => null,
         );
 
         $result = update_option( self::OPTION_NAME, $status );
@@ -250,6 +309,15 @@ class Vigilante_Under_Attack {
         if ( $result ) {
             // Remove cache bypass rules - best-effort
             $this->safe_manage_cache( 'deactivate' );
+
+            // Refresh the Security Analyzer with a full scan so the dashboard
+            // reflects the restored configuration (including the slow HTTP/header
+            // probes that we couldn't run safely while UA was active). Schedule
+            // it for ~10 seconds out so the AJAX response returns immediately
+            // and the WP cache layer has time to settle.
+            if ( ! wp_next_scheduled( 'vigilante_under_attack_post_scan' ) ) {
+                wp_schedule_single_event( time() + 10, 'vigilante_under_attack_post_scan' );
+            }
 
             if ( $this->activity_log ) {
                 $this->activity_log->log(
@@ -270,6 +338,134 @@ class Vigilante_Under_Attack {
         $this->send_notification( 'deactivated' );
 
         return $result;
+    }
+
+    /**
+     * Run the Security Analyzer and persist its results.
+     *
+     * Used by activate() (fast phase only — offline checks) and by the cron
+     * hook scheduled at deactivate() (full scan — fast + slow). Lazy-loads the
+     * analyzer the same way vigilante.php does for the weekly scan, so the
+     * extra classes only get loaded when actually needed.
+     *
+     * @param string $phase 'fast' | 'slow' | 'all'.
+     * @return void
+     */
+    public function run_analyzer_scan( $phase = 'all' ) {
+        if ( ! class_exists( 'Vigilante_Security_Analyzer' ) ) {
+            $analyzer_file = VIGILANTE_INCLUDES_DIR . 'class-security-analyzer.php';
+            if ( ! file_exists( $analyzer_file ) ) {
+                return;
+            }
+            require_once $analyzer_file;
+        }
+
+        try {
+            $analyzer = new Vigilante_Security_Analyzer( $this->settings, $this->activity_log );
+            // run_scan() persists the report internally via persist_scan(),
+            // so the dashboard widget will read fresh data on the next page load.
+            $analyzer->run_scan( $phase );
+
+            if ( $this->activity_log ) {
+                $this->activity_log->log(
+                    'security',
+                    'under_attack_scan_completed',
+                    sprintf(
+                        /* translators: %s: phase name (fast / slow / all) */
+                        __( 'Security Analyzer refresh after Under Attack mode change (phase: %s)', 'vigilante' ),
+                        $phase
+                    ),
+                    array( 'phase' => $phase ),
+                    'info'
+                );
+            }
+        } catch ( \Throwable $e ) {
+            // Best-effort: never let a scan failure block UA activation/deactivation.
+            if ( $this->activity_log ) {
+                $this->activity_log->log(
+                    'security',
+                    'under_attack_scan_failed',
+                    $e->getMessage(),
+                    array( 'phase' => $phase ),
+                    'warning'
+                );
+            }
+        }
+    }
+
+    /**
+     * Build and persist the hardened vigilante_options for Under Attack mode.
+     *
+     * Layered: Maximum preset overrides on top of the user's current config,
+     * then Under Attack-specific overrides (stricter login, all activity log
+     * events, all modules forced on) on top of that. Any setting not touched
+     * by either layer keeps the user's original value.
+     *
+     * @param array $base_options User's current vigilante_options (snapshot).
+     */
+    private function apply_hardened_options( $base_options ) {
+        if ( ! is_array( $base_options ) ) {
+            $base_options = array();
+        }
+
+        $presets        = $this->settings->get_presets();
+        $maximum_preset = $presets['maximum'] ?? array();
+        // Drop the metadata fields ('name', 'description') that the preset array carries.
+        unset( $maximum_preset['name'], $maximum_preset['description'] );
+
+        // Activity Log retention: don't downgrade if the user already keeps
+        // logs for longer, but bump it up if they have a tight retention that
+        // would lose visibility during an attack. Same logic for max_entries.
+        $current_log     = $base_options['activity_log'] ?? array();
+        $current_days    = isset( $current_log['retention_days'] ) ? absint( $current_log['retention_days'] ) : 30;
+        $current_entries = isset( $current_log['max_entries'] ) ? absint( $current_log['max_entries'] ) : 10000;
+        $forced_days     = max( $current_days, 30 );
+        $forced_entries  = max( $current_entries, 10000 );
+
+        // Under Attack-specific overrides on top of Maximum.
+        $ua_overrides = array(
+            // All security modules forced on regardless of user's config.
+            'modules' => array(
+                'firewall'          => true,
+                'security_headers'  => true,
+                'login_security'    => true,
+                'rest_api_security' => true,
+                'user_security'     => true,
+                'wp_hardening'      => true,
+                'file_integrity'    => true,
+                'activity_log'      => true,
+            ),
+            // Login: stricter than Maximum (2 attempts vs Maximum's 3).
+            'login_security' => array(
+                'max_attempts' => 2,
+            ),
+            // File Integrity: full scope plus daily auto-scan (Maximum already
+            // forces these, but we restate them here in case Maximum is edited
+            // in the future and to make the UA contract explicit).
+            'file_integrity' => array(
+                'scan_core'            => true,
+                'scan_plugins'         => true,
+                'scan_themes'          => true,
+                'scan_uploads'         => true,
+                'scan_critical_config' => true,
+                'auto_scan'            => true,
+                'scan_frequency'       => 'daily',
+            ),
+            // Activity Log: bump retention to default if user has it lower.
+            'activity_log' => array(
+                'retention_days' => $forced_days,
+                'max_entries'    => $forced_entries,
+            ),
+        );
+
+        $hardened = array_replace_recursive( $base_options, $maximum_preset, $ua_overrides );
+
+        update_option( Vigilante_Settings::OPTION_NAME, $hardened );
+        $this->settings->clear_cache();
+
+        // Drop any lingering active preset marker — under-attack is not a preset
+        // and the previous preset is already saved in our own status option.
+        delete_option( 'vigilante_active_preset' );
     }
 
     // =========================================================================
@@ -852,6 +1048,20 @@ class Vigilante_Under_Attack {
      */
     public function aggressive_block_duration( $duration ) {
         return 900;
+    }
+
+    /**
+     * Send every comment to moderation while Under Attack is active.
+     *
+     * @param int|string|WP_Error $approved Original approval status.
+     * @return int|string|WP_Error Forced 0 (moderation), unless WP itself
+     *                              flagged spam/error which we keep.
+     */
+    public function force_comment_moderation( $approved ) {
+        if ( is_wp_error( $approved ) || 'spam' === $approved || 'trash' === $approved ) {
+            return $approved;
+        }
+        return 0;
     }
 
     /**

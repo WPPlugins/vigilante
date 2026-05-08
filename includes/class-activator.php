@@ -46,6 +46,12 @@ class Vigilante_Activator {
             // Refresh settings instance to get new values
             $settings->clear_cache();
             $settings = new Vigilante_Settings();
+        } else {
+            // Existing installation - run idempotent migrations
+            if ( self::run_migrations( $current_options ) ) {
+                $settings->clear_cache();
+                $settings = new Vigilante_Settings();
+            }
         }
 
         // Create backup of current files FIRST (before any modifications)
@@ -99,6 +105,74 @@ class Vigilante_Activator {
 
         // Clean any output that may have been generated
         ob_end_clean();
+    }
+
+    /**
+     * Idempotent migrations for existing installations.
+     *
+     * @param array $current_options Current vigilante_options array.
+     * @return bool True if any migration changed the stored option.
+     */
+    private static function run_migrations( $current_options ) {
+        $changed = false;
+
+        // Migration: rest_api_security.mode legacy value 'authenticated'
+        // (UI bug shipped a <select> value that did not match the backend
+        // string 'authenticated_only', so manual saves wrote a value the
+        // module ignored). Normalise so the option is honoured again.
+        if ( isset( $current_options['rest_api_security']['mode'] )
+            && 'authenticated' === $current_options['rest_api_security']['mode'] ) {
+            $current_options['rest_api_security']['mode'] = 'authenticated_only';
+            $changed = true;
+        }
+
+        // Migration: rest_api_security.protected_endpoints used to default to
+        // ['/wp/v2/users'], which duplicated the "Block user enumeration"
+        // toggle and confused users (turning that toggle off didn't unblock
+        // /users because protected_endpoints kept it locked in selective
+        // mode). If the saved list is still the legacy single-element default,
+        // empty it out so there is one knob per behaviour. Custom lists
+        // (anything other than exactly ['/wp/v2/users']) are left untouched.
+        if ( isset( $current_options['rest_api_security']['protected_endpoints'] )
+            && is_array( $current_options['rest_api_security']['protected_endpoints'] )
+            && array( '/wp/v2/users' ) === array_values( $current_options['rest_api_security']['protected_endpoints'] ) ) {
+            $current_options['rest_api_security']['protected_endpoints'] = array();
+            $changed = true;
+        }
+
+        // Migration: section-level 'enabled' flag wrongly stored as false.
+        // Earlier 2.4.x betas had a UI save handler that treated the absence
+        // of a field in the form as "checkbox unchecked" — including the
+        // top-level 'enabled' master flag, which has no checkbox in any
+        // section form. This left modules silently disabled even though the
+        // Dashboard master toggle was on. Restore the flag where it makes
+        // sense (master toggle on + flag false).
+        $sections = array(
+            'firewall',
+            'security_headers',
+            'login_security',
+            'rest_api_security',
+            'user_security',
+            'wp_hardening',
+            'file_integrity',
+            'activity_log',
+        );
+        foreach ( $sections as $section_name ) {
+            if ( ! empty( $current_options['modules'][ $section_name ] )
+                && isset( $current_options[ $section_name ] )
+                && is_array( $current_options[ $section_name ] )
+                && array_key_exists( 'enabled', $current_options[ $section_name ] )
+                && empty( $current_options[ $section_name ]['enabled'] ) ) {
+                $current_options[ $section_name ]['enabled'] = true;
+                $changed = true;
+            }
+        }
+
+        if ( $changed ) {
+            update_option( Vigilante_Settings::OPTION_NAME, $current_options );
+        }
+
+        return $changed;
     }
 
     /**

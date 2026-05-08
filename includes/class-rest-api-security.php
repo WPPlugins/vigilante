@@ -85,9 +85,10 @@ class Vigilante_Rest_Api_Security {
             return $result;
         }
 
-        // Authenticated only - block all unauthenticated
+        // Authenticated only - block all unauthenticated except hard-coded
+        // essentials (oEmbed, Site Health) and endpoints from compatible
+        // plugins. Does NOT honour the selective-mode "public list".
         if ( 'authenticated_only' === $mode ) {
-            // Allow access to basic endpoints needed for login
             if ( $this->is_allowed_unauthenticated_endpoint() ) {
                 return $result;
             }
@@ -99,14 +100,18 @@ class Vigilante_Rest_Api_Security {
             );
         }
 
-        // Selective mode - check endpoint
+        // Selective mode - allow plugin-compat endpoints and the user-managed
+        // "public" list, block anything in protected_endpoints, let everything
+        // else through.
         if ( 'selective' === $mode ) {
-            // Allow compatible plugin endpoints
-            if ( $this->is_plugin_allowed_endpoint() ) {
+            if ( $this->is_plugin_compatibility_endpoint() ) {
                 return $result;
             }
 
-            // Check if accessing protected endpoint
+            if ( $this->is_selective_public_endpoint() ) {
+                return $result;
+            }
+
             if ( $this->is_protected_endpoint() ) {
                 return new WP_Error(
                     'rest_forbidden',
@@ -148,11 +153,56 @@ class Vigilante_Rest_Api_Security {
     }
 
     /**
-     * Check if current endpoint is allowed for plugins
+     * Check if current route matches one of the user-managed "publicly allowed"
+     * endpoints used by selective mode. Defaults: /wp/v2/posts, /wp/v2/pages,
+     * /wp/v2/categories, /wp/v2/tags, /oembed/.
+     *
+     * Kept separate from plugin-compatibility so the two reasons for letting
+     * a request through stay distinguishable.
+     *
+     * @return bool
+     */
+    private function is_selective_public_endpoint() {
+        $current_route = $this->get_current_route();
+        if ( empty( $current_route ) ) {
+            return false;
+        }
+
+        $allowed_public = $this->options['allowed_public_endpoints'] ?? array();
+
+        foreach ( $allowed_public as $endpoint ) {
+            if ( strpos( $current_route, $endpoint ) === 0 ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Backward-compatible wrapper: combines compat plugin endpoints and the
+     * selective-mode public list. Kept in case any external code calls it.
      *
      * @return bool
      */
     private function is_plugin_allowed_endpoint() {
+        return $this->is_plugin_compatibility_endpoint() || $this->is_selective_public_endpoint();
+    }
+
+    /**
+     * Check if the current route matches a known plugin-compatibility prefix
+     * (WooCommerce, Contact Form 7, Gravity Forms, WPForms, Elementor, Jetpack).
+     *
+     * Only returns true when the corresponding compatibility toggle is on. Used
+     * by both is_plugin_allowed_endpoint() (selective mode) and
+     * is_allowed_unauthenticated_endpoint() (authenticated_only mode), so that
+     * authenticated_only doesn't accidentally let public endpoints through but
+     * still doesn't break installed e-commerce / form plugins that legitimately
+     * call REST without a logged-in user.
+     *
+     * @return bool
+     */
+    private function is_plugin_compatibility_endpoint() {
         $current_route = $this->get_current_route();
 
         if ( empty( $current_route ) ) {
@@ -203,15 +253,6 @@ class Vigilante_Rest_Api_Security {
             }
         }
 
-        // Check allowed public endpoints
-        $allowed_public = $this->options['allowed_public_endpoints'] ?? array();
-
-        foreach ( $allowed_public as $endpoint ) {
-            if ( strpos( $current_route, $endpoint ) === 0 ) {
-                return true;
-            }
-        }
-
         return false;
     }
 
@@ -235,8 +276,12 @@ class Vigilante_Rest_Api_Security {
             }
         }
 
-        // Also allow plugin endpoints in authenticated_only mode
-        return $this->is_plugin_allowed_endpoint();
+        // In authenticated_only mode we do NOT honour the 'allowed_public_endpoints'
+        // list — that list is the "what counts as public" definition for the
+        // selective mode. authenticated_only is meant to be strict, so only
+        // hard-coded essentials above plus compatibility endpoints from
+        // installed plugins are let through.
+        return $this->is_plugin_compatibility_endpoint();
     }
 
     /**

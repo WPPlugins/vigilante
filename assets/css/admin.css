@@ -862,6 +862,25 @@
     vertical-align: middle;
 }
 
+/* Inline Under Attack warning shown above Tools cards.
+ * Match the cards grid below: same horizontal padding, no wider/narrower. */
+.vigilante-ua-tools-notice-wrap {
+    margin: 0 0 16px 0;
+    padding: 0 20px;
+    box-sizing: border-box;
+}
+
+.vigilante-ua-tools-notice {
+    border-left-color: #e8a317;
+    margin: 0;
+    padding: 10px 12px;
+    box-sizing: border-box;
+}
+
+.vigilante-ua-tools-notice p {
+    margin: 0;
+}
+
 /* Sidebar */
 .vigilante-sidebar-widget {
     background: #fff;

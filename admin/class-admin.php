@@ -1435,6 +1435,9 @@ class Vigilante_Admin {
                             <?php esc_html_e( 'Go to Vigilant dashboard', 'vigilante' ); ?>
                         </a>
                     </p>
+                    <p>
+                        <em><?php esc_html_e( 'Vigilant has applied the Maximum preset plus extra hardening on top of your previous configuration. Any changes you make to Vigilant settings while this mode is active will be reverted when it ends.', 'vigilante' ); ?></em>
+                    </p>
                 </div>
                 <?php
             }
@@ -2344,6 +2347,25 @@ class Vigilante_Admin {
         </div>
 
         <h2 id="vigilante-section-tools-main" class="vigilante-tools-heading"><?php esc_html_e( 'Tools', 'vigilante' ); ?></h2>
+
+        <?php
+        // Warn that during Under Attack mode the export/import operate against
+        // the temporary hardened config and any imported changes will be
+        // reverted when the mode ends.
+        $ua_status = get_option( Vigilante_Under_Attack::OPTION_NAME, array() );
+        if ( ! empty( $ua_status['active'] ) ) :
+            ?>
+            <div class="vigilante-ua-tools-notice-wrap">
+                <div class="notice notice-warning inline vigilante-ua-tools-notice">
+                    <p>
+                        <strong><?php esc_html_e( 'Under Attack mode is active.', 'vigilante' ); ?></strong>
+                        <?php esc_html_e( 'Exports will reflect the temporary hardened configuration, not your saved one. Imports will apply on top of the hardened config and will be reverted when the mode ends. Consider waiting until you deactivate Under Attack before exporting or importing settings.', 'vigilante' ); ?>
+                    </p>
+                </div>
+            </div>
+            <?php
+        endif;
+        ?>
 
         <div class="vigilante-tools-grid">
             <div class="vigilante-tool-card">
@@ -3477,7 +3499,7 @@ class Vigilante_Admin {
                             <select name="rest_api_security[mode]">
                                 <option value="open" <?php selected( $options['mode'] ?? 'selective', 'open' ); ?>><?php esc_html_e( 'Open - Allow all requests', 'vigilante' ); ?></option>
                                 <option value="selective" <?php selected( $options['mode'] ?? 'selective', 'selective' ); ?>><?php esc_html_e( 'Selective - Protect sensitive endpoints', 'vigilante' ); ?></option>
-                                <option value="authenticated" <?php selected( $options['mode'] ?? 'selective', 'authenticated' ); ?>><?php esc_html_e( 'Authenticated - Require login for all', 'vigilante' ); ?></option>
+                                <option value="authenticated_only" <?php selected( $options['mode'] ?? 'selective', 'authenticated_only' ); ?>><?php esc_html_e( 'Authenticated - Require login for all', 'vigilante' ); ?></option>
                             </select>
                             <p class="description"><?php esc_html_e( 'Selective mode is recommended.', 'vigilante' ); ?></p>
                         </td>
@@ -5653,7 +5675,21 @@ class Vigilante_Admin {
         
         // Handle unchecked checkboxes: HTML forms don't submit unchecked boxes
         // If a boolean field exists in defaults but NOT in submitted_data, set it to false
+        //
+        // EXCEPTION: the top-level 'enabled' flag of every section is the
+        // module's master switch and is controlled by the Dashboard module
+        // toggle, NOT by a checkbox inside the section's form. Treating it
+        // like a regular checkbox here would silently switch the module off
+        // every time the user saves the tab — see the REST API enabled=false
+        // regression. We only skip it at the top level (when section_name is
+        // empty); nested 'enabled' fields like security_headers.csp.enabled
+        // are real checkboxes and must keep the auto-unset behaviour.
+        $preserve_top_level = array( 'enabled' );
+
         foreach ( $defaults as $key => $default_value ) {
+            if ( '' === $section_name && in_array( $key, $preserve_top_level, true ) ) {
+                continue;
+            }
             if ( is_bool( $default_value ) && ! array_key_exists( $key, $submitted_data ) ) {
                 $result[ $key ] = false;
             } elseif ( is_array( $default_value ) && ! isset( $submitted_data[ $key ] ) ) {
@@ -5744,15 +5780,121 @@ class Vigilante_Admin {
         // Validate structure
         $defaults = $this->settings->get_default_options();
         $merged = array_replace_recursive( $defaults, $imported );
-        
+
         // Save
         update_option( Vigilante_Settings::OPTION_NAME, $merged );
         $this->settings->clear_cache();
 
+        // Re-evaluate the active preset marker. The imported config may match
+        // a known preset exactly, partially, or not at all — without this step
+        // the dashboard would keep showing whatever preset was active before
+        // the import even if the new config no longer matches it.
+        $matched_preset = $this->detect_matching_preset( $merged );
+        if ( null === $matched_preset ) {
+            delete_option( 'vigilante_active_preset' );
+        } else {
+            update_option( 'vigilante_active_preset', $matched_preset );
+        }
+
         // Apply file changes after import
         $this->apply_all_file_changes( $merged );
 
+        // Refresh the Security Analyzer score so the dashboard widget reflects
+        // the imported config rather than the pre-import scan. Reuse the
+        // post-Under-Attack scan hook (same job: full scan, async).
+        if ( ! wp_next_scheduled( 'vigilante_under_attack_post_scan' ) ) {
+            wp_schedule_single_event( time() + 5, 'vigilante_under_attack_post_scan' );
+        }
+
         wp_send_json_success( __( 'Settings imported successfully.', 'vigilante' ) );
+    }
+
+    /**
+     * Detect whether a vigilante_options array matches a known preset.
+     *
+     * A preset matches when every field the preset explicitly declares is
+     * present in the config with the same (normalised) value. Fields outside
+     * the preset are ignored — they may have been modified by the user before
+     * applying the preset and do not invalidate the match. This mirrors how
+     * apply_preset() now layers presets on top of the user's existing config.
+     *
+     * @param array $options The current/imported vigilante_options.
+     * @return string|null   Preset id ('standard', 'maximum') or null if custom.
+     */
+    private function detect_matching_preset( $options ) {
+        if ( ! is_array( $options ) ) {
+            return null;
+        }
+
+        $presets = $this->settings->get_presets();
+
+        foreach ( $presets as $preset_id => $preset_data ) {
+            unset( $preset_data['name'], $preset_data['description'] );
+            if ( $this->preset_subset_matches( $preset_data, $options ) ) {
+                return $preset_id;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Check whether every leaf value inside $preset_subset exists with the
+     * same (normalised) value at the same path inside $config.
+     *
+     * @param mixed $preset_subset Branch of the preset definition.
+     * @param mixed $config        Same branch in the live/imported config.
+     * @return bool
+     */
+    private function preset_subset_matches( $preset_subset, $config ) {
+        if ( is_array( $preset_subset ) ) {
+            if ( ! is_array( $config ) ) {
+                return false;
+            }
+            foreach ( $preset_subset as $key => $value ) {
+                if ( ! array_key_exists( $key, $config ) ) {
+                    return false;
+                }
+                if ( ! $this->preset_subset_matches( $value, $config[ $key ] ) ) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        return $this->normalise_scalar_for_compare( $preset_subset ) === $this->normalise_scalar_for_compare( $config );
+    }
+
+    /**
+     * Normalise a scalar value so that the variants WordPress and the form
+     * layer routinely produce ('1' / 1 / true → "1"; '' / '0' / 0 / false /
+     * null → "") compare equal. Other values become strings unchanged.
+     *
+     * @param mixed $value
+     * @return string
+     */
+    private function normalise_scalar_for_compare( $value ) {
+        if ( is_bool( $value ) ) {
+            return $value ? '1' : '';
+        }
+        if ( null === $value ) {
+            return '';
+        }
+        if ( is_int( $value ) || is_float( $value ) ) {
+            return (string) $value;
+        }
+        if ( is_string( $value ) ) {
+            if ( 'true' === $value ) {
+                return '1';
+            }
+            if ( 'false' === $value ) {
+                return '';
+            }
+            return $value;
+        }
+        // Arrays and objects shouldn't reach here (handled by recursion above),
+        // but if they do, fall back to a stable comparable representation.
+        return wp_json_encode( $value );
     }
 
     /**
@@ -5784,18 +5926,33 @@ class Vigilante_Admin {
         }
         
         $presets = $this->settings->get_presets();
-        
+
         if ( ! isset( $presets[ $preset ] ) ) {
             wp_send_json_error( __( 'Invalid preset.', 'vigilante' ) );
         }
 
-        $defaults = $this->settings->get_default_options();
         $preset_options = $presets[ $preset ];
-        $merged = array_replace_recursive( $defaults, $preset_options );
-        
+        unset( $preset_options['name'], $preset_options['description'] );
+
+        // Layer the preset on top of the user's CURRENT configuration, not on
+        // top of defaults. This way applying a preset only changes the fields
+        // the preset explicitly mentions; everything else stays as the user
+        // had it. For example, applying Maximum will not flip HSTS off if the
+        // user had it on — Maximum doesn't touch HSTS, so it's left alone.
+        // Use "Reset to Defaults" if a clean slate is needed.
+        $current = get_option( Vigilante_Settings::OPTION_NAME, array() );
+        if ( ! is_array( $current ) ) {
+            $current = array();
+        }
+        // Make sure all known keys exist before merging — array_replace_recursive
+        // does not invent keys that are missing on both sides.
+        $current = array_replace_recursive( $this->settings->get_default_options(), $current );
+
+        $merged = array_replace_recursive( $current, $preset_options );
+
         update_option( Vigilante_Settings::OPTION_NAME, $merged );
         $this->settings->clear_cache();
-        
+
         // Save active preset
         update_option( 'vigilante_active_preset', $preset );
 

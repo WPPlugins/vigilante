@@ -228,9 +228,12 @@ class Vigilante_Settings {
                 'mode'                   => 'selective',
                 'block_user_enumeration' => true,
                 'disable_jsonp'          => true,
-                'protected_endpoints'    => array(
-                    '/wp/v2/users',
-                ),
+                // Empty by default: /wp/v2/users used to live here, but that
+                // duplicated the dedicated "Block user enumeration" toggle.
+                // Now there is one knob = one behaviour. If you want to
+                // protect additional endpoints in selective mode, add them
+                // explicitly via this setting (or via a filter).
+                'protected_endpoints'    => array(),
                 'allowed_public_endpoints' => array(
                     '/wp/v2/posts',
                     '/wp/v2/pages',
@@ -584,6 +587,9 @@ class Vigilante_Settings {
                     'lockout_duration' => 1800,
                     'disable_xmlrpc'   => true,
                 ),
+                'rest_api_security' => array(
+                    'mode' => 'selective',
+                ),
                 'user_security' => array(
                     'prevent_display_name_login_match' => true,
                 ),
@@ -591,7 +597,7 @@ class Vigilante_Settings {
                     'notify_level' => 'suspicious_only',
                 ),
             ),
-            
+
             'maximum' => array(
                 'name'        => __( 'Maximum Security', 'vigilante' ),
                 'description' => __( 'Strictest settings for high-security sites. CSP is set to report-only mode to prevent breaking the admin interface.', 'vigilante' ),
@@ -623,15 +629,13 @@ class Vigilante_Settings {
                 ),
                 'security_headers' => array(
                     'x_frame_options' => 'DENY',
-                    'hsts' => array(
-                        'enabled'            => true,
-                        'max_age'            => 63072000,
-                        'include_subdomains' => true,
-                    ),
-                    // Maximum security CSP - report-only to avoid breaking admin
+                    // HSTS is intentionally NOT enabled by Maximum: forcing HSTS on a site
+                    // that doesn't have a healthy HTTPS setup (or temporarily falls back to
+                    // HTTP) locks visitors out for the full max_age. Leaving HSTS off keeps
+                    // it as an explicit opt-in decision per site.
                     'csp' => array(
                         'enabled'     => true,
-                        'report_only' => true,
+                        'report_only' => false,
                         'directives'  => array(
                             'default-src'     => "'self'",
                             'script-src'      => "'self' 'unsafe-inline' 'unsafe-eval'",
@@ -659,13 +663,15 @@ class Vigilante_Settings {
                     'notify_on_admin_login' => true,
                 ),
                 'wp_hardening' => array(
-                    'disallow_file_edit'  => true,
-                    'disallow_file_mods'  => true,
-                    'close_old_comments'  => true,
-                    'close_comments_after_days' => 30,
+                    'disallow_file_edit' => true,
+                    'disallow_file_mods' => true,
+                    // close_old_comments is intentionally NOT touched by Maximum:
+                    // it would unilaterally close discussion on every old post,
+                    // which is a content decision, not a security one.
                 ),
                 'user_security' => array(
                     'prevent_display_name_login_match' => true,
+                    'min_password_length'              => 16,
                     'admin_monitoring' => array(
                         'alert_new_admin'              => true,
                         'alert_admin_email_change'     => true,
@@ -700,7 +706,27 @@ class Vigilante_Settings {
                     ),
                 ),
                 'file_integrity' => array(
-                    'notify_level' => 'all',
+                    'scan_core'            => true,
+                    'scan_plugins'         => true,
+                    'scan_themes'          => true,
+                    'scan_uploads'         => true,
+                    'scan_critical_config' => true,
+                    'auto_scan'            => true,
+                    'scan_frequency'       => 'daily',
+                    'notify_level'         => 'all',
+                    'instant_alert'        => true,
+                ),
+                'activity_log' => array(
+                    'log_logins'         => true,
+                    'log_failed_logins'  => true,
+                    'log_user_changes'   => true,
+                    'log_post_changes'   => true,
+                    'log_plugin_changes' => true,
+                    'log_theme_changes'  => true,
+                    'log_option_changes' => true,
+                    'log_file_changes'   => true,
+                    'log_comments'       => true,
+                    'log_media'          => true,
                 ),
             ),
         );

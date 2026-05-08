@@ -3,7 +3,7 @@
  * Plugin Name: Vigilant
  * Plugin URI: https://servicios.ayudawp.com
  * Description: Complete security solution for WordPress. Firewall, 2FA, security headers, login protection, file integrity monitoring, activity logging and more.
- * Version: 2.3.0
+ * Version: 2.4.0
  * Author: Fernando Tellado
  * Author URI: https://ayudawp.com
  * Text Domain: vigilante
@@ -24,7 +24,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants
  */
-define( 'VIGILANTE_VERSION', '2.3.0' );
+define( 'VIGILANTE_VERSION', '2.4.0' );
 define( 'VIGILANTE_PLUGIN_FILE', __FILE__ );
 define( 'VIGILANTE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'VIGILANTE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -146,6 +146,9 @@ function vigilante_load_plugin() {
     // Weekly Security Analyzer cron (registered even outside admin so it fires on cron hit).
     add_action( 'vigilante_analyzer_weekly_scan', 'vigilante_run_analyzer_cron' );
 
+    // Post-Under Attack scan (one-shot, scheduled by Vigilante_Under_Attack::deactivate).
+    add_action( 'vigilante_under_attack_post_scan', 'vigilante_run_post_under_attack_scan' );
+
     // Initialize core components only - modules will be initialized at init
     add_action( 'init', 'vigilante_init_plugin', 1 );
 }
@@ -244,6 +247,40 @@ final class Vigilante_Main {
      */
     private function init_modules() {
         $options = $this->settings->get_all_options();
+
+        // Self-heal: a UI bug in earlier 2.4.x betas could leave a section's
+        // top-level 'enabled' flag set to false because the section forms do
+        // not render a checkbox for that field — saving any tab caused the
+        // generic save handler to treat the missing field as "unchecked" and
+        // store it as false. If the master module toggle on the Dashboard is
+        // on but the section flag is off, restore it here so the module's
+        // hooks can attach. Idempotent: noop on healthy installs.
+        $sections = array(
+            'firewall',
+            'security_headers',
+            'login_security',
+            'rest_api_security',
+            'user_security',
+            'wp_hardening',
+            'file_integrity',
+            'activity_log',
+        );
+        $heal_changed = false;
+        foreach ( $sections as $section_name ) {
+            if ( ! empty( $options['modules'][ $section_name ] )
+                && isset( $options[ $section_name ] )
+                && is_array( $options[ $section_name ] )
+                && array_key_exists( 'enabled', $options[ $section_name ] )
+                && empty( $options[ $section_name ]['enabled'] ) ) {
+                $options[ $section_name ]['enabled'] = true;
+                $heal_changed = true;
+            }
+        }
+        if ( $heal_changed ) {
+            update_option( Vigilante_Settings::OPTION_NAME, $options );
+            $this->settings->clear_cache();
+            $options = $this->settings->get_all_options();
+        }
 
         // Firewall - runs early to block threats
         if ( ! empty( $options['modules']['firewall'] ) ) {
@@ -434,6 +471,32 @@ function vigilante_run_analyzer_cron() {
 
     $analyzer = new Vigilante_Security_Analyzer( $settings, $activity_log );
     $analyzer->cron_weekly_scan();
+}
+
+/**
+ * Run a Security Analyzer full scan after Under Attack mode deactivates.
+ *
+ * Scheduled one-shot from Vigilante_Under_Attack::deactivate() so the dashboard
+ * reflects the restored configuration with the slow HTTP/header probes the
+ * mode prevented from running safely while it was active.
+ */
+function vigilante_run_post_under_attack_scan() {
+    if ( ! class_exists( 'Vigilante_Under_Attack' ) ) {
+        require_once VIGILANTE_INCLUDES_DIR . 'class-under-attack.php';
+    }
+    if ( ! class_exists( 'Vigilante_Settings' ) ) {
+        require_once VIGILANTE_INCLUDES_DIR . 'class-settings.php';
+    }
+
+    $settings     = new Vigilante_Settings();
+    $activity_log = null;
+    if ( class_exists( 'Vigilante_Activity_Log' ) && class_exists( 'Vigilante_Database' ) ) {
+        $database     = new Vigilante_Database();
+        $activity_log = new Vigilante_Activity_Log( $settings, $database );
+    }
+
+    $under_attack = new Vigilante_Under_Attack( $settings, $activity_log );
+    $under_attack->run_analyzer_scan( 'all' );
 }
 
 /**

@@ -59,6 +59,9 @@ function vigilante_uninstall() {
         'vigilante_active_preset',
         'vigilante_firewall_blocks',
         'vigilante_critical_files_baseline',
+        'vigilante_activated_time',
+        'vigilante_analyzer_last_scan',
+        'vigilante_analyzer_history',
     );
 
     foreach ( $options_to_delete as $option ) {
@@ -83,9 +86,12 @@ function vigilante_uninstall() {
     $hooks_to_clear = array(
         'vigilante_daily_maintenance',
         'vigilante_hourly_check',
+        'vigilante_hourly_checks',
         'vigilante_file_integrity_scan',
         'vigilante_cleanup_logs',
         'vigilante_password_expiry_reminder',
+        'vigilante_analyzer_weekly_scan',
+        'vigilante_under_attack_post_scan',
     );
 
     foreach ( $hooks_to_clear as $hook ) {
