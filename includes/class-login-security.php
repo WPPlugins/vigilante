@@ -55,6 +55,15 @@ class Vigilante_Login_Security {
     private $custom_login_slug = '';
 
     /**
+     * Whether the current login error carries a Vigilant-specific code
+     * that must bypass the generic-message mask in hide_login_errors().
+     * Set by detect_specific_login_error() (hooked to wp_login_errors).
+     *
+     * @var bool
+     */
+    private $show_specific_login_error = false;
+
+    /**
      * Constructor
      *
      * @param Vigilante_Settings     $settings     Settings instance.
@@ -83,6 +92,7 @@ class Vigilante_Login_Security {
 
         // Hide login errors
         if ( ! empty( $this->options['hide_login_errors'] ) ) {
+            add_filter( 'wp_login_errors', array( $this, 'detect_specific_login_error' ), 10, 2 );
             add_filter( 'login_errors', array( $this, 'hide_login_errors' ) );
             add_filter( 'shake_error_codes', array( $this, 'remove_shake_errors' ) );
         }
@@ -142,6 +152,11 @@ class Vigilante_Login_Security {
         add_filter( 'logout_url', array( $this, 'filter_logout_url' ), 10, 2 );
         add_filter( 'lostpassword_url', array( $this, 'filter_lostpassword_url' ), 10, 2 );
         add_filter( 'register_url', array( $this, 'filter_register_url' ) );
+
+        // After requesting "lost password", core redirects to wp-login.php?checkemail=confirm
+        // which is blocked by block_wp_login_access (no whitelisted action) and yields a 404.
+        // Send the user to the custom login URL instead so the confirmation message renders.
+        add_filter( 'lostpassword_redirect', array( $this, 'filter_lostpassword_redirect' ) );
         
         // Block direct wp-login.php access (always when custom URL is set)
         add_action( 'login_init', array( $this, 'block_wp_login_access' ), 1 );
@@ -320,9 +335,18 @@ class Vigilante_Login_Security {
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended
         $action = isset( $_GET['action'] ) ? sanitize_key( $_GET['action'] ) : '';
         $allowed_actions = array( 'postpass', 'logout', 'rp', 'resetpass', 'confirmaction', 'lostpassword', 'retrievepassword' );
-        
-        
+
+
         if ( in_array( $action, $allowed_actions, true ) ) {
+            return;
+        }
+
+        // Allow informational query strings that core appends without an action,
+        // e.g. ?checkemail=confirm after a lost-password request and ?password=changed
+        // after a successful reset. These render the corresponding success message
+        // inside wp-login.php and would otherwise 404.
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+        if ( isset( $_GET['checkemail'] ) || isset( $_GET['password'] ) ) {
             return;
         }
         
@@ -452,6 +476,22 @@ class Vigilante_Login_Security {
      */
     public function filter_register_url( $register_url ) {
         return add_query_arg( 'action', 'register', home_url( $this->custom_login_slug . '/' ) );
+    }
+
+    /**
+     * Redirect after a successful lost-password request to the custom login URL
+     *
+     * Without this filter, core sends the user to wp-login.php?checkemail=confirm,
+     * which 404s when the custom login URL is enabled (block_wp_login_access only
+     * whitelists requests with a known action= parameter). Sending the user back
+     * to the custom login URL with the same query string lets wp-login.php render
+     * the "Check your email" confirmation correctly.
+     *
+     * @param string $redirect_to The default redirect URL.
+     * @return string
+     */
+    public function filter_lostpassword_redirect( $redirect_to ) {
+        return add_query_arg( 'checkemail', 'confirm', home_url( $this->custom_login_slug . '/' ) );
     }
 
     /**
@@ -821,27 +861,89 @@ class Vigilante_Login_Security {
     }
 
     /**
+     * Detect Vigilant-specific error codes on the login page
+     *
+     * Hooked to 'wp_login_errors' (which receives the full WP_Error object,
+     * unlike 'login_errors' that only sees the rendered message string).
+     * If any of the codes we recognize is present, sets a flag so that
+     * hide_login_errors() lets the message through. Matching by code is
+     * locale-independent — checking the message string would break on
+     * translated sites because __() returns the translation, not the
+     * original English text.
+     *
+     * @param WP_Error $errors      Errors object.
+     * @param string   $redirect_to Redirect URL.
+     * @return WP_Error
+     */
+    public function detect_specific_login_error( $errors, $redirect_to ) {
+        if ( ! ( $errors instanceof WP_Error ) || ! $errors->has_errors() ) {
+            return $errors;
+        }
+
+        $allowed_codes = array(
+            // Login Security
+            'vigilante_lockout',
+            // User Security
+            'vigilante_force_reset',
+            'pending_approval',
+            'email_not_verified',
+            'session_limit_exceeded',
+            // Two-Factor Email
+            'no_code',
+            'code_expired',
+            'code_used',
+            // Two-Factor TOTP
+            'code_reused',
+            'invalid_format',
+            'not_configured',
+            'decrypt_failed',
+            'invalid_backup',
+            'no_backup_codes',
+            'corrupt_data',
+        );
+
+        foreach ( $errors->get_error_codes() as $code ) {
+            if ( in_array( $code, $allowed_codes, true ) ) {
+                $this->show_specific_login_error = true;
+                break;
+            }
+        }
+
+        return $errors;
+    }
+
+    /**
      * Hide login error messages
      *
      * @param string $error Error message.
      * @return string
      */
     public function hide_login_errors( $error ) {
-        // Allow Vigilante-specific error messages to show
-        // These provide important user feedback that doesn't reveal user existence
+        // Primary check: a recognized Vigilant error code was seen on the
+        // wp_login_errors filter — let the message through verbatim.
+        if ( $this->show_specific_login_error ) {
+            return $error;
+        }
+
+        // Fallback: English string match. Kept for cases where the message
+        // arrives without going through wp_login_errors (e.g. a third-party
+        // plugin filtering 'login_errors' directly), and as a safety net for
+        // any allowed code we may have missed in detect_specific_login_error().
+        // Note: this fallback won't match on translated sites — the
+        // code-based check above is the locale-safe path.
         $allowed_patterns = array(
-            'vigilante_lockout',      // User is locked out
-            'Account pending',        // Registration approval pending
-            'pending_approval',       // Registration approval code
-            'email_not_verified',     // Email verification required
-            'verify your email',      // Email verification message
-            'session_limit',          // Session limit exceeded
-            'too many active',        // Session limit message
-            'verification code',      // 2FA email verification
-            'authenticator app',      // TOTP verification
-            'two-factor',             // TOTP setup required
-            'grace period',           // TOTP grace period expired
-            'Password reset required', // Force password reset by admin
+            'vigilante_lockout',
+            'Account pending',
+            'pending_approval',
+            'email_not_verified',
+            'verify your email',
+            'session_limit',
+            'too many active',
+            'verification code',
+            'authenticator app',
+            'two-factor',
+            'grace period',
+            'Password reset required',
         );
 
         foreach ( $allowed_patterns as $pattern ) {
@@ -864,8 +966,9 @@ class Vigilante_Login_Security {
     public function remove_shake_errors( $codes ) {
         // Keep shake for Vigilante-specific errors that indicate real problems
         // Do NOT include 2FA codes - the form transition should be smooth
-        return array( 
+        return array(
             'vigilante_lockout',
+            'vigilante_force_reset',
             'pending_approval',
             'email_not_verified',
             'session_limit_exceeded',

@@ -449,9 +449,91 @@
         }
     };
 
+    // =========================================================================
+    // Password expiration: per-user exclusion search
+    // Same UX as the 2FA exclusion picker, reusing the existing CSS classes.
+    // =========================================================================
+    var VigilantePwExpExclusion = {
+        searchTimeout: null,
+        minSearchLength: 2,
+
+        init: function() {
+            if (!$('#vigilante_pwexp_user_search').length) return;
+            this.bindEvents();
+        },
+
+        bindEvents: function() {
+            var self = this;
+
+            $(document).on('input', '#vigilante_pwexp_user_search', function() {
+                self.handleSearch($(this));
+            });
+            $(document).on('focus', '#vigilante_pwexp_user_search', function() {
+                var $r = $(this).siblings('.vigilante-pwexp-search-results');
+                if ($r.children().length > 0) $r.addClass('active');
+            });
+            $(document).on('click', '.vigilante-pwexp-search-results .search-result-item', function() {
+                self.addExcludedUser($(this));
+            });
+            $(document).on('click', '.vigilante-pwexp-excluded-user .remove-user', function() {
+                $(this).closest('.vigilante-pwexp-excluded-user').remove();
+            });
+            $(document).on('click', function(e) {
+                if (!$(e.target).closest('#vigilante_pwexp_user_search').length &&
+                    !$(e.target).closest('.vigilante-pwexp-search-results').length) {
+                    $('.vigilante-pwexp-search-results').removeClass('active');
+                }
+            });
+        },
+
+        handleSearch: function($input) {
+            var self = this;
+            var query = $input.val().trim();
+            var $results = $input.siblings('.vigilante-pwexp-search-results');
+
+            if (this.searchTimeout) clearTimeout(this.searchTimeout);
+            if (query.length < this.minSearchLength) {
+                $results.removeClass('active').empty();
+                return;
+            }
+
+            $results.addClass('active').html('<div class="searching">' + Vigilante2FA.str('searching') + '</div>');
+
+            this.searchTimeout = setTimeout(function() {
+                $.post(Vigilante2FA.ajaxUrl(), {
+                    action: 'vigilante_search_users_password_reset',
+                    nonce: Vigilante2FA.nonce(),
+                    query: query
+                }, function(response) {
+                    if (response.success && response.data.length > 0) {
+                        Vigilante2FA.renderResults(response.data, $results);
+                    } else {
+                        $results.html('<div class="no-results">' + Vigilante2FA.str('noUsersFound') + '</div>');
+                    }
+                });
+            }, 300);
+        },
+
+        addExcludedUser: function($item) {
+            var uid = $item.data('user-id');
+            if ($('.vigilante-pwexp-excluded-user[data-user-id="' + uid + '"]').length) return;
+
+            $('.vigilante-pwexp-excluded-users').append(
+                '<div class="vigilante-pwexp-excluded-user vigilante-2fa-excluded-user" data-user-id="' + uid + '">' +
+                '<span class="user-display">' + Vigilante2FA.esc($item.data('user-display')) + ' (' + Vigilante2FA.esc($item.data('user-email')) + ')</span>' +
+                '<button type="button" class="remove-user" aria-label="Remove">&times;</button>' +
+                '<input type="hidden" name="user_security[password_expiration][excluded_users][]" value="' + uid + '">' +
+                '</div>'
+            );
+            $('#vigilante_pwexp_user_search').val('');
+            $('.vigilante-pwexp-search-results').removeClass('active').empty();
+        }
+    };
+
     $(document).ready(function() {
         Vigilante2FA.init();
         VigilanteTOTPProfile.init();
+        VigilantePwExpExclusion.init();
     });
 
 })(jQuery);

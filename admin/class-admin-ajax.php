@@ -517,17 +517,20 @@ trait Vigilante_Admin_Ajax {
         if ( isset( $user['password_expiration'] ) ) {
             $sanitized['password_expiration'] = array(
                 'enabled'          => ! empty( $user['password_expiration']['enabled'] ),
-                'expire_days'      => isset( $user['password_expiration']['expire_days'] ) 
-                    ? absint( $user['password_expiration']['expire_days'] ) 
+                'expire_days'      => isset( $user['password_expiration']['expire_days'] )
+                    ? absint( $user['password_expiration']['expire_days'] )
                     : 90,
-                'warning_days'     => isset( $user['password_expiration']['warning_days'] ) 
-                    ? absint( $user['password_expiration']['warning_days'] ) 
+                'warning_days'     => isset( $user['password_expiration']['warning_days'] )
+                    ? absint( $user['password_expiration']['warning_days'] )
                     : 14,
-                'affected_roles'   => isset( $user['password_expiration']['affected_roles'] ) 
-                    ? array_map( 'sanitize_key', (array) $user['password_expiration']['affected_roles'] ) 
+                'affected_roles'   => isset( $user['password_expiration']['affected_roles'] )
+                    ? array_map( 'sanitize_key', (array) $user['password_expiration']['affected_roles'] )
                     : array( 'administrator', 'editor' ),
-                'password_history' => isset( $user['password_expiration']['password_history'] ) 
-                    ? absint( $user['password_expiration']['password_history'] ) 
+                'excluded_users'   => isset( $user['password_expiration']['excluded_users'] )
+                    ? array_values( array_unique( array_filter( array_map( 'absint', (array) $user['password_expiration']['excluded_users'] ) ) ) )
+                    : array(),
+                'password_history' => isset( $user['password_expiration']['password_history'] )
+                    ? absint( $user['password_expiration']['password_history'] )
                     : 3,
                 'send_reminder'    => ! empty( $user['password_expiration']['send_reminder'] ),
             );

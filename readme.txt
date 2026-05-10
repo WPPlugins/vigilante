@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.4.1
+Stable tag: 2.5.0
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -416,31 +416,21 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
-= 2.4.1 =
-* New: Score trend sparkline now shows the score on hover for every plotted point, not just the last one. Quick way to read the exact value of any past scan without expanding the breakdown.
-* Improved: "Disable Debug Mode" hardening setting renamed to "Hide PHP errors from visitors" with clearer copy. The double-negative label confused users who weren't sure whether checking the box disabled the option or the debug mode itself. The description now also explains that hiding errors prevents a public `debug.log` file from leaking paths.
-* Improved: Security Check titles reworded from positive affirmations to neutral descriptive labels (e.g. "HTTPS active" → "HTTPS status", "readme.html removed" → "readme.html presence"). The previous wording made a failing check read as a positive statement next to its red icon.
-* Improved: Pass-state detail messages rewritten in factual terms instead of restating that the configuration is correct ("All active plugins are at their latest version" → "All active plugins on their latest version", "MIME sniffing is disabled (nosniff)" → "X-Content-Type-Options header set to nosniff").
-
-= 2.4.0 =
-* Improved: Maximum Security preset rebalanced. Minimum password length raised to 16; File Integrity switched to instant alerts with full scope (core, plugins, themes, uploads, critical config) and daily auto-scan; CSP applied actively instead of report-only mode; Activity Log records every event type, including option changes. HSTS and `close_old_comments` are no longer touched by the preset — your existing decisions are respected, so a site without a healthy HTTPS setup isn't accidentally locked out and a content decision (closing old comments) doesn't get bundled with security hardening.
-* Improved: Standard preset declares its REST API mode (selective) explicitly instead of relying on the global default.
-* Improved: REST API protection no longer blocks `/wp/v2/users` from two places at once. The selective-mode "protected endpoints" list shipped with `/wp/v2/users` baked in by default, duplicating the dedicated "Block user enumeration" toggle — turning that toggle off didn't unblock users. The default list is now empty: one toggle, one behaviour. Existing installs with the legacy single-element default are migrated; custom lists are left alone. If you want to protect additional endpoints in selective mode, add them explicitly under the protected list.
-* Improved: Under Attack mode now applies the Maximum preset on top of your existing configuration plus stricter overrides — 2 login attempts before lockout (vs. Maximum's 3), all security modules forced on, REST API authenticated-only enforced at the network layer, full File Integrity scope, Activity Log retention bumped to at least 30 days / 10 000 entries (only raised, never lowered, to preserve forensic visibility), new registrations paused and every comment sent to moderation while the mode is active.
-* Improved: Under Attack mode now snapshots your full configuration (including which preset, if any, was active) before activating. When the mode ends — manually or by timer — the snapshot is restored verbatim, so your custom settings, Standard, Maximum, or any other previous state come back exactly as they were.
-* Improved: Both when Under Attack activates and when it deactivates, the Security Analyzer is refreshed (a fast offline pass synchronously plus a full scan via wp-cron) so the Dashboard widget reflects the current configuration.
-* Improved: A persistent admin notice now shows that any changes made to Vigilant settings while Under Attack is active will be reverted when the mode ends, plus an inline warning on the Tools tab when exporting or importing settings during the mode.
-* Fix: REST API "Authenticated" mode wasn't really blocking. Two compounding bugs were responsible: applying Maximum or saving "Authenticated" manually wrote one string while the backend looked for another (so the field appeared as "Open" after Maximum and manual saves were silently no-ops); and the helper that decides what is allowed without authentication was reusing the selective-mode "public list", so `/wp/v2/posts`, `/wp/v2/pages`, `/wp/v2/categories`, `/wp/v2/tags` and `/oembed/` were leaking through anyway. Authenticated mode now only allows hard-coded essentials (oEmbed, Site Health) plus endpoints from compatible plugins (WooCommerce, Contact Form 7, Gravity Forms, WPForms, Elementor, Jetpack — each gated by its own compatibility toggle). Existing installs with the legacy bad value are migrated on activation.
-* Fix: every security module silently switched itself off whenever its tab was saved. The generic save handler treated the absence of each section's top-level `enabled` flag (which is controlled by the Dashboard module toggle, not by a checkbox in the section form) as a checkbox the user had unchecked, and stored it as false. The save handler no longer touches that flag, and the plugin self-heals existing affected installs on the next page load.
-* Fix: applying a preset no longer overwrites fields the preset doesn't mention. Previously, applying Standard or Maximum reset every field that wasn't explicitly listed back to the global default — for example, HSTS was switched off any time you applied Maximum, even if you had it deliberately enabled. Presets now layer on top of your current configuration: only the fields the preset declares change. Use "Reset to Defaults" if you want a clean slate.
-* Fix: importing a settings file no longer leaves the Dashboard showing the previously-active preset. The active preset marker is re-evaluated against the imported data using a tolerant subset match (boolean variants `"1"`/`1`/`true` vs `"0"`/`0`/`""`/`false` are normalised before comparing). The Security Score widget is also refreshed in the background after an import so it reflects the new configuration.
+= 2.5.0 =
+* New: Per-user exclusion list for Password Expiration. Below the affected roles you'll find an instant search picker (same UX as the 2FA exclusion), so you can keep, say, a service account or a long-tenure editor out of the rotation policy without having to remove their entire role from the affected list.
+* Improved: the controlled login rejection while a forced reset is pending is now logged to the Activity Log (event type `force_reset_login_blocked`) so it's clearly distinguishable from a regular wrong-password attempt, and the login form now shakes on this error code so the user notices the form rejected their input for a specific reason.
+* Fix: forced password reset by admin had two compounding failures — the email link arrived already expired (the flow ran `wp_set_password()` after `get_password_reset_key()`, and that clears `user_activation_key` in the same UPDATE) and a user who remembered their original password could keep logging in because the login interception hook only fired on incorrect-password errors. Now the reset key isn't touched (link works on first try), the pending-reset flag blocks login regardless of credential correctness, and all active sessions are destroyed the moment an admin triggers the reset.
+* Fix: reset loop after a forced password change. After the user finally set a new password, `after_password_reset` cleared the force-reset flag — but never updated `vigilante_password_changed`, so on the very next login the password expiration module flagged the brand-new password as expired and bounced the user back to `profile.php` indefinitely. Clearing the force-reset flag now also resets the expiration tracking metas, so the just-reset password is treated as fresh.
+* Fix: a stale "must change password" flag would survive after the admin removed the user's role from the affected list (or added them to the new exclusion list). The redirect and the admin notice now re-validate the user against the current rules and clear the stale flag instead of looping forever to the profile page.
+* Fix: requesting a password reset on a site with a custom login URL returned a 404. WordPress core redirects to `wp-login.php?checkemail=confirm` after a successful lost-password submission, but the hidden-login guard only allowed requests with a known `action=` parameter, so the confirmation page hit the 404 fallback. There's now a `lostpassword_redirect` filter that sends the user back to the custom login URL with the same query string, plus a defensive whitelist for `?checkemail` and `?password=changed`.
+* Fix: "Hide login errors" was masking every Vigilant-specific message (lockout, 2FA challenge, pending approval, force-reset…) on translated sites. The filter matched the rendered message against English patterns, but `__()` returns the translation, so on Spanish/French/etc. installs the patterns never hit and the user always saw the generic "Invalid username or password". Detection now hooks `wp_login_errors` and matches by error code, which is locale-independent; the legacy string fallback stays for third-party plugins that filter `login_errors` directly.
 
 For older changelog entries, please check the [changelog.txt](https://plugins.svn.wordpress.org/vigilante/trunk/changelog.txt) file
 
 == Upgrade Notice ==
 
-= 2.4.1 =
-Security Check titles and pass-state messages reworded to neutral wording — a failing check no longer reads as a positive statement next to its red icon. "Disable Debug Mode" renamed to "Hide PHP errors from visitors". Sparkline shows score on hover for every plotted point.
+= 2.5.0 =
+Forced password reset flow rewritten: the link in the email now works on the first try, no more redirect loop after the user resets, and stale flags are cleared when role rules change. New: per-user exclusion list for Password Expiration with instant search.
 
 == Support ==
 

@@ -802,8 +802,10 @@ class Vigilante_User_Security {
     /**
      * Force password reset for a single user using native WordPress flow
      *
-     * Invalidates the current password and sends the standard WordPress
-     * password reset email.
+     * Flags the user with vigilante_force_reset_pending so any login attempt
+     * is blocked by check_force_reset_on_login(), destroys all active sessions
+     * to kick the user out if currently logged in, and emails them the standard
+     * WordPress password reset link.
      *
      * @param int $user_id          User ID.
      * @param int $reset_by_user_id User ID who initiated the reset.
@@ -818,7 +820,19 @@ class Vigilante_User_Security {
             );
         }
 
-        // Generate password reset key using WordPress native function
+        // Flag user FIRST so the authenticate hook blocks any login attempt
+        // even if the reset key generation or email sending fails midway.
+        update_user_meta( $user_id, 'vigilante_force_reset_pending', time() );
+
+        // Destroy all active sessions so a user that's already logged in is
+        // kicked out and forced through the reset flow on next request.
+        $sessions = WP_Session_Tokens::get_instance( $user_id );
+        $sessions->destroy_all();
+
+        // Generate password reset key using WordPress native function.
+        // IMPORTANT: don't call wp_set_password() afterwards — it would clear
+        // user_activation_key in the same UPDATE and immediately invalidate
+        // the key we just stored, breaking the reset link in the email.
         $reset_key = get_password_reset_key( $user );
 
         if ( is_wp_error( $reset_key ) ) {
@@ -827,13 +841,6 @@ class Vigilante_User_Security {
                 'message' => $reset_key->get_error_message(),
             );
         }
-
-        // Invalidate current password by setting a random one
-        // This forces the user to use the reset link
-        wp_set_password( wp_generate_password( 32, true, true ), $user_id );
-
-        // Flag user so login page shows an informative message instead of generic error
-        update_user_meta( $user_id, 'vigilante_force_reset_pending', time() );
 
         // Send the native WordPress password reset email
         $email_sent = $this->send_native_reset_email( $user, $reset_key );
@@ -864,9 +871,9 @@ class Vigilante_User_Security {
         return array(
             'success'    => true,
             'email_sent' => $email_sent,
-            'message'    => $email_sent 
+            'message'    => $email_sent
                 ? __( 'Password reset email sent.', 'vigilante' )
-                : __( 'Password invalidated but email could not be sent.', 'vigilante' ),
+                : __( 'Account flagged for reset but email could not be sent.', 'vigilante' ),
         );
     }
 
@@ -1002,8 +1009,10 @@ class Vigilante_User_Security {
      * Show informative message when a user with a forced reset tries to log in
      *
      * Hooked to 'authenticate' at priority 30 (after default password check at 20).
-     * When login fails and the user has a pending forced reset, replaces the generic
-     * "incorrect password" error with an explanation and instructions.
+     * Blocks login while a forced reset is pending REGARDLESS of whether the
+     * user typed the right password — the admin invalidated the account, not
+     * just the password, so even valid credentials must not let them in until
+     * they've gone through the reset link in their email.
      *
      * @param WP_User|WP_Error|null $user     User object, error, or null.
      * @param string                $username Username or email.
@@ -1011,20 +1020,15 @@ class Vigilante_User_Security {
      * @return WP_User|WP_Error|null
      */
     public function check_force_reset_on_login( $user, $username, $password ) {
-        // Only act on failed login attempts.
-        if ( ! is_wp_error( $user ) ) {
-            return $user;
-        }
-
-        // Only replace "incorrect_password" errors.
-        if ( ! in_array( 'incorrect_password', $user->get_error_codes(), true ) ) {
-            return $user;
-        }
-
-        // Resolve the user by login or email.
-        $login_user = get_user_by( 'login', $username );
-        if ( ! $login_user ) {
-            $login_user = get_user_by( 'email', $username );
+        // Resolve the target user. The flag must be evaluated whether the
+        // credentials matched (WP_User) or not (WP_Error).
+        if ( $user instanceof WP_User ) {
+            $login_user = $user;
+        } else {
+            $login_user = get_user_by( 'login', $username );
+            if ( ! $login_user ) {
+                $login_user = get_user_by( 'email', $username );
+            }
         }
 
         if ( ! $login_user ) {
@@ -1037,8 +1041,34 @@ class Vigilante_User_Security {
             return $user;
         }
 
+        // If credentials were wrong with an error other than incorrect_password
+        // (e.g. a Vigilant lockout, pending approval), don't shadow it.
+        if ( is_wp_error( $user ) && ! in_array( 'incorrect_password', $user->get_error_codes(), true ) ) {
+            return $user;
+        }
+
         // Skip brute force counter for this controlled rejection.
         add_filter( 'vigilante_skip_failed_login_count', '__return_true' );
+
+        // Surface the controlled rejection in the activity log so the admin
+        // can tell apart "user fails login because they typed wrong password"
+        // from "user fails login because we are forcing a reset".
+        if ( $this->activity_log ) {
+            $this->activity_log->log(
+                'login',
+                'force_reset_login_blocked',
+                sprintf(
+                    /* translators: %s: Username */
+                    __( 'Login blocked for "%s" — pending forced password reset', 'vigilante' ),
+                    $login_user->user_login
+                ),
+                array(
+                    'user_id'  => $login_user->ID,
+                    'username' => $login_user->user_login,
+                ),
+                'warning'
+            );
+        }
 
         return new WP_Error(
             'vigilante_force_reset',
@@ -1049,12 +1079,22 @@ class Vigilante_User_Security {
     /**
      * Clear force reset meta after user successfully resets their password
      *
-     * Hooked to 'after_password_reset'.
+     * Hooked to 'after_password_reset'. Also resets password expiration
+     * tracking — reset_password() doesn't fire profile_update, so without
+     * this the freshly-reset password may immediately be flagged as expired
+     * again on next login, creating a redirect loop into profile.php.
      *
      * @param WP_User $user User object.
      */
     public function clear_force_reset_meta( $user ) {
+        if ( ! $user || empty( $user->ID ) ) {
+            return;
+        }
+
         delete_user_meta( $user->ID, 'vigilante_force_reset_pending' );
+        update_user_meta( $user->ID, 'vigilante_password_changed', time() );
+        delete_user_meta( $user->ID, 'vigilante_must_change_password' );
+        delete_user_meta( $user->ID, 'vigilante_password_reminder_sent' );
     }
 
     // =========================================================================
@@ -1807,11 +1847,13 @@ class Vigilante_User_Security {
 
         $user_id = get_current_user_id();
         $settings = $this->options['password_expiration'] ?? array();
-        $affected_roles = $settings['affected_roles'] ?? array( 'administrator', 'editor' );
 
-        // Check if user role is affected
-        $user = wp_get_current_user();
-        if ( ! array_intersect( $user->roles, $affected_roles ) ) {
+        // Honor both affected_roles AND the per-user exclusion list, and
+        // clear stale flags if the user no longer matches the rules.
+        if ( ! $this->is_password_expiration_applicable( $user_id ) ) {
+            if ( get_user_meta( $user_id, 'vigilante_must_change_password', true ) ) {
+                delete_user_meta( $user_id, 'vigilante_must_change_password' );
+            }
             return;
         }
 
@@ -1883,10 +1925,53 @@ class Vigilante_User_Security {
         $user_id = get_current_user_id();
         $must_change = get_user_meta( $user_id, 'vigilante_must_change_password', true );
 
-        if ( $must_change ) {
-            wp_safe_redirect( admin_url( 'profile.php#password' ) );
-            exit;
+        if ( ! $must_change ) {
+            return;
         }
+
+        // Re-validate against current settings: the admin may have removed
+        // this user's role from affected_roles or added the user to the
+        // excluded list after the flag was set. Without this check the flag
+        // outlives the configuration change and locks the user in a redirect
+        // loop into profile.php.
+        if ( ! $this->is_password_expiration_applicable( $user_id ) ) {
+            delete_user_meta( $user_id, 'vigilante_must_change_password' );
+            return;
+        }
+
+        wp_safe_redirect( admin_url( 'profile.php#password' ) );
+        exit;
+    }
+
+    /**
+     * Whether password expiration rules currently apply to a given user
+     *
+     * Used to detect stale flags after the admin changes affected_roles or
+     * the per-user exclusion list.
+     *
+     * @param int $user_id User ID.
+     * @return bool
+     */
+    private function is_password_expiration_applicable( $user_id ) {
+        $settings = $this->options['password_expiration'] ?? array();
+
+        if ( empty( $settings['enabled'] ) ) {
+            return false;
+        }
+
+        $affected_roles = $settings['affected_roles'] ?? array( 'administrator', 'editor' );
+        $excluded_users = array_map( 'absint', $settings['excluded_users'] ?? array() );
+        $user = get_userdata( $user_id );
+
+        if ( ! $user || ! array_intersect( $user->roles, $affected_roles ) ) {
+            return false;
+        }
+
+        if ( in_array( (int) $user_id, $excluded_users, true ) ) {
+            return false;
+        }
+
+        return true;
     }
 
     /**
@@ -1917,16 +2002,24 @@ class Vigilante_User_Security {
     public function send_password_expiry_reminders() {
         $settings       = $this->options['password_expiration'] ?? array();
         $affected_roles = $settings['affected_roles'] ?? array( 'administrator', 'editor' );
+        $excluded_users = array_map( 'absint', $settings['excluded_users'] ?? array() );
         $warning_days   = absint( $settings['warning_days'] ?? 14 );
 
         if ( empty( $affected_roles ) ) {
             return;
         }
 
-        $users = get_users( array(
+        $args = array(
             'role__in' => $affected_roles,
             'fields'   => 'ID',
-        ) );
+        );
+
+        if ( ! empty( $excluded_users ) ) {
+            // phpcs:ignore WordPressVIPMinimum.Performance.WPQueryParams.PostNotIn_exclude -- Small admin-curated exclusion list.
+            $args['exclude'] = $excluded_users;
+        }
+
+        $users = get_users( $args );
 
         foreach ( $users as $user_id ) {
             // Skip if reminder already sent for this cycle
@@ -2121,15 +2214,20 @@ class Vigilante_User_Security {
      */
     public function is_password_expired( $user_id ) {
         $settings = $this->options['password_expiration'] ?? array();
-        
+
         if ( empty( $settings['enabled'] ) ) {
             return false;
         }
 
         $affected_roles = $settings['affected_roles'] ?? array( 'administrator', 'editor' );
+        $excluded_users = array_map( 'absint', $settings['excluded_users'] ?? array() );
         $user = get_userdata( $user_id );
 
         if ( ! $user || ! array_intersect( $user->roles, $affected_roles ) ) {
+            return false;
+        }
+
+        if ( in_array( (int) $user_id, $excluded_users, true ) ) {
             return false;
         }
 
@@ -2161,9 +2259,14 @@ class Vigilante_User_Security {
         }
 
         $affected_roles = $settings['affected_roles'] ?? array( 'administrator', 'editor' );
+        $excluded_users = array_map( 'absint', $settings['excluded_users'] ?? array() );
         $user = get_userdata( $user_id );
 
         if ( ! $user || ! array_intersect( $user->roles, $affected_roles ) ) {
+            return -1;
+        }
+
+        if ( in_array( (int) $user_id, $excluded_users, true ) ) {
             return -1;
         }
 

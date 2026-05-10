@@ -301,6 +301,7 @@ class Vigilante_Settings {
                     'expire_days'       => 90,
                     'warning_days'      => 14,
                     'affected_roles'    => array( 'administrator', 'editor' ),
+                    'excluded_users'    => array(),
                     'password_history'  => 3,
                     'send_reminder'     => false,
                 ),
