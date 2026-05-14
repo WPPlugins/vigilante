@@ -97,7 +97,8 @@
 }
 
 /* Search results dropdown */
-.vigilante-2fa-search-results {
+.vigilante-2fa-search-results,
+.vigilante-pwexp-search-results {
     position: absolute;
     top: 100%;
     left: 0;
@@ -113,11 +114,13 @@
     display: none;
 }
 
-.vigilante-2fa-search-results.active {
+.vigilante-2fa-search-results.active,
+.vigilante-pwexp-search-results.active {
     display: block;
 }
 
-.vigilante-2fa-search-results .search-result-item {
+.vigilante-2fa-search-results .search-result-item,
+.vigilante-pwexp-search-results .search-result-item {
     padding: 10px 12px;
     cursor: pointer;
     border-bottom: 1px solid #f0f0f1;
@@ -126,27 +129,32 @@
     gap: 10px;
 }
 
-.vigilante-2fa-search-results .search-result-item:last-child {
+.vigilante-2fa-search-results .search-result-item:last-child,
+.vigilante-pwexp-search-results .search-result-item:last-child {
     border-bottom: none;
 }
 
-.vigilante-2fa-search-results .search-result-item:hover {
+.vigilante-2fa-search-results .search-result-item:hover,
+.vigilante-pwexp-search-results .search-result-item:hover {
     background: #f0f6fc;
 }
 
-.vigilante-2fa-search-results .search-result-item .user-avatar {
+.vigilante-2fa-search-results .search-result-item .user-avatar,
+.vigilante-pwexp-search-results .search-result-item .user-avatar {
     width: 32px;
     height: 32px;
     border-radius: 50%;
     background: #dcdcde;
 }
 
-.vigilante-2fa-search-results .search-result-item .user-info {
+.vigilante-2fa-search-results .search-result-item .user-info,
+.vigilante-pwexp-search-results .search-result-item .user-info {
     flex: 1;
     min-width: 0;
 }
 
-.vigilante-2fa-search-results .search-result-item .user-name {
+.vigilante-2fa-search-results .search-result-item .user-name,
+.vigilante-pwexp-search-results .search-result-item .user-name {
     font-weight: 500;
     color: #1d2327;
     white-space: nowrap;
@@ -154,7 +162,8 @@
     text-overflow: ellipsis;
 }
 
-.vigilante-2fa-search-results .search-result-item .user-email {
+.vigilante-2fa-search-results .search-result-item .user-email,
+.vigilante-pwexp-search-results .search-result-item .user-email {
     font-size: 12px;
     color: #646970;
     white-space: nowrap;
@@ -162,28 +171,32 @@
     text-overflow: ellipsis;
 }
 
-.vigilante-2fa-search-results .no-results {
+.vigilante-2fa-search-results .no-results,
+.vigilante-pwexp-search-results .no-results {
     padding: 12px;
     text-align: center;
     color: #646970;
     font-style: italic;
 }
 
-.vigilante-2fa-search-results .searching {
+.vigilante-2fa-search-results .searching,
+.vigilante-pwexp-search-results .searching {
     padding: 12px;
     text-align: center;
     color: #646970;
 }
 
 /* Excluded users tags */
-.vigilante-2fa-excluded-users {
+.vigilante-2fa-excluded-users,
+.vigilante-pwexp-excluded-users {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
     margin-top: 12px;
 }
 
-.vigilante-2fa-excluded-user {
+.vigilante-2fa-excluded-user,
+.vigilante-pwexp-excluded-user {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -194,11 +207,13 @@
     font-size: 13px;
 }
 
-.vigilante-2fa-excluded-user .user-display {
+.vigilante-2fa-excluded-user .user-display,
+.vigilante-pwexp-excluded-user .user-display {
     color: #1d2327;
 }
 
-.vigilante-2fa-excluded-user .remove-user {
+.vigilante-2fa-excluded-user .remove-user,
+.vigilante-pwexp-excluded-user .remove-user {
     display: flex;
     align-items: center;
     justify-content: center;
@@ -214,7 +229,8 @@
     line-height: 1;
 }
 
-.vigilante-2fa-excluded-user .remove-user:hover {
+.vigilante-2fa-excluded-user .remove-user:hover,
+.vigilante-pwexp-excluded-user .remove-user:hover {
     background: #d63638;
     color: #fff;
 }

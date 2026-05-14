@@ -519,7 +519,7 @@
             if ($('.vigilante-pwexp-excluded-user[data-user-id="' + uid + '"]').length) return;
 
             $('.vigilante-pwexp-excluded-users').append(
-                '<div class="vigilante-pwexp-excluded-user vigilante-2fa-excluded-user" data-user-id="' + uid + '">' +
+                '<div class="vigilante-pwexp-excluded-user" data-user-id="' + uid + '">' +
                 '<span class="user-display">' + Vigilante2FA.esc($item.data('user-display')) + ' (' + Vigilante2FA.esc($item.data('user-email')) + ')</span>' +
                 '<button type="button" class="remove-user" aria-label="Remove">&times;</button>' +
                 '<input type="hidden" name="user_security[password_expiration][excluded_users][]" value="' + uid + '">' +

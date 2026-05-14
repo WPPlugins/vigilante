@@ -3833,9 +3833,9 @@ class Vigilante_Admin {
                                            id="vigilante_pwexp_user_search"
                                            placeholder="<?php esc_attr_e( 'Search users by name or email...', 'vigilante' ); ?>"
                                            autocomplete="off">
-                                    <div class="vigilante-pwexp-search-results vigilante-2fa-search-results"></div>
+                                    <div class="vigilante-pwexp-search-results"></div>
                                 </div>
-                                <div class="vigilante-pwexp-excluded-users vigilante-2fa-excluded-users">
+                                <div class="vigilante-pwexp-excluded-users">
                                     <?php
                                     foreach ( $pwexp_excluded as $pwexp_excluded_id ) :
                                         $excluded_user = get_user_by( 'ID', $pwexp_excluded_id );
@@ -3843,7 +3843,7 @@ class Vigilante_Admin {
                                             continue;
                                         }
                                     ?>
-                                    <div class="vigilante-pwexp-excluded-user vigilante-2fa-excluded-user" data-user-id="<?php echo esc_attr( $pwexp_excluded_id ); ?>">
+                                    <div class="vigilante-pwexp-excluded-user" data-user-id="<?php echo esc_attr( $pwexp_excluded_id ); ?>">
                                         <span class="user-display"><?php echo esc_html( $excluded_user->display_name . ' (' . $excluded_user->user_email . ')' ); ?></span>
                                         <button type="button" class="remove-user" aria-label="<?php esc_attr_e( 'Remove', 'vigilante' ); ?>">&times;</button>
                                         <input type="hidden" name="user_security[password_expiration][excluded_users][]" value="<?php echo esc_attr( $pwexp_excluded_id ); ?>">

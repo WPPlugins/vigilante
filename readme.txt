@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, malware, scanner
 Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 2.5.0
+Stable tag: 2.5.1
 License: GPL v2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -416,6 +416,9 @@ Yes. Use the `vigilante_notification_recipients` filter. It receives and returns
 
 == Changelog ==
 
+= 2.5.1 =
+* Fix: adding a user to the Password Expiration exclusion list duplicated the chip on a single click, and silently saved the same user as excluded from 2FA too. The results dropdown and the chip container reused the 2FA picker's CSS classes for styling, but those classes are also used as jQuery delegated event selectors, so both modules' handlers fired on the same click. The shared classes have been dropped from the pwexp picker (HTML and dynamically rendered chips) and the visual styles are now reused via combined CSS selectors instead. Side effect of the same fix: users excluded in Password Expiration no longer disappear from the 2FA search dropdown's results.
+
 = 2.5.0 =
 * New: Per-user exclusion list for Password Expiration. Below the affected roles you'll find an instant search picker (same UX as the 2FA exclusion), so you can keep, say, a service account or a long-tenure editor out of the rotation policy without having to remove their entire role from the affected list.
 * Improved: the controlled login rejection while a forced reset is pending is now logged to the Activity Log (event type `force_reset_login_blocked`) so it's clearly distinguishable from a regular wrong-password attempt, and the login form now shakes on this error code so the user notices the form rejected their input for a specific reason.
@@ -429,8 +432,8 @@ For older changelog entries, please check the [changelog.txt](https://plugins.sv
 
 == Upgrade Notice ==
 
-= 2.5.0 =
-Forced password reset flow rewritten: the link in the email now works on the first try, no more redirect loop after the user resets, and stale flags are cleared when role rules change. New: per-user exclusion list for Password Expiration with instant search.
+= 2.5.1 =
+Fix for the Password Expiration exclusion picker: adding a user duplicated the chip on a single click and silently wrote the same ID into the 2FA exclusion list. Recommended for any site running the Password Expiration module shipped in 2.5.0.
 
 == Support ==
 
