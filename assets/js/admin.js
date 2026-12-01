@@ -7,6 +7,23 @@
 (function($) {
     'use strict';
 
+    // The network admin of a migrated network sends its requests to the main
+    // site's admin-ajax.php like any other screen, so each one says where it
+    // comes from: its saves go to the network settings (3.1.0). The server
+    // still decides with its own gates what the request may change.
+    if (typeof vigilanteAdmin !== 'undefined' && 'network' === vigilanteAdmin.context) {
+        $.ajaxPrefilter(function(options) {
+            if (options.url !== vigilanteAdmin.ajaxUrl) {
+                return;
+            }
+            if (typeof FormData !== 'undefined' && options.data instanceof FormData) {
+                options.data.append('vigilante_context', 'network');
+            } else if (typeof options.data === 'string') {
+                options.data += (options.data ? '&' : '') + 'vigilante_context=network';
+            }
+        });
+    }
+
     var Vigilante_Admin = {
 
         /**
@@ -16,6 +33,7 @@
             this.bindEvents();
             this.initModuleToggles();
             this.initFileIntegrityPagination();
+            this.initNetworkSitesTables();
 
             // Activity log pagination state
             this.logPage = 1;
@@ -30,8 +48,31 @@
             // Save settings forms
             $(document).on('submit', '.vigilante-settings-form', this.handleFormSubmit.bind(this));
 
+            // The report of the migration to one configuration for the network (3.1.0, R2).
+            $(document).on('click', '.vigilante-dismiss-migration-report', function(e) {
+                e.preventDefault();
+                $.post(vigilanteAdmin.ajaxUrl, { action: 'vigilante_dismiss_migration_report', nonce: vigilanteAdmin.nonce }, function(response) {
+                    if (response && response.success) {
+                        $('.vigilante-migration-report').remove();
+                    } else {
+                        Vigilante_Admin.showNotice('error', (response && response.data) || vigilanteAdmin.strings.error);
+                    }
+                });
+            });
+            $(document).on('click', '.vigilante-confirm-network-2fa', function(e) {
+                e.preventDefault();
+                var $btn = $(this).prop('disabled', true);
+                $.post(vigilanteAdmin.ajaxUrl, { action: 'vigilante_confirm_network_2fa', nonce: vigilanteAdmin.nonce }, function(response) {
+                    if (response && response.success) {
+                        location.reload();
+                    } else {
+                        $btn.prop('disabled', false);
+                        Vigilante_Admin.showNotice('error', (response && response.data) || vigilanteAdmin.strings.error);
+                    }
+                });
+            });
+
             // Module toggles in dashboard
-            $(document).on('change', '.vigilante-module-item input[type="checkbox"]', this.handleModuleToggle.bind(this));
 
             // Apply preset
             $(document).on('click', '.vigilante-preset-btn', this.handleApplyPreset.bind(this));
@@ -46,6 +87,10 @@
             // Unblock firewall rate-limited IPs
             $(document).on('click', '.vigilante-unblock-firewall-ip', this.handleUnblockFirewallIp.bind(this));
 
+            // Copy the administrator's own IP, or write it into the whitelist field (3.0.14)
+            $(document).on('click', '.vigilante-copy-own-ip', this.handleCopyOwnIp.bind(this));
+            $(document).on('click', '.vigilante-add-own-ip', this.handleAddOwnIp.bind(this));
+
             // Clear logs
             $(document).on('click', '.vigilante-clear-logs', this.handleClearLogs.bind(this));
 
@@ -54,6 +99,11 @@
             $(document).on('click', '.vigilante-ignore-file', this.handleIgnoreFile.bind(this));
             $(document).on('click', '.vigilante-unignore-file', this.handleUnignoreFile.bind(this));
             $(document).on('click', '.vigilante-clear-ignored', this.handleClearIgnored.bind(this));
+
+            // Closed plugins ignore controls (separate slug-based list, not file paths).
+            $(document).on('click', '.vigilante-ignore-closed-plugin', this.handleIgnoreClosedPlugin.bind(this));
+            $(document).on('click', '.vigilante-unignore-closed-plugin', this.handleUnignoreClosedPlugin.bind(this));
+            $(document).on('click', '.vigilante-clear-ignored-closed-plugins', this.handleClearIgnoredClosedPlugins.bind(this));
 
             // Bulk selection inside file integrity tables
             $(document).on('change', '.vigilante-fi-cb-all', this.handleFiSelectAll.bind(this));
@@ -152,12 +202,30 @@
                 $search.focus().select();
             });
 
+            // Escape closes the popup of the Security Audit (since 3.0.8). It does
+            // nothing while no popup is open, so Escape keeps its other uses.
+            $(document).on('keydown', function(e) {
+                if (e.key !== 'Escape') return;
+                var $open = $('.vigilante-modal:visible');
+                if (!$open.length) return;
+                e.preventDefault();
+                $open.hide();
+            });
+
             // Start Under Attack countdown if active
             this.initUnderAttackCountdown();
         },
 
         /**
          * Initialize module toggles
+         *
+         * The only handler of a module switch. It saves and reloads, so the
+         * configuration level, the recommendations and the Security Check are
+         * drawn again by the server, which is the one place where they are
+         * worked out. There used to be a second handler on the same event: it
+         * saved the same change again and rewrote both score circles with a
+         * figure of its own (modules on, out of eight) for the 0.8 seconds
+         * before the reload brought the real one back.
          */
         initModuleToggles: function() {
             $(document).on('change', '.vigilante-module-item input[type="checkbox"]', function() {
@@ -170,6 +238,16 @@
                 // Save module state
                 Vigilante_Admin.saveModuleState(module, enabled);
             });
+        },
+
+        /**
+         * Put a module switch back where it was when its save did not go through
+         */
+        revertModuleToggle: function($item, module, enabled) {
+            $item.removeClass('vigilante-saving')
+                 .toggleClass('enabled', !enabled)
+                 .toggleClass('disabled', enabled);
+            $item.find('input[data-module="' + module + '"]').prop('checked', !enabled);
         },
 
         /**
@@ -191,7 +269,14 @@
                     data: 'modules[' + module + ']=' + (enabled ? '1' : '0')
                 },
                 success: function(response) {
-                    if (response.success) {
+                    if (response.success && response.data && response.data.not_written) {
+                        // Saved, but a file could not be written: each thing in
+                        // its own notice, and the page stays as it is so the
+                        // one about the file can be read.
+                        $item.removeClass('vigilante-saving').addClass('vigilante-saved');
+                        Vigilante_Admin.showNotice('warning', response.data.not_written, true);
+                        Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.saved, false, true);
+                    } else if (response.success) {
                         $item.removeClass('vigilante-saving').addClass('vigilante-saved');
                         // Show success then reload to update recommendations and all UI
                         Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.saved);
@@ -199,71 +284,15 @@
                             location.reload();
                         }, 800);
                     } else {
-                        $item.removeClass('vigilante-saving');
+                        Vigilante_Admin.revertModuleToggle($item, module, enabled);
                         Vigilante_Admin.showNotice('error', response.data || vigilanteAdmin.strings.error);
                     }
                 },
                 error: function() {
-                    $item.removeClass('vigilante-saving');
+                    Vigilante_Admin.revertModuleToggle($item, module, enabled);
                     Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
                 }
             });
-        },
-
-        /**
-         * Update security score after module toggle
-         */
-        updateSecurityScore: function() {
-            var total = $('.vigilante-module-item').length;
-            var enabled = $('.vigilante-module-item.enabled').length;
-            var score = total > 0 ? Math.round((enabled / total) * 100) : 0;
-            
-            // Grade thresholds: A (90+), B (70-89), C (50-69), D (30-49), E (0-29)
-            var grade;
-            if (score >= 90) {
-                grade = 'A';
-            } else if (score >= 70) {
-                grade = 'B';
-            } else if (score >= 50) {
-                grade = 'C';
-            } else if (score >= 30) {
-                grade = 'D';
-            } else {
-                grade = 'E';
-            }
-            
-            // Update score display
-            $('.vigilante-score-text').text(score + '%');
-            $('.vigilante-grade').text(grade);
-            $('.vigilante-score-circle').removeClass('vigilante-grade-a vigilante-grade-b vigilante-grade-c vigilante-grade-d vigilante-grade-e')
-                                  .addClass('vigilante-grade-' + grade.toLowerCase());
-            
-            // Update modules count text - use fixed string to prevent text accumulation
-            var $countText = $('.vigilante-security-score p');
-            if ($countText.length) {
-                var modulesText = (vigilanteAdmin.strings.modulesEnabled || '%1$d / %2$d modules enabled').replace('%1$d', enabled).replace('%2$d', total);
-                $countText.text(modulesText);
-            }
-        },
-
-        /**
-         * Update configuration status badge
-         */
-        updateConfigBadge: function(preset) {
-            var $badge = $('.vigilante-config-status .vigilante-preset-badge');
-            if ($badge.length) {
-                $badge.removeClass('vigilante-preset-standard vigilante-preset-maximum vigilante-preset-custom vigilante-preset-under-attack');
-                
-                if (vigilanteAdmin.underAttack && vigilanteAdmin.underAttack.active) {
-                    $badge.addClass('vigilante-preset-under-attack').text(vigilanteAdmin.strings.underAttackLabel || 'Under Attack');
-                } else if (preset === 'standard') {
-                    $badge.addClass('vigilante-preset-standard').text(vigilanteAdmin.strings.standardLabel || 'Standard');
-                } else if (preset === 'maximum') {
-                    $badge.addClass('vigilante-preset-maximum').text(vigilanteAdmin.strings.maximumLabel || 'Maximum Security');
-                } else {
-                    $badge.addClass('vigilante-preset-custom').text(vigilanteAdmin.strings.customConfig || 'Custom Configuration');
-                }
-            }
         },
 
         /**
@@ -293,8 +322,31 @@
                 },
                 success: function(response) {
                     if (response.success) {
+                        // The administrator's IP written into the whitelist field is saved now.
+                        $form.find('.vigilante-own-ip-pending').remove();
                         var msg = response.data && response.data.message ? response.data.message : (response.data || vigilanteAdmin.strings.saved);
-                        Vigilante_Admin.showNotice('success', msg);
+                        // The notice of the wp-config.php section as it stands
+                        // after this save, painted by the server.
+                        if (response.data && typeof response.data.wpconfig_notice === 'string') {
+                            $('.vigilante-wpconfig-notice-slot').html(response.data.wpconfig_notice);
+                        }
+                        // The User-Agent blacklist as stored, and the lines of it
+                        // that block people, painted by the server (B123).
+                        if (response.data && Array.isArray(response.data.ua_blacklist)) {
+                            $('#vigilante-f-firewall-ua-blacklist').val(response.data.ua_blacklist.join('\n'));
+                        }
+                        if (response.data && typeof response.data.ua_blacklist_status === 'string') {
+                            $('.vigilante-ua-blacklist-status').html(response.data.ua_blacklist_status);
+                        }
+                        if (response.data && response.data.not_written) {
+                            // Two answers, two notices: what was saved, which
+                            // goes away as usual, and what could not be
+                            // written, which stays.
+                            Vigilante_Admin.showNotice('warning', response.data.not_written, true);
+                            Vigilante_Admin.showNotice('success', msg, false, true);
+                        } else {
+                            Vigilante_Admin.showNotice('success', msg);
+                        }
                     } else {
                         Vigilante_Admin.showNotice('error', response.data || vigilanteAdmin.strings.error);
                     }
@@ -315,73 +367,33 @@
         },
 
         /**
-         * Handle module toggle in dashboard
-         */
-        handleModuleToggle: function(e) {
-            var $checkbox = $(e.currentTarget);
-            var module = $checkbox.data('module');
-            var enabled = $checkbox.is(':checked');
-            var $item = $checkbox.closest('.vigilante-module-item');
-
-            // Visual feedback
-            $item.addClass('vigilante-loading');
-
-            // Build data for modules section
-            var formData = 'modules[' + module + ']=' + (enabled ? '1' : '0');
-
-            $.ajax({
-                url: vigilanteAdmin.ajaxUrl,
-                type: 'POST',
-                data: {
-                    action: 'vigilante_save_settings',
-                    nonce: vigilanteAdmin.nonce,
-                    section: 'modules',
-                    data: formData
-                },
-                success: function(response) {
-                    if (response.success) {
-                        // Update visual state
-                        if (enabled) {
-                            $item.removeClass('disabled').addClass('enabled');
-                        } else {
-                            $item.removeClass('enabled').addClass('disabled');
-                        }
-                        Vigilante_Admin.updateSecurityScore();
-                        Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.saved);
-                        
-                        // Update config badge to Custom (since settings were manually changed)
-                        Vigilante_Admin.updateConfigBadge('custom');
-                        
-                        // Clear active preset indicator
-                        $('.vigilante-preset-card').removeClass('vigilante-preset-active');
-                        $('.vigilante-active-indicator').remove();
-                    } else {
-                        // Revert checkbox on error
-                        $checkbox.prop('checked', !enabled);
-                        Vigilante_Admin.showNotice('error', response.data || vigilanteAdmin.strings.error);
-                    }
-                },
-                error: function() {
-                    // Revert checkbox on error
-                    $checkbox.prop('checked', !enabled);
-                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
-                },
-                complete: function() {
-                    $item.removeClass('vigilante-loading');
-                }
-            });
-        },
-
-        /**
          * Serialize form including unchecked checkboxes
+         *
+         * A single checkbox that is unticked sends nothing, so it is sent as 0
+         * or the saved value would stay on. A GROUP of checkboxes that share one
+         * name[] is a different thing: the ticked ones are the whole value, and
+         * a 0 is not one of them. Adding it wrote a literal "0" into the list of
+         * roles, which is what sites saving 3.0.0 have in enforced_roles, and
+         * because names were de-duplicated it only happened when the FIRST box
+         * of the group was unticked, which is why it looked random. The empty
+         * group now travels through the hidden field the group prints.
          */
         serializeFormWithCheckboxes: function($form) {
             var data = $form.serializeArray();
             var checkboxNames = [];
-            
+
             // Find all checkboxes and add unchecked ones with value 0
             $form.find('input[type="checkbox"]').each(function() {
                 var name = $(this).attr('name');
+                if (name && name.slice(-2) === '[]') {
+                    return;
+                }
+                // A disabled box is read-only here (a network setting seen
+                // from a site, 3.1.0): serializeArray() leaves it out, and so
+                // does this, or it would travel as 0 and look like a change.
+                if ($(this).is(':disabled')) {
+                    return;
+                }
                 if (name && checkboxNames.indexOf(name) === -1) {
                     checkboxNames.push(name);
                     if (!$(this).is(':checked')) {
@@ -389,7 +401,7 @@
                     }
                 }
             });
-            
+
             // Convert to query string
             return $.param(data);
         },
@@ -687,7 +699,9 @@
 
             var $btn = $(e.currentTarget);
             var $results = $('#vigilante-scan-results');
-            var $lastResults = $('#vigilante-last-scan-results').closest('.vigilante-settings-section');
+            // The buttons live in the results block since 3.0.12 (#15): hide
+            // what it shows, never its heading or the button that is scanning.
+            var $lastResults = $('#vigilante-section-fi-last-scan').children().not('h2, .vigilante-scan-actions');
 
             // Hide previous results section
             $lastResults.hide();
@@ -705,23 +719,50 @@
                 },
                 success: function(response) {
                     if (response.success) {
-                        // Handle both structures: response.data.results or response.data directly
-                        var scanData = response.data.results || response.data;
-                        var ignoredCount = response.data.ignored_count || 0;
-                        Vigilante_Admin.displayScanResults(scanData, $results, ignoredCount);
-                        $results.show();
+                        // Reload the page so the server-side render shows ALL findings
+                        // in their canonical sections (Suspicious, Extra, Critical Config,
+                        // Closed + Removed Plugins, Modified). The legacy in-place JS
+                        // render only knows the file-level categories and would leave
+                        // the Closed + Removed subsection hidden after a scan.
                         Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.scanComplete);
+                        setTimeout(function() { location.reload(); }, 600);
                     } else {
-                        Vigilante_Admin.showNotice('error', response.data || vigilanteAdmin.strings.scanFailed || 'Scan failed');
+                        Vigilante_Admin.scanNotFinishedNotice(typeof response.data === 'string' && response.data ? response.data : (vigilanteAdmin.strings.scanFailed || 'Scan failed'));
+                        $btn.prop('disabled', false).text(vigilanteAdmin.strings.runScanNow || 'Run Scan Now');
+                        // The previous result is still saved: it was only hidden while scanning.
+                        $lastResults.show();
                     }
                 },
                 error: function(xhr, status, error) {
-                    Vigilante_Admin.showNotice('error', (vigilanteAdmin.strings.scanError || 'Scan error: %s').replace('%s', error));
-                },
-                complete: function() {
+                    // The status text is chosen by whoever answers (a server
+                    // firewall, a proxy), so it is escaped like any other text.
+                    Vigilante_Admin.scanNotFinishedNotice((vigilanteAdmin.strings.scanError || 'Scan error: %s').replace('%s', error || status || ''));
                     $btn.prop('disabled', false).text(vigilanteAdmin.strings.runScanNow || 'Run Scan Now');
+                    // A scan the server stopped leaves the previous result saved, and
+                    // since 3.0.8 the button no longer deletes it first: it shows again.
+                    $lastResults.show();
                 }
             });
+        },
+
+        /**
+         * The notice of a scan the button could not finish (B140, 3.0.14).
+         *
+         * Until 3.0.13 it went away after five seconds and the previous results
+         * came back, so a scan that failed looked like a scan that had finished
+         * with the same findings. It now stays, and says that what is below is
+         * the previous scan, with its date. Everything in it is escaped: the
+         * text of an HTTP error comes from whoever answered the request.
+         *
+         * @param {string} text What went wrong, as plain text.
+         */
+        scanNotFinishedNotice: function(text) {
+            var strings = vigilanteAdmin.strings || {};
+            var last = $('#vigilante-section-fi-last-scan').attr('data-vigilante-last-scan') || '';
+            var note = last
+                ? (strings.scanKeptPrevious || 'What you see below is still the previous scan, from %s.').replace('%s', last)
+                : (strings.scanKeptNone || 'No scan has finished on this site yet.');
+            Vigilante_Admin.showNotice('error', Vigilante_Admin.escapeHtml(text) + ' ' + Vigilante_Admin.escapeHtml(note), true);
         },
 
         /**
@@ -750,7 +791,7 @@
                     if (response.success) {
                         // Hide all scan results
                         $('#vigilante-scan-results').empty().hide();
-                        $('#vigilante-last-scan-results').closest('.vigilante-settings-section').fadeOut();
+                        $('#vigilante-section-fi-last-scan').children().not('h2, .vigilante-scan-actions').fadeOut();
                         Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.scanResultsCleared || 'Scan results cleared. Page will reload...');
                         // Reload page to reflect changes
                         setTimeout(function() {
@@ -801,6 +842,15 @@
             var strings = vigilanteAdmin.strings;
             var originalText = $btn.text();
 
+            // The POST carries an opaque key, never the file name: WAFs like
+            // ModSecurity (OWASP CRS 930130) block any request argument
+            // containing the literal "wp-config.php", which made Approve fail
+            // with a generic AJAX error on hardened hostings. The PHP handler
+            // maps the key back against its own whitelist.
+            var fileKey = { 'wp-config.php': 'cfg', '.htaccess': 'hta', 'wp-content/secrets.php': 'sec' }[ file ] || '';
+            // The drop-in is approved only as the scan saw it (3.0.13).
+            var seen = $btn.attr('data-seen') || '';
+
             $btn.prop('disabled', true).text(strings.approving || 'Approving...');
 
             $.ajax({
@@ -809,14 +859,23 @@
                 data: {
                     action: 'vigilante_approve_critical_file',
                     nonce: vigilanteAdmin.nonce,
-                    file: file
+                    file_key: fileKey,
+                    seen: seen
                 },
                 success: function(response) {
                     if (response.success) {
-                        // Remove the approved file row and its diff row from the table
+                        // Remove the approved file row and its diff row from the table.
+                        // The diff row is the one the Review changes button of the same
+                        // row opens. Until 3.0.12 its id was rebuilt here from the file
+                        // name, replacing with dashes what sanitize_html_class() removes
+                        // on the PHP side, so on a page painted by PHP the diff row of
+                        // wp-config.php, .htaccess or secrets.php stayed after approving
+                        // and the box never went (seen on 11 Nov 2026).
                         var $row = $btn.closest('tr');
-                        var $diffRow = $row.next('.vigilante-critical-content-row');
-                        $diffRow.remove();
+                        var target = $row.find('.vigilante-toggle-critical-content').attr('data-target');
+                        if (target) {
+                            $(document.getElementById(target)).remove();
+                        }
                         $row.fadeOut(300, function() {
                             $(this).remove();
                             // If no more critical config rows, remove the entire section
@@ -866,6 +925,8 @@
                             Vigilante_Admin.refreshFilePagination($container);
                         });
                         Vigilante_Admin.showNotice('success', strings.fileIgnored || 'File added to ignored list.');
+                        Vigilante_Admin.addIgnoredRows([ (response.data && response.data.file) || file ]);
+                        Vigilante_Admin.ignoredListChanged();
                     } else {
                         Vigilante_Admin.showNotice('error', response.data || 'Failed to ignore file');
                         $btn.prop('disabled', false).text(strings.ignore || 'Ignore');
@@ -900,6 +961,7 @@
                         $btn.closest('tr').fadeOut(300, function() {
                             $(this).remove();
                             Vigilante_Admin.refreshFilePagination($container);
+                            Vigilante_Admin.ignoredListChanged();
                         });
                         Vigilante_Admin.showNotice('success', strings.fileUnignored || 'File removed from ignored list.');
                     } else {
@@ -916,7 +978,10 @@
             e.preventDefault();
             var strings = vigilanteAdmin.strings;
 
-            if (!confirm(strings.confirmClearIgnored || 'Remove all files from the ignored list?')) {
+            var total = this.ignoredTotal();
+            var ask = 1 === total ? strings.confirmClearIgnoredOne
+                : (strings.confirmClearIgnoredMany ? strings.confirmClearIgnoredMany.replace('%d', total) : '');
+            if (!confirm(ask || strings.confirmClearIgnored || 'Remove all files from the ignored list?')) {
                 return;
             }
 
@@ -933,6 +998,103 @@
                         setTimeout(function() {
                             location.reload();
                         }, 1000);
+                    }
+                }
+            });
+        },
+
+        /**
+         * Ignore a closed/removed plugin slug. Reloads to refresh the section.
+         */
+        handleIgnoreClosedPlugin: function(e) {
+            e.preventDefault();
+            var $btn = $(e.currentTarget);
+            var slug = $btn.data('slug');
+            var strings = vigilanteAdmin.strings || {};
+
+            $btn.prop('disabled', true).text(strings.ignoring || 'Ignoring…');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_ignore_closed_plugin',
+                    nonce: vigilanteAdmin.nonce,
+                    slug: slug
+                },
+                success: function(response) {
+                    if (response && response.success) {
+                        Vigilante_Admin.showNotice('success', (response.data) || 'Plugin ignored.');
+                        setTimeout(function() { location.reload(); }, 600);
+                    } else {
+                        Vigilante_Admin.showNotice('error', (response && response.data) || 'Failed.');
+                        $btn.prop('disabled', false).text(strings.ignore || 'Ignore');
+                    }
+                },
+                error: function(xhr, status, error) {
+                    Vigilante_Admin.showNotice('error', (strings.ajaxError || 'AJAX Error: %s').replace('%s', error));
+                    $btn.prop('disabled', false).text(strings.ignore || 'Ignore');
+                }
+            });
+        },
+
+        /**
+         * Stop ignoring a closed/removed plugin slug.
+         */
+        handleUnignoreClosedPlugin: function(e) {
+            e.preventDefault();
+            var $btn = $(e.currentTarget);
+            var slug = $btn.data('slug');
+            var strings = vigilanteAdmin.strings || {};
+
+            $btn.prop('disabled', true).text(strings.unignoring || 'Restoring…');
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_unignore_closed_plugin',
+                    nonce: vigilanteAdmin.nonce,
+                    slug: slug
+                },
+                success: function(response) {
+                    if (response && response.success) {
+                        Vigilante_Admin.showNotice('success', (response.data) || 'Plugin restored to the active list.');
+                        setTimeout(function() { location.reload(); }, 600);
+                    } else {
+                        Vigilante_Admin.showNotice('error', (response && response.data) || 'Failed.');
+                        $btn.prop('disabled', false).text(strings.stopIgnoring || 'Stop ignoring');
+                    }
+                },
+                error: function(xhr, status, error) {
+                    Vigilante_Admin.showNotice('error', (strings.ajaxError || 'AJAX Error: %s').replace('%s', error));
+                    $btn.prop('disabled', false).text(strings.stopIgnoring || 'Stop ignoring');
+                }
+            });
+        },
+
+        /**
+         * Clear the entire ignored closed plugins list.
+         */
+        handleClearIgnoredClosedPlugins: function(e) {
+            e.preventDefault();
+            var strings = vigilanteAdmin.strings || {};
+
+            if (!confirm(strings.confirmClearIgnoredClosedPlugins || 'Remove all plugins from the ignored closed plugins list? They will reappear in the main list and in email alerts.')) {
+                return;
+            }
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_clear_ignored_closed_plugins',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response && response.success) {
+                        Vigilante_Admin.showNotice('success', (response.data) || 'Ignored closed plugins list cleared.');
+                        setTimeout(function() { location.reload(); }, 1000);
                     }
                 }
             });
@@ -1000,6 +1162,116 @@
         },
 
         /**
+         * A confirmation that names how many files a bulk action takes, which
+         * includes what is selected on other pages of the table (3.0.11).
+         */
+        countedConfirm: function(count, oneKey, manyKey) {
+            var strings = vigilanteAdmin.strings || {};
+            if (1 === count) {
+                return strings[oneKey] || '';
+            }
+            return strings[manyKey] ? strings[manyKey].replace('%d', count) : '';
+        },
+
+        /**
+         * After rows leave the ignored table: its heading count, the label of
+         * the button that empties it, and, once empty, the empty state in place
+         * of the table. The section itself never goes (3.0.11).
+         */
+        /**
+         * Files on the ignore list right now: the rows of its table. Until
+         * 3.0.12 a file ignored from the results was only counted, its row came
+         * with a reload, and the summary said 4 over a table that showed 3
+         * (B135, Juan Diez). Its row is added now, by addIgnoredRows().
+         */
+        ignoredTotal: function() {
+            return $('#vigilante-section-fi-ignored table.vigilante-fi-paginated tbody tr').length;
+        },
+
+        /**
+         * Add the rows of files just ignored to the table of ignored files,
+         * building the table when the list was empty, as the page does. A path
+         * already in the table is not added twice: ignore_file() does not store
+         * it twice either.
+         *
+         * @param {string[]} files Paths as stored.
+         */
+        addIgnoredRows: function(files) {
+            var strings = vigilanteAdmin.strings || {};
+            var $box = $('#vigilante-section-fi-ignored');
+            if (!$box.length || !files || !files.length) {
+                return;
+            }
+
+            var $section = $box.find('.vigilante-paginated-section');
+            if (!$section.length) {
+                $section = $('<div class="vigilante-paginated-section" data-bulk-mode="unignore"></div>');
+                var $bar = $('<div class="vigilante-fi-bulk-bar"></div>');
+                $bar.append($('<button type="button" class="button vigilante-bulk-unignore" disabled></button>').text(strings.stopIgnoringSelected || 'Stop ignoring selected'));
+                $bar.append('<span class="vigilante-fi-bulk-count" aria-live="polite"></span>');
+                var $table = $('<table class="wp-list-table widefat fixed striped vigilante-fi-paginated"><thead><tr><td class="manage-column column-cb check-column"><input type="checkbox" class="vigilante-fi-cb-all" autocomplete="off"></td><th></th><th style="width: 120px;"></th></tr></thead><tbody></tbody></table>');
+                $table.find('.vigilante-fi-cb-all').attr('aria-label', strings.selectAll || 'Select all');
+                $table.find('thead th').eq(0).text(strings.file || 'File');
+                $table.find('thead th').eq(1).text(strings.actions || 'Actions');
+                $section.append($bar, '<div class="vigilante-fi-pagination-wrap"></div>', $table);
+                $section.insertAfter($box.find('.vigilante-ignored-empty'));
+            }
+
+            if (!$box.find('.vigilante-clear-ignored').length) {
+                $('<p style="margin-top: 10px;"></p>')
+                    .append($('<button type="button" class="button vigilante-clear-ignored"></button>'))
+                    .insertAfter($section);
+            }
+
+            var $tbody = $section.find('tbody');
+            var present = {};
+            $tbody.find('input.vigilante-fi-cb').each(function() {
+                present[String($(this).val())] = true;
+            });
+
+            $.each(files, function(i, file) {
+                file = String(file);
+                if ('' === file || present[file]) {
+                    return;
+                }
+                present[file] = true;
+                var $tr = $('<tr></tr>');
+                $tr.append($('<th scope="row" class="check-column"></th>').append($('<input type="checkbox" class="vigilante-fi-cb" autocomplete="off">').val(file)));
+                $tr.append($('<td></td>').append($('<code></code>').text(file)));
+                $tr.append($('<td></td>').append($('<button type="button" class="button button-small vigilante-unignore-file"></button>').attr('data-file', file).text(strings.stopIgnoring || 'Stop ignoring')));
+                $tbody.append($tr);
+            });
+
+            Vigilante_Admin.refreshFilePagination($section);
+        },
+
+        ignoredListChanged: function() {
+            var strings = vigilanteAdmin.strings || {};
+            var $box = $('#vigilante-section-fi-ignored');
+            if (!$box.length) {
+                return;
+            }
+            var rows = $box.find('table.vigilante-fi-paginated tbody tr').length;
+            var n = this.ignoredTotal();
+            if (0 === rows) {
+                $box.find('.vigilante-paginated-section').remove();
+            }
+            if (0 === n) {
+                $box.find('.vigilante-clear-ignored').closest('p').remove();
+                $box.find('.vigilante-ignored-empty').prop('hidden', false);
+                $box.attr('data-vigilante-summary', strings.ignoredSummaryNone || 'None');
+            } else {
+                $box.find('.vigilante-ignored-empty').prop('hidden', true);
+                $box.attr('data-vigilante-summary', 1 === n ? (strings.ignoredSummaryOne || '1 file') : (strings.ignoredSummaryMany || '%d files').replace('%d', n));
+                var label = 1 === n ? strings.clearIgnoredOne : (strings.clearIgnoredMany ? strings.clearIgnoredMany.replace('%d', n) : '');
+                if (label) {
+                    $box.find('.vigilante-clear-ignored').text(label);
+                }
+            }
+            VigilanteFold.schedulePaint();
+        },
+
+        /**
          * Bulk add to ignored list.
          */
         handleBulkIgnore: function(e) {
@@ -1015,7 +1287,7 @@
                 return;
             }
 
-            if (!confirm(strings.bulkConfirmIgnore || 'Ignore the selected files?')) {
+            if (!confirm(this.countedConfirm(files.length, 'bulkConfirmIgnoreOne', 'bulkConfirmIgnoreMany') || strings.bulkConfirmIgnore || 'Ignore the selected files?')) {
                 return;
             }
 
@@ -1042,6 +1314,8 @@
                         Vigilante_Admin.refreshFilePagination($section);
                         self.refreshBulkBar($section);
                         Vigilante_Admin.showNotice('success', (response.data && response.data.message) || strings.fileIgnored);
+                        Vigilante_Admin.addIgnoredRows((response.data && $.isArray(response.data.files)) ? response.data.files : files);
+                        Vigilante_Admin.ignoredListChanged();
                     } else {
                         Vigilante_Admin.showNotice('error', (response.data && response.data.message) || response.data || 'Failed to ignore files');
                         $btn.prop('disabled', false).text(originalText);
@@ -1049,6 +1323,12 @@
                 },
                 error: function() {
                     $btn.prop('disabled', false).text(originalText);
+                },
+                // Restore the label on success too. refreshBulkBar() re-derives the
+                // disabled state from the remaining selection but never rewrites the
+                // button text, so without this the button stays on "Processing...".
+                complete: function() {
+                    $btn.text(originalText);
                 }
             });
         },
@@ -1069,7 +1349,7 @@
                 return;
             }
 
-            if (!confirm(strings.bulkConfirmUnignore || 'Remove the selected files from ignored list?')) {
+            if (!confirm(this.countedConfirm(files.length, 'bulkConfirmUnignoreOne', 'bulkConfirmUnignoreMany') || strings.bulkConfirmUnignore || 'Remove the selected files from ignored list?')) {
                 return;
             }
 
@@ -1096,10 +1376,8 @@
                         self.refreshBulkBar($section);
                         Vigilante_Admin.showNotice('success', (response.data && response.data.message) || strings.fileUnignored);
 
-                        // If the ignored table is now empty, hide its section.
-                        if ($section.find('table.vigilante-fi-paginated tbody tr').length === 0) {
-                            $('#vigilante-section-fi-ignored').fadeOut(300, function() { $(this).remove(); });
-                        }
+                        // The section stays, empty included (3.0.11).
+                        Vigilante_Admin.ignoredListChanged();
                     } else {
                         Vigilante_Admin.showNotice('error', (response.data && response.data.message) || response.data || 'Failed');
                         $btn.prop('disabled', false).text(originalText);
@@ -1107,6 +1385,12 @@
                 },
                 error: function() {
                     $btn.prop('disabled', false).text(originalText);
+                },
+                // Restore the label on success too. refreshBulkBar() re-derives the
+                // disabled state from the remaining selection but never rewrites the
+                // button text, so without this the button stays on "Processing...".
+                complete: function() {
+                    $btn.text(originalText);
                 }
             });
         },
@@ -1122,6 +1406,7 @@
             results.missing = results.missing || [];
             
             var strings = vigilanteAdmin.strings;
+            var esc = Vigilante_Admin.escapeHtml;
             
             var html = '<h2>' + strings.scanResults + '</h2>';
             html += '<div class="vigilante-scan-summary">';
@@ -1148,7 +1433,17 @@
                 html += '</div>';
             }
             html += '<div class="vigilante-scan-stat">';
-            var computedTotal = (results.ok || 0) + results.modified.length + results.suspicious.length + results.extra.length + (ignoredCount || 0);
+            // An ignored file there was no time to compare is in its list and
+            // in the count of the ignored ones: it counts once.
+            var uncheckedFiles = {};
+            [results.modified, results.suspicious, results.extra].forEach(function(list) {
+                list.forEach(function(file) {
+                    if (file && file.ignored_unchecked) {
+                        uncheckedFiles[file.file] = true;
+                    }
+                });
+            });
+            var computedTotal = (results.ok || 0) + results.modified.length + results.suspicious.length + results.extra.length + (ignoredCount || 0) - Object.keys(uncheckedFiles).length;
             html += '<span class="vigilante-stat-number">' + computedTotal + '</span>';
             html += '<span class="vigilante-stat-label">' + strings.totalScanned + '</span>';
             html += '</div>';
@@ -1158,13 +1453,32 @@
                 + '<button type="button" class="button vigilante-bulk-ignore" disabled>' + (strings.bulkIgnoreSelected || 'Ignore selected') + '</button>'
                 + '<span class="vigilante-fi-bulk-count" aria-live="polite"></span>'
                 + '</div>';
-            var selectAllCell = '<td class="manage-column column-cb check-column"><input type="checkbox" class="vigilante-fi-cb-all" aria-label="' + (strings.selectAll || 'Select all') + '"></td>';
+            var selectAllCell = '<td class="manage-column column-cb check-column"><input type="checkbox" class="vigilante-fi-cb-all" autocomplete="off" aria-label="' + (strings.selectAll || 'Select all') + '"></td>';
+
+            // No checkbox and no Ignore button on the row of an ignored file that
+            // the scan had no time to compare: they would accept the file as it
+            // is now, changed or not. The same rows as the PHP screen
+            // (Vigilante_Admin::is_unchecked_ignore()).
+            var unchecked = strings.uncheckedTexts || {};
+            var checkCell = function(file) {
+                return '<th scope="row" class="check-column">' + (file.ignored_unchecked ? '' : '<input type="checkbox" class="vigilante-fi-cb" autocomplete="off" value="' + esc(file.file) + '">') + '</th>';
+            };
+            var actionCell = function(file) {
+                return '<td>' + (file.ignored_unchecked ? esc(unchecked.label || '') : '<button type="button" class="button button-small vigilante-ignore-file" data-file="' + esc(file.file) + '">' + (strings.ignore || 'Ignore') + '</button>') + '</td>';
+            };
+            var uncheckedNote = function(file) {
+                return file.ignored_unchecked ? '<br><span class="description">' + esc(unchecked.note || '') + '</span>' : '';
+            };
+            var uncheckedHelp = function(list) {
+                return list.some(function(file) { return file && file.ignored_unchecked; }) ? '<p class="description">' + esc(unchecked.help || '') + '</p>' : '';
+            };
 
             // Suspicious files table
             if (results.suspicious.length > 0) {
                 html += '<div class="vigilante-file-list vigilante-suspicious-files vigilante-paginated-section" data-bulk-mode="ignore">';
                 html += '<h3 style="color: #d63638;">' + strings.suspiciousFiles + '</h3>';
                 html += '<p class="description" style="color: #d63638;">' + strings.suspiciousWarning + '</p>';
+                html += uncheckedHelp(results.suspicious);
                 html += bulkBar;
                 html += '<div class="vigilante-fi-pagination-wrap"></div>';
                 html += '<table class="wp-list-table widefat fixed striped vigilante-fi-paginated">';
@@ -1172,11 +1486,11 @@
                 html += '<tbody>';
                 results.suspicious.forEach(function(file) {
                     html += '<tr>';
-                    html += '<th scope="row" class="check-column"><input type="checkbox" class="vigilante-fi-cb" value="' + file.file + '"></th>';
-                    html += '<td><code style="color: #d63638;">' + file.file + '</code></td>';
-                    html += '<td>' + (file.reason || strings.unknown) + '</td>';
-                    html += '<td>' + (file.type || strings.unknown) + '</td>';
-                    html += '<td><button type="button" class="button button-small vigilante-ignore-file" data-file="' + file.file + '">' + (strings.ignore || 'Ignore') + '</button></td>';
+                    html += checkCell(file);
+                    html += '<td><code style="color: #d63638;">' + esc(file.file) + '</code>' + uncheckedNote(file) + '</td>';
+                    html += '<td>' + esc(file.reason || strings.unknown) + '</td>';
+                    html += '<td>' + esc(file.type === 'vigilante_self' ? (strings.selfType || 'Vigilant (self)') : (file.type || strings.unknown)) + '</td>';
+                    html += actionCell(file);
                     html += '</tr>';
                 });
                 html += '</tbody></table>';
@@ -1188,6 +1502,7 @@
                 html += '<div class="vigilante-file-list vigilante-extra-files vigilante-paginated-section" data-bulk-mode="ignore">';
                 html += '<h3 style="color: #b32d2e;">' + (strings.extraFiles || 'Extra Files') + '</h3>';
                 html += '<p class="description">' + (strings.extraDescription || 'PHP files not in original distribution.') + '</p>';
+                html += uncheckedHelp(results.extra);
                 html += bulkBar;
                 html += '<div class="vigilante-fi-pagination-wrap"></div>';
                 html += '<table class="wp-list-table widefat fixed striped vigilante-fi-paginated">';
@@ -1195,11 +1510,11 @@
                 html += '<tbody>';
                 results.extra.forEach(function(file) {
                     html += '<tr>';
-                    html += '<th scope="row" class="check-column"><input type="checkbox" class="vigilante-fi-cb" value="' + file.file + '"></th>';
-                    html += '<td><code style="color: #b32d2e;">' + file.file + '</code></td>';
-                    html += '<td>' + (file.reason || strings.unknown) + '</td>';
-                    html += '<td>' + (file.type || strings.unknown) + '</td>';
-                    html += '<td><button type="button" class="button button-small vigilante-ignore-file" data-file="' + file.file + '">' + (strings.ignore || 'Ignore') + '</button></td>';
+                    html += checkCell(file);
+                    html += '<td><code style="color: #b32d2e;">' + esc(file.file) + '</code>' + uncheckedNote(file) + '</td>';
+                    html += '<td>' + esc(file.reason || strings.unknown) + '</td>';
+                    html += '<td>' + esc(file.type === 'vigilante_self' ? (strings.selfType || 'Vigilant (self)') : (file.type || strings.unknown)) + '</td>';
+                    html += actionCell(file);
                     html += '</tr>';
                 });
                 html += '</tbody></table>';
@@ -1216,6 +1531,14 @@
                     regularModified.push(file);
                 }
             });
+            // A missing file of Vigilant is critical and the generic missing
+            // files have no table: list it with the modified files, or the
+            // screen said "All clear" with a module deleted.
+            results.missing.forEach(function(file) {
+                if (file && file.type === 'vigilante_self') {
+                    regularModified.push(file);
+                }
+            });
 
             // Critical config files section (same visual treatment as suspicious files)
             if (criticalModified.length > 0) {
@@ -1226,7 +1549,11 @@
                 html += '<thead><tr><th>' + strings.file + '</th><th style="width: 200px;">' + (strings.changes || 'Changes') + '</th><th style="width: 220px;">' + (strings.actions || 'Actions') + '</th></tr></thead>';
                 html += '<tbody>';
 
-                var escHtml = function(s) { return $('<span>').text(s).html(); };
+                // Delega en el escapador del objeto, que codifica comillas. La
+                // version anterior era $('<span>').text(s).html(), que no las toca:
+                // aqui solo se usa en posicion de texto, pero es el patron del
+                // CVE-2026-81754 esperando a que alguien lo mueva a un atributo.
+                var escHtml = Vigilante_Admin.escapeHtml;
 
                 criticalModified.forEach(function(file) {
                     var fileId = file.file.replace(/[^a-z0-9]/gi, '-');
@@ -1239,7 +1566,7 @@
 
                     // Main row
                     html += '<tr>';
-                    html += '<td><code style="color: #e36210;">' + file.file + '</code></td>';
+                    html += '<td><code style="color: #e36210;">' + esc(file.file) + '</code></td>';
                     html += '<td>';
                     if (!diffUnavailable) {
                         html += '<span style="color: #007017;">+' + added.length + '</span> <span style="color: #b32d2e;">-' + removed.length + '</span> ' + (strings.diffLines || 'lines') + '<br>';
@@ -1248,7 +1575,22 @@
                     html += '</td>';
                     html += '<td>';
                     html += '<button type="button" class="button button-small vigilante-toggle-critical-content" data-target="vigilante-critical-content-' + fileId + '" data-label-show="' + (strings.reviewChanges || 'Review changes') + '" data-label-hide="' + (strings.hideChanges || 'Hide changes') + '">' + (strings.reviewChanges || 'Review changes') + '</button> ';
-                    html += '<button type="button" class="button button-small button-primary vigilante-approve-critical-file" data-file="' + file.file + '">' + (strings.approve || 'Approve') + '</button>';
+
+                    // Same gate as the AJAX handler behind the button, and as the
+                    // first render in PHP. Since 2.11.3 approving these two files
+                    // takes a network administrator, so painting the button to
+                    // anybody else buys them a Permission denied and no reason why.
+                    //
+                    // Truthy test on purpose: wp_localize_script() casts every
+                    // scalar to a string, so the PHP boolean arrives here as "1"
+                    // or "" and never as true. Measured on the network, admin of
+                    // a subsite against network admin. A === true would gate
+                    // nobody and would look right.
+                    if (vigilanteAdmin.approvalLocked) {
+                        html += '<span class="description" style="display:block;margin-top:4px;">' + escHtml(strings.approvalLockedNotice || '') + '</span>';
+                    } else {
+                        html += '<button type="button" class="button button-small button-primary vigilante-approve-critical-file" data-file="' + esc(file.file) + '" data-seen="' + esc(file.actual_hash || '') + '">' + (strings.approve || 'Approve') + '</button>';
+                    }
                     html += '</td>';
                     html += '</tr>';
 
@@ -1256,7 +1598,18 @@
                     html += '<tr id="vigilante-critical-content-' + fileId + '" class="vigilante-critical-content-row" style="display:none;">';
                     html += '<td colspan="3" style="padding: 0;">';
                     html += '<div class="vigilante-critical-content" style="max-height: 400px; overflow: auto; background: #fff; padding: 10px; font-size: 12px; line-height: 1.5; font-family: Consolas, Monaco, monospace; border-top: 1px solid #c3c4c7;">';
-                    if (diffUnavailable) {
+                    if (diff.network) {
+                        html += '<p style="color: #50575e; font-style: italic; margin: 0;">' + escHtml(strings.diffNetwork || '') + '</p>';
+                    } else if (diff.rescan) {
+                        html += '<p style="color: #50575e; font-style: italic; margin: 0;">' + escHtml(strings.diffRescan || '') + '</p>';
+                    } else if (diff.redaction) {
+                        html += '<p style="color: #50575e; font-style: italic; margin: 0;">' + escHtml(strings.diffRedaction || '') + '</p>';
+                    } else if (diff.not_kept) {
+                        // The Secrets API drop-in: what happened, what it is, and
+                        // why there are no lines (3.0.13).
+                        var dropinEvent = { appeared: strings.dropinAppeared, changed: strings.dropinChanged, rekeyed: strings.dropinRekeyed, removed: strings.dropinRemoved }[ diff.event ] || strings.dropinChanged || '';
+                        html += '<p style="color: #50575e; font-style: italic; margin: 0;">' + escHtml(dropinEvent) + ' ' + escHtml(diff.loaded ? (strings.dropinLoaded || '') : (strings.dropinNotLoaded || '')) + ' ' + escHtml(strings.dropinNotKept || '') + '</p>';
+                    } else if (diffUnavailable) {
                         html += '<p style="color: #50575e; font-style: italic; margin: 0;">' + (strings.diffUnavailable || 'Diff not available.') + '</p>';
                     } else if (added.length === 0 && removed.length === 0) {
                         html += '<p style="color: #50575e; font-style: italic; margin: 0;">' + (strings.diffEmpty || 'No line changes detected.') + '</p>';
@@ -1282,6 +1635,7 @@
                 html += '<div class="vigilante-file-list vigilante-paginated-section" data-bulk-mode="ignore">';
                 html += '<h3>' + strings.modifiedFiles + '</h3>';
                 html += '<p class="description">' + strings.modifiedDescription + '</p>';
+                html += uncheckedHelp(regularModified);
                 html += bulkBar;
                 html += '<div class="vigilante-fi-pagination-wrap"></div>';
                 html += '<table class="wp-list-table widefat fixed striped vigilante-fi-paginated">';
@@ -1289,17 +1643,17 @@
                 html += '<tbody>';
                 regularModified.forEach(function(file) {
                     html += '<tr>';
-                    html += '<th scope="row" class="check-column"><input type="checkbox" class="vigilante-fi-cb" value="' + file.file + '"></th>';
-                    html += '<td><code>' + file.file + '</code></td>';
-                    html += '<td>' + (file.type || strings.unknown) + '</td>';
-                    html += '<td><button type="button" class="button button-small vigilante-ignore-file" data-file="' + file.file + '">' + (strings.ignore || 'Ignore') + '</button></td>';
+                    html += checkCell(file);
+                    html += '<td><code>' + esc(file.file) + '</code>' + uncheckedNote(file) + '</td>';
+                    html += '<td>' + esc(file.type === 'vigilante_self' ? (strings.selfType || 'Vigilant (self)') : (file.type || strings.unknown)) + '</td>';
+                    html += actionCell(file);
                     html += '</tr>';
                 });
                 html += '</tbody></table>';
                 html += '</div>';
             }
 
-            if (results.modified.length === 0 && results.suspicious.length === 0 && results.extra.length === 0) {
+            if (criticalModified.length === 0 && regularModified.length === 0 && results.suspicious.length === 0 && results.extra.length === 0) {
                 html += '<div class="vigilante-all-clear"><span class="dashicons dashicons-yes-alt"></span> ' + strings.allClear + '</div>';
             }
 
@@ -1524,13 +1878,22 @@
                     },
                     success: function(response) {
                         if (response.success) {
+                            // Lines the import left out (B123, B104) are told in
+                            // a notice that stays: reloading would take it away.
+                            if (typeof response.data === 'string' && response.data.indexOf('vigilante-import-dropped') !== -1) {
+                                Vigilante_Admin.showNotice('warning', response.data, true);
+                                return;
+                            }
                             Vigilante_Admin.showNotice('success', response.data);
                             setTimeout(function() {
                                 location.reload();
                             }, 1000);
                         } else {
-                            Vigilante_Admin.showNotice('error', response.data);
+                            Vigilante_Admin.showNotice('error', response.data || vigilanteAdmin.strings.importFailed);
                         }
+                    },
+                    error: function() {
+                        Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.importFailed);
                     }
                 });
             };
@@ -1593,6 +1956,11 @@
                         Vigilante_Admin.showNotice('error', response.data);
                     }
                 },
+                // A request that fails outright (a 500, a dropped connection)
+                // used to put the button back and say nothing.
+                error: function() {
+                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
+                },
                 complete: function() {
                     $btn.prop('disabled', false).text(vigilanteAdmin.strings.testHeaders);
                 }
@@ -1651,34 +2019,44 @@
          * Display header test results
          */
         displayHeaderResults: function(results, $container) {
-            var gradeClass = 'vigilante-grade-' + results.grade.toLowerCase();
+            // Every text is escaped: the lists carry the value of headers as
+            // the site answered them (Server, the CSP, X-Frame-Options), and
+            // that is whatever the server, a CDN or another plugin sends.
+            var esc = Vigilante_Admin.escapeHtml;
+            var strings = vigilanteAdmin.strings;
+            var grade = String(results.grade || '');
+            var gradeClass = 'vigilante-grade-' + esc(grade.toLowerCase());
             var html = '<div class="vigilante-security-score" style="text-align: center; padding: 20px;">';
             html += '<div class="vigilante-score-circle ' + gradeClass + '">';
-            html += '<span class="vigilante-grade">' + results.grade + '</span>';
+            html += '<span class="vigilante-grade">' + esc(grade) + '</span>';
             html += '</div>';
-            html += '<p style="text-align: center;"><strong>' + vigilanteAdmin.strings.score + ':</strong> ' + Math.round(results.score) + '%</p>';
+            html += '<p style="text-align: center;"><strong>' + esc(strings.score) + ':</strong> ' + Math.round(results.score) + '%</p>';
+            html += '<p class="description" style="text-align: center;">' + esc(strings.headersMeasured) + '</p>';
             html += '</div>';
 
-            if (results.headers.length > 0) {
-                html += '<p><strong>' + vigilanteAdmin.strings.enabledHeaders + ':</strong></p><ul>';
-                results.headers.forEach(function(header) {
-                    html += '<li class="enabled">&#10003; ' + header + '</li>';
+            // The lists are passed, failing and notes. The server also sends
+            // headers, missing and warnings, empty: those are the names this
+            // function read until 3.0.4, when it printed them as they came.
+            if (results.passed && results.passed.length > 0) {
+                html += '<p><strong>' + esc(strings.enabledHeaders) + ':</strong></p><ul>';
+                results.passed.forEach(function(header) {
+                    html += '<li class="enabled">&#10003; ' + esc(header) + '</li>';
                 });
                 html += '</ul>';
             }
 
-            if (results.missing.length > 0) {
-                html += '<p><strong>' + vigilanteAdmin.strings.missingHeaders + ':</strong></p><ul>';
-                results.missing.forEach(function(header) {
-                    html += '<li class="missing">&#10007; ' + header + '</li>';
+            if (results.failing && results.failing.length > 0) {
+                html += '<p><strong>' + esc(strings.missingHeaders) + ':</strong></p><ul>';
+                results.failing.forEach(function(header) {
+                    html += '<li class="missing">&#10007; ' + esc(header) + '</li>';
                 });
                 html += '</ul>';
             }
 
-            if (results.warnings && results.warnings.length > 0) {
-                html += '<p><strong>' + vigilanteAdmin.strings.warnings + ':</strong></p><ul>';
-                results.warnings.forEach(function(warning) {
-                    html += '<li class="warning">&#9888; ' + warning + '</li>';
+            if (results.notes && results.notes.length > 0) {
+                html += '<p><strong>' + esc(strings.warnings) + ':</strong></p><ul>';
+                results.notes.forEach(function(warning) {
+                    html += '<li class="warning">&#9888; ' + esc(warning) + '</li>';
                 });
                 html += '</ul>';
             }
@@ -1692,6 +2070,77 @@
         handleLogFilter: function() {
             this.logPage = 1;
             this.loadActivityLogs();
+        },
+
+        /**
+         * Tables of sites of the network admin (R1 and R3): search as you type
+         * and page without reloading, like the Security Audit search (400 ms,
+         * from 3 characters, or empty to show every site). The server paints
+         * the rows (ajax_network_sites_table()), escaped there; an answer that
+         * arrives after a newer request is dropped.
+         */
+        initNetworkSitesTables: function() {
+            var self = this;
+            var timers = {};
+
+            $(document).on('input', '.vigilante-sites-block .vigilante-sites-search input[type="search"]', function() {
+                var $block = $(this).closest('.vigilante-sites-block');
+                var key = $block.data('table');
+                var term = $(this).val().trim();
+                clearTimeout(timers[key]);
+                timers[key] = setTimeout(function() {
+                    if (term.length >= 3 || term.length === 0) {
+                        self.loadSitesTable($block, 1, term);
+                    }
+                }, 400);
+            });
+
+            // Enter in the search submits its own form, which is printed outside
+            // the settings form (render_sites_block()): with JavaScript it loads
+            // the table here instead of reloading the page.
+            $(document).on('submit', 'form.vigilante-sites-search-form', function(e) {
+                e.preventDefault();
+                var $input = $('input[type="search"][form="' + this.id + '"]');
+                var $block = $input.closest('.vigilante-sites-block');
+                if (!$block.length) {
+                    return;
+                }
+                clearTimeout(timers[$block.data('table')]);
+                self.loadSitesTable($block, 1, $input.val().trim());
+            });
+
+            $(document).on('click', '.vigilante-sites-block .vigilante-sites-page-link', function(e) {
+                e.preventDefault();
+                var $block = $(this).closest('.vigilante-sites-block');
+                self.loadSitesTable($block, parseInt($(this).data('vgp'), 10) || 1, $block.find('.vigilante-sites-search input[type="search"]').val().trim());
+            });
+        },
+
+        loadSitesTable: function($block, paged, term) {
+            var seq = ($block.data('seq') || 0) + 1;
+            $block.data('seq', seq).addClass('is-loading');
+
+            $.post(vigilanteAdmin.ajaxUrl, {
+                action: 'vigilante_network_sites_table',
+                nonce: vigilanteAdmin.nonce,
+                table: $block.data('table'),
+                paged: paged,
+                s: term
+            }).done(function(response) {
+                if ($block.data('seq') !== seq || !response || !response.success || !response.data) {
+                    return;
+                }
+                if ('string' === typeof response.data.pager) {
+                    $block.find('.vigilante-sites-pager').replaceWith(response.data.pager);
+                }
+                if ('string' === typeof response.data.table) {
+                    $block.find('.vigilante-sites-results').html(response.data.table);
+                }
+            }).always(function() {
+                if ($block.data('seq') === seq) {
+                    $block.removeClass('is-loading');
+                }
+            });
         },
 
         /**
@@ -1841,12 +2290,19 @@
                     ip: log.ip_address || '',
                     user_agent: log.user_agent || '',
                     request_method: log.request_method || '',
+                    request_uri: log.request_uri || '',
                     date: log.created_at || '',
                     severity: log.severity || 'info',
                     is_ip_whitelisted: !!log.is_ip_whitelisted,
                     is_ip_blacklisted: !!log.is_ip_blacklisted,
                     is_ua_whitelisted: !!log.is_ua_whitelisted,
-                    is_ua_blacklisted: !!log.is_ua_blacklisted
+                    is_ua_blacklisted: !!log.is_ua_blacklisted,
+                    // The lines that match (3.0.11): without them a popup opened
+                    // after paging said less than the same entry on the first page.
+                    ua_whitelist_line: log.ua_whitelist_line || '',
+                    ua_blacklist_line: log.ua_blacklist_line || '',
+                    matched_line: log.matched_line || '',
+                    self: log.self_guidance || null
                 };
 
                 var displayType = typeLabels[log.event_type] || log.event_type;
@@ -1928,18 +2384,37 @@
 
         /**
          * Download logs as CSV
+         *
+         * Every cell goes through csvCell(): quotes are doubled in all columns,
+         * not only the message, and a value starting with = + - @ or a control
+         * character gets an apostrophe in front so a spreadsheet shows it
+         * instead of running it as a formula (S12). Action, address and
+         * User-Agent were added for B38: the columns that help diagnose an
+         * entry were exactly the ones the export left out.
          */
         downloadCSV: function(logs) {
-            var csv = 'Date,Type,Method,Severity,Message,User,IP\n';
+            var csvCell = function(value) {
+                var s = (value === null || value === undefined) ? '' : String(value);
+                if (/^[=+\-@\t\r]/.test(s)) {
+                    s = "'" + s;
+                }
+                return '"' + s.replace(/"/g, '""') + '"';
+            };
+            var csv = 'Date,Type,Action,Method,Severity,Message,User,IP,Address,User Agent\n';
             
             logs.forEach(function(log) {
-                csv += '"' + log.created_at + '",';
-                csv += '"' + log.event_type + '",';
-                csv += '"' + (log.request_method || '') + '",';
-                csv += '"' + log.severity + '",';
-                csv += '"' + (log.event_message || '').replace(/"/g, '""') + '",';
-                csv += '"' + (log.user_login || '') + '",';
-                csv += '"' + log.ip_address + '"\n';
+                csv += [
+                    csvCell(log.created_at),
+                    csvCell(log.event_type),
+                    csvCell(log.event_action),
+                    csvCell(log.request_method),
+                    csvCell(log.severity),
+                    csvCell(log.event_message),
+                    csvCell(log.user_login),
+                    csvCell(log.ip_address),
+                    csvCell(log.request_uri),
+                    csvCell(log.user_agent)
+                ].join(',') + '\n';
             });
 
             var blob = new Blob([csv], { type: 'text/csv' });
@@ -1962,27 +2437,20 @@
             var $btn = $(e.currentTarget);
             $btn.prop('disabled', true).html(vigilanteAdmin.strings.loading + ' <span class="vigilante-spinner"></span>');
 
-            $.ajax({
-                url: vigilanteAdmin.ajaxUrl,
-                type: 'POST',
-                data: {
-                    action: 'vigilante_create_backup',
-                    nonce: vigilanteAdmin.nonce
-                },
-                success: function(response) {
-                    if (response.success) {
-                        Vigilante_Admin.showNotice('success', vigilanteAdmin.strings.backupCreated || 'Backup created successfully.');
-                        setTimeout(function() {
-                            location.reload();
-                        }, 1000);
-                    } else {
-                        Vigilante_Admin.showNotice('error', response.data);
-                    }
-                },
-                complete: function() {
-                    $btn.prop('disabled', false).text(vigilanteAdmin.strings.createBackupNow || 'Create Backup Now');
-                }
-            });
+            // Direct file download via a hidden form (same pattern as the
+            // database backup): the server streams a ZIP with wp-config.php and
+            // .htaccess as an attachment.
+            var $form = $('<form>', { method: 'POST', action: vigilanteAdmin.ajaxUrl });
+            $form.append($('<input>', { type: 'hidden', name: 'action', value: 'vigilante_download_files_backup' }));
+            $form.append($('<input>', { type: 'hidden', name: 'nonce', value: vigilanteAdmin.nonce }));
+            $('body').append($form);
+            $form.submit();
+            $form.remove();
+
+            // Re-enable the button after a short delay (download runs in the background).
+            setTimeout(function() {
+                $btn.prop('disabled', false).text(vigilanteAdmin.strings.createBackupNow || 'Create Backup Now');
+            }, 2000);
         },
 
         // =================================================================
@@ -2027,20 +2495,48 @@
                 return;
             }
 
-            var matches = [];
+            // Score every entry and sort before cutting. It used to stop at the
+            // first 30 matches in index order, so a broad query ("password"
+            // already returns 19) could hide the very row the user was after
+            // behind whatever happened to be declared first.
+            var scored = [];
             for (var i = 0; i < index.length; i++) {
                 var entry = index[i];
                 var label = (entry.label || '').toLowerCase();
                 var labelEn = (entry.label_en || '').toLowerCase();
                 var section = (entry.section || '').toLowerCase();
+                var tabLabel = (entry.tab_label || '').toLowerCase();
                 var keywords = (entry.keywords || '').toLowerCase();
-                if (label.indexOf(query) !== -1 || labelEn.indexOf(query) !== -1 || section.indexOf(query) !== -1 || keywords.indexOf(query) !== -1) {
-                    matches.push(entry);
+                var score = 0;
+
+                if (label === query || labelEn === query) {
+                    score = 100;
+                } else if (label.indexOf(query) === 0 || labelEn.indexOf(query) === 0) {
+                    score = 80;
+                } else if (label.indexOf(query) !== -1 || labelEn.indexOf(query) !== -1) {
+                    score = 60;
+                } else if (section.indexOf(query) !== -1) {
+                    score = 40;
+                } else if (tabLabel.indexOf(query) !== -1) {
+                    score = 35;
+                } else if (keywords.indexOf(query) !== -1) {
+                    score = 30;
                 }
-                if (matches.length >= 30) {
-                    break;
+
+                if (score > 0) {
+                    scored.push({ entry: entry, score: score, order: i });
                 }
             }
+
+            scored.sort(function(a, b) {
+                return (b.score - a.score) || (a.order - b.order);
+            });
+
+            var matches = [];
+            for (var t = 0; t < scored.length && matches.length < 30; t++) {
+                matches.push(scored[t].entry);
+            }
+            var hiddenCount = scored.length - matches.length;
 
             if (!matches.length) {
                 $results.html('<div class="vigilante-search-empty">' + (vigilanteAdmin.strings.searchNoResults || 'No results') + '</div>').attr('hidden', false);
@@ -2079,6 +2575,11 @@
                     flatIdx++;
                 }
                 html += '</div>';
+            }
+
+            if (hiddenCount > 0) {
+                var moreTpl = vigilanteAdmin.strings.searchMoreResults || '%d more results, refine the search';
+                html += '<div class="vigilante-search-more">' + this.escapeHtml(moreTpl.replace('%d', hiddenCount)) + '</div>';
             }
 
             $results.html(html).attr('hidden', false);
@@ -2397,9 +2898,11 @@
         /**
          * Show notice
          */
-        showNotice: function(type, message) {
-            // Remove any existing notices first.
-            $('.vigilante-notice').remove();
+        showNotice: function(type, message, sticky, keep) {
+            // Remove any existing notices first, unless this one comes with another.
+            if (!keep) {
+                $('.vigilante-notice').remove();
+            }
 
             var $notice = $('<div class="vigilante-notice vigilante-notice-' + type + '">' + message + '</div>');
             $('.vigilante-main').prepend($notice);
@@ -2408,6 +2911,11 @@
             $('html, body').animate({
                 scrollTop: $('.vigilante-admin-wrap').offset().top - 50
             }, 300);
+
+            // A notice about something that was not done stays until the next one.
+            if (sticky) {
+                return;
+            }
 
             setTimeout(function() {
                 $notice.fadeOut(function() {
@@ -2440,6 +2948,40 @@
             var html = '';
 
             var s = vigilanteAdmin.strings;
+            var esc = Vigilante_Admin.escapeHtml;
+
+            // -- Section: what happened (self-protection entries) --
+            // Text only: every value below is printed as text, never as an
+            // attribute, and the link is a fixed URL built with esc_url().
+            if (details.self && details.self.title) {
+                html += '<div class="vigilante-popup-section">';
+                html += '<h4 class="vigilante-popup-section-title">' + esc(s.logWhatHappened || 'What happened') + '</h4>';
+                html += '<p><strong>' + esc(details.self.title) + '</strong></p>';
+                if (details.self.files && details.self.files.length) {
+                    html += '<ul class="vigilante-popup-files">';
+                    details.self.files.slice(0, 20).forEach(function(file) {
+                        html += '<li><code>' + esc(file) + '</code></li>';
+                    });
+                    if (details.self.files.length > 20) {
+                        html += '<li>' + esc('+' + (details.self.files.length - 20)) + '</li>';
+                    }
+                    html += '</ul>';
+                }
+                if (details.self.meaning) {
+                    html += '<p><strong>' + esc(s.logWhatItMeans || 'What it means') + ':</strong> ' + esc(details.self.meaning) + '</p>';
+                }
+                if (details.self.steps && details.self.steps.length) {
+                    html += '<p><strong>' + esc(s.logWhatToDo || 'What to do') + ':</strong></p><ol>';
+                    details.self.steps.forEach(function(step) {
+                        html += '<li>' + esc(step) + '</li>';
+                    });
+                    html += '</ol>';
+                }
+                if (vigilanteAdmin.selfBoxUrl) {
+                    html += '<p><a href="' + esc(vigilanteAdmin.selfBoxUrl) + '">' + esc(s.logSelfSeeDetails || 'Open File Integrity for the full detail') + '</a></p>';
+                }
+                html += '</div>';
+            }
 
             // -- Section: Request --
             html += '<div class="vigilante-popup-section">';
@@ -2453,6 +2995,9 @@
             html += '<tr><th>' + this.escapeHtml(s.logAction || 'Action') + '</th><td>' + this.escapeHtml(details.action || '-') + '</td></tr>';
             html += '<tr><th>' + this.escapeHtml(s.logSeverity || 'Severity') + '</th><td><span class="vigilante-badge vigilante-badge-' + this.escapeHtml(details.severity || 'info') + '">' + this.escapeHtml(details.severity || 'info') + '</span></td></tr>';
             html += '<tr><th>' + this.escapeHtml(s.logMessage || 'Message') + '</th><td>' + this.escapeHtml(details.message) + '</td></tr>';
+            if (details.request_uri) {
+                html += '<tr><th>' + this.escapeHtml(s.logRequestUri || 'Address') + '</th><td class="vigilante-ua-cell"><code>' + this.escapeHtml(details.request_uri) + '</code></td></tr>';
+            }
             html += '</table>';
             html += '</div>';
 
@@ -2477,35 +3022,52 @@
             if (details.user_agent) {
                 html += '<tr><th>' + this.escapeHtml(s.logUserAgent || 'User Agent') + '</th><td class="vigilante-ua-cell"><code>' + this.escapeHtml(details.user_agent) + '</code></td></tr>';
             }
+            // The blacklist line that blocked this request (since 3.0.11).
+            if (details.matched_line) {
+                html += '<tr><th>' + this.escapeHtml(s.logMatchedLine || 'Matching line') + '</th><td><code>' + this.escapeHtml(details.matched_line) + '</code> ' + this.escapeHtml(s.logMatchedLineList || 'from the User-Agent blacklist') + '</td></tr>';
+            }
             html += '</table>';
 
-            // Action buttons for IP and UA
+            // Action buttons, one block for the IP and another one for the User
+            // Agent, each with its name, its value and buttons that say what they
+            // act on. Until 3.0.8 the four buttons sat in one row behind a small
+            // "IP:" and "UA:", and people blacklisted a User Agent taking it for
+            // the IP.
             html += '<div class="vigilante-popup-actions">';
             if (details.ip && details.ip !== '0.0.0.0') {
-                html += '<span class="vigilante-popup-actions-label">' + this.escapeHtml(s.logIpLabel || 'IP:') + '</span>';
+                html += '<div class="vigilante-popup-actions-group vigilante-popup-actions-ip">';
+                html += '<p class="vigilante-popup-actions-label">' + this.escapeHtml(s.logIpAddress || 'IP Address') + ' <code>' + this.escapeHtml(details.ip) + '</code></p>';
+                html += '<div class="vigilante-popup-actions-buttons">';
                 if (details.is_ip_whitelisted) {
                     html += '<button type="button" class="button button-small vigilante-btn-added" disabled><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logInWhitelist || 'In whitelist') + '</button> ';
                 } else {
-                    html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ip" data-list-type="whitelist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logWhitelist || 'Whitelist') + '</button> ';
+                    html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ip" data-list-type="whitelist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logWhitelistIp || 'Whitelist this IP') + '</button> ';
                 }
                 if (details.is_ip_blacklisted) {
-                    html += '<button type="button" class="button button-small vigilante-btn-added" disabled><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logInBlacklist || 'In blacklist') + '</button> ';
-                } else {
-                    html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ip" data-list-type="blacklist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logBlacklist || 'Blacklist') + '</button> ';
-                }
-            }
-            if (details.user_agent) {
-                html += '<span class="vigilante-popup-actions-label">' + this.escapeHtml(s.logUaLabel || 'UA:') + '</span>';
-                if (details.is_ua_whitelisted) {
-                    html += '<button type="button" class="button button-small vigilante-btn-added" disabled><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logInWhitelist || 'In whitelist') + '</button> ';
-                } else {
-                    html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ua" data-list-type="whitelist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logWhitelist || 'Whitelist') + '</button> ';
-                }
-                if (details.is_ua_blacklisted) {
                     html += '<button type="button" class="button button-small vigilante-btn-added" disabled><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logInBlacklist || 'In blacklist') + '</button>';
                 } else {
-                    html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ua" data-list-type="blacklist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logBlacklist || 'Blacklist') + '</button>';
+                    html += '<button type="button" class="button button-small vigilante-add-to-list vigilante-btn-danger" data-item-type="ip" data-list-type="blacklist" data-value="' + this.escapeHtml(details.ip) + '"><span class="dashicons dashicons-dismiss"></span> ' + this.escapeHtml(s.logBlacklistIp || 'Blacklist this IP') + '</button>';
                 }
+                html += '</div></div>';
+            }
+            if (details.user_agent) {
+                html += '<div class="vigilante-popup-actions-group vigilante-popup-actions-ua">';
+                html += '<p class="vigilante-popup-actions-label">' + this.escapeHtml(s.logUserAgent || 'User Agent') + ' <code>' + this.escapeHtml(details.user_agent) + '</code></p>';
+                html += '<div class="vigilante-popup-actions-buttons">';
+                if (details.is_ua_whitelisted) {
+                    html += '<button type="button" class="button button-small vigilante-btn-added" disabled><span class="dashicons dashicons-yes-alt"></span> ' + this.listLineLabel(s.logInWhitelistLine, s.logInWhitelist || 'In whitelist', details.ua_whitelist_line) + '</button> ';
+                } else {
+                    html += '<button type="button" class="button button-small vigilante-add-to-list" data-item-type="ua" data-list-type="whitelist" data-value="' + this.escapeHtml(details.user_agent) + '"><span class="dashicons dashicons-yes-alt"></span> ' + this.escapeHtml(s.logWhitelistUa || 'Whitelist this User Agent') + '</button> ';
+                }
+                // No button to blacklist a User-Agent (since 3.0.11, B123): the
+                // one this request sent may be the one of a browser that many
+                // people use. The state says which line blocks it, if any.
+                if (details.is_ua_blacklisted) {
+                    html += '<span class="vigilante-ua-blacklisted"><span class="dashicons dashicons-dismiss"></span> ' + this.listLineLabel(s.logInBlacklistLine, s.logInBlacklist || 'In blacklist', details.ua_blacklist_line) + '</span>';
+                }
+                html += '</div>';
+                html += '<p class="vigilante-popup-actions-note">' + this.escapeHtml(s.logUaNoBlacklist || '') + '</p>';
+                html += '</div>';
             }
             html += '</div>';
             html += '<div class="vigilante-popup-feedback" style="display:none;"></div>';
@@ -2521,6 +3083,20 @@
         },
 
         /**
+         * "In blacklist, by the line X", escaped, or the plain label when the
+         * answer carries no line (an older server, or no localized string).
+         */
+        listLineLabel: function(template, fallback, line) {
+            if (!line || !template || template.indexOf('%s') === -1) {
+                return this.escapeHtml(fallback);
+            }
+            var code = '<code>' + this.escapeHtml(line) + '</code>';
+            // A function, not a string: in a replacement string "$&" and "$'"
+            // are patterns, and an escaped apostrophe in the line reads as one.
+            return this.escapeHtml(template).replace('%s', function() { return code; });
+        },
+
+        /**
          * Handle adding IP or UA to firewall whitelist/blacklist
          */
         handleAddToFirewallList: function(e) {
@@ -2528,7 +3104,9 @@
             var $btn = $(e.currentTarget);
             var itemType = $btn.data('item-type');
             var listType = $btn.data('list-type');
-            var value = $btn.data('value');
+            // attr(), not data(): jQuery runs JSON.parse on values that look like
+            // JSON, so a User-Agent such as {"a":1} would arrive as an object.
+            var value = $btn.attr('data-value');
 
             if (!itemType || !listType || !value) {
                 return;
@@ -2551,10 +3129,12 @@
                     var $feedback = $('.vigilante-popup-feedback');
                     if (response.success) {
                         $btn.text(vigilanteAdmin.strings.logAdded || 'Added!').addClass('vigilante-btn-added');
-                        $feedback.html('<span class="vigilante-popup-msg vigilante-popup-msg-success">' + response.data + '</span>').slideDown(150);
+                        // Plain text from the server that carries the value
+                        // added, which a request chose: escaped (3.0.11).
+                        $feedback.html('<span class="vigilante-popup-msg vigilante-popup-msg-success">' + self.escapeHtml(response.data) + '</span>').slideDown(150);
                     } else {
                         $btn.prop('disabled', false);
-                        $feedback.html('<span class="vigilante-popup-msg vigilante-popup-msg-warning">' + (response.data || vigilanteAdmin.strings.logErrorAddingToList || 'Error adding to list') + '</span>').slideDown(150);
+                        $feedback.html('<span class="vigilante-popup-msg vigilante-popup-msg-warning">' + self.escapeHtml(response.data || vigilanteAdmin.strings.logErrorAddingToList || 'Error adding to list') + '</span>').slideDown(150);
                     }
                 },
                 error: function() {
@@ -2607,6 +3187,129 @@
         },
 
         /**
+         * Copy the administrator's own IP address
+         *
+         * The Clipboard API only exists on a secure origin (https or
+         * localhost), so a copy through a hidden field covers the rest.
+         */
+        handleCopyOwnIp: function(e) {
+            var $btn = $(e.currentTarget);
+            var ip = String($btn.attr('data-ip') || '');
+            var $feedback = $btn.closest('.vigilante-own-ip').find('.vigilante-own-ip-feedback');
+            var strings = vigilanteAdmin.strings;
+
+            var done = function(ok) {
+                $feedback.text(ok ? strings.ownIpCopied : strings.ownIpCopyFailed);
+                clearTimeout(Vigilante_Admin.ownIpFeedbackTimer);
+                Vigilante_Admin.ownIpFeedbackTimer = setTimeout(function() {
+                    $feedback.text('');
+                }, ok ? 2000 : 6000);
+            };
+
+            if (!ip) {
+                return;
+            }
+
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(ip).then(function() {
+                    done(true);
+                }, function() {
+                    done(Vigilante_Admin.copyThroughField(ip));
+                });
+                return;
+            }
+
+            done(this.copyThroughField(ip));
+        },
+
+        /**
+         * Copy a text with a hidden field, for origins without the Clipboard API
+         *
+         * @return {boolean} Whether the browser says it copied.
+         */
+        copyThroughField: function(text) {
+            var $field = $('<textarea readonly></textarea>')
+                .val(text)
+                .css({ position: 'fixed', top: 0, left: 0, width: '1px', height: '1px', opacity: 0 });
+            var ok = false;
+
+            $('body').append($field);
+            $field[0].select();
+
+            try {
+                ok = document.execCommand('copy');
+            } catch (err) {
+                ok = false;
+            }
+
+            $field.remove();
+            return !!ok;
+        },
+
+        /**
+         * Write the administrator's own IP into the whitelist field, unsaved
+         *
+         * Nothing is stored here: the address goes through the normal save of
+         * the tab and its checks, and a notice says so until it is saved
+         * (decided by Fernando on 11 Nov 2026).
+         */
+        handleAddOwnIp: function(e) {
+            var $btn = $(e.currentTarget);
+            var ip = String($btn.attr('data-ip') || '');
+            var $field = $('#vigilante-f-firewall-ip-whitelist');
+            var strings = vigilanteAdmin.strings;
+            var $feedback = $btn.closest('.vigilante-own-ip').find('.vigilante-own-ip-feedback');
+
+            if (!ip || !$field.length || $field.prop('disabled')) {
+                return;
+            }
+
+            var lines = String($field.val() || '').split(/\r?\n/).map(function(line) {
+                return $.trim(line);
+            });
+
+            if (lines.indexOf(ip) !== -1) {
+                clearTimeout(Vigilante_Admin.ownIpFeedbackTimer);
+                $feedback.text(strings.ownIpAlreadyListed);
+                return;
+            }
+
+            if (!window.confirm(String(strings.ownIpConfirmAdd || '').replace('%s', ip))) {
+                return;
+            }
+
+            var current = String($field.val() || '').replace(/\s+$/, '');
+            $field.val(current === '' ? ip : current + '\n' + ip).trigger('input').trigger('change');
+            $btn.prop('disabled', true);
+
+            // One notice under the field, as text: it stays until the save goes through.
+            var $notice = $field.closest('td').find('.vigilante-own-ip-pending');
+            if (!$notice.length) {
+                $notice = $('<div class="notice notice-warning inline vigilante-own-ip-pending"><p></p></div>');
+                $field.after($notice);
+            }
+            $notice.find('p').text(strings.ownIpPendingSave);
+
+            // If the address is taken out of the field again, the notice would
+            // say something false: it goes, and the button comes back.
+            $field.off('input.vigilanteOwnIp').on('input.vigilanteOwnIp', function() {
+                var now = String($field.val() || '').split(/\r?\n/).map(function(line) {
+                    return $.trim(line);
+                });
+                if (now.indexOf(ip) === -1) {
+                    $field.off('input.vigilanteOwnIp');
+                    $notice.remove();
+                    $btn.prop('disabled', false);
+                }
+            });
+
+            $('html, body').animate({
+                scrollTop: $field.offset().top - 120
+            }, 300);
+            $field.trigger('focus');
+        },
+
+        /**
          * Handle close modal
          */
         handleCloseModal: function(e) {
@@ -2623,9 +3326,14 @@
             if (typeof text !== 'string') {
                 text = String(text);
             }
-            var div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
+            // Quotes must be encoded too: this helper is also used in attribute
+            // position, where an unescaped quote closes the attribute early.
+            return text
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
         },
 
         /**
@@ -3121,20 +3829,24 @@
          * Update pending users count badge
          */
         updatePendingCount: function() {
-            var $badge = $('.vigilante-pending-users-section .vigilante-badge-warning');
             var $table = $('.vigilante-pending-users-table tbody tr');
             var count = $table.length;
+            var str = vigilanteAdmin.strings || {};
+
+            // Since 3.0.12 the count is the summary of the folding heading
+            // (data-vigilante-summary), not an orange badge in it.
+            $('.vigilante-pending-users-section').attr('data-vigilante-summary',
+                0 === count ? (str.foldPendingNone || 'None pending')
+                    : (1 === count ? (str.foldPendingOne || '1 pending') : (str.foldPendingMany || '%d pending').replace('%d', count)));
+            VigilanteFold.schedulePaint();
 
             if (count === 0) {
-                $badge.remove();
                 $('.vigilante-pending-users-table').replaceWith(
                     '<div class="vigilante-no-lockouts">' +
                     '<span class="dashicons dashicons-yes-alt"></span>' +
                     '<p>' + (vigilanteAdmin.strings.noPending || 'No pending registrations.') + '</p>' +
                     '</div>'
                 );
-            } else {
-                $badge.text(count);
             }
         },
 
@@ -3172,7 +3884,7 @@
                                 var html = '<ul class="vigilante-user-search-list">';
                                 $.each(response.data, function(i, user) {
                                     html += '<li data-user-id="' + user.ID + '">' +
-                                        '<img src="' + user.avatar + '" class="vigilante-user-avatar" alt="">' +
+                                        '<img src="' + self.escapeHtml(user.avatar) + '" class="vigilante-user-avatar" alt="">' +
                                         '<div class="vigilante-user-info">' +
                                         '<strong>' + self.escapeHtml(user.display_name) + '</strong><br>' +
                                         '<small>' + self.escapeHtml(user.user_email) + '</small>' +
@@ -3414,6 +4126,709 @@
     };
 
     /* ---------------------------------------------------------------------
+     * Collapsible sections (3.0.12, #87)
+     *
+     * Every settings section with an <h2> folds from its heading, and so does
+     * every <h3> placed straight inside one, together with the siblings that
+     * follow it up to the next heading. Nothing is moved: a section folds with
+     * a class on itself and a group with a class on each of its members, so the
+     * fields stay where PHP printed them, in the form, and saving is the same.
+     *
+     * Each heading of a settings form says, in grey, how many of its switches
+     * are on. A warning or an error is marked only on the folded heading that
+     * hides it, once, and never in the index: when it is in view, the notice
+     * itself says it. An error opens what holds it on every load, without
+     * remembering that. The state is remembered per tab in this browser.
+     *
+     * From three sections or groups up, the tab gets the section index of
+     * Visibility (native-aeo-pack, assets/js/admin.js, napSidebar()): a column
+     * on the left with Open all and Close all, the section in view marked while
+     * scrolling and, on a phone, a "Go to a section" list. A link to anything
+     * folded (the settings search, the fix links of Security Check, the
+     * Dashboard recommendations, any #field- anchor) opens it first: reveal()
+     * is called from hashFocusFlash().
+     * ------------------------------------------------------------------ */
+    var VigilanteFold = {
+
+        MIN_INDEX: 3,
+        tab: 'dashboard',
+        units: [],
+        timer: null,
+        $nav: null,
+        forced: null,
+
+        s: function(key, fallback) {
+            return (vigilanteAdmin.strings && vigilanteAdmin.strings[key]) || fallback;
+        },
+
+        init: function() {
+            var m = /[?&]tab=([a-z0-9_-]+)/i.exec(window.location.search);
+            this.tab = m ? m[1] : 'dashboard';
+            var self = this;
+
+            var $main = $('.vigilante-main').first();
+
+            // A section: a settings or tools block with an <h2> of its own.
+            $main.find('.vigilante-settings-section, .vigilante-tools-section').each(function() {
+                var $h2 = $(this).children('h2').first();
+                if (!$h2.length) {
+                    return;
+                }
+                var section = self.makeUnit(this, $h2[0], 'section', null, null);
+
+                // A form that saves only this section: its buttons fold with it
+                // (File Integrity, the two forms of Security Audit, Login, REST
+                // API). Where one form saves several sections, they stay.
+                var form = $(this).closest('form')[0];
+                if (form) {
+                    var saved = $(form).find('.vigilante-settings-section').filter(function() {
+                        return $(this).children('h2').length > 0;
+                    }).length;
+                    if (1 === saved) {
+                        section.extra = $(form).children('.vigilante-submit-buttons').toArray();
+                    }
+                }
+
+                // Its groups: an <h3> placed straight inside it, with what
+                // follows up to the next heading...
+                $(this).children('h3').each(function() {
+                    var members = self.until(this, /^H[23]$/);
+                    if (members.length) {
+                        self.makeUnit(this, this, 'group', section, members);
+                    }
+                });
+                // ...or a box that opens with an <h3> (the tools of Users).
+                $(this).children('.vigilante-tool-box').each(function() {
+                    var first = this.firstElementChild;
+                    if (first && 'H3' === first.tagName) {
+                        var members = $(this).children().not(first).toArray();
+                        if (members.length) {
+                            self.makeUnit(this, first, 'group', section, members);
+                        }
+                    }
+                });
+            });
+
+            if (!this.units.length) {
+                return;
+            }
+
+            // Document order, so the index reads like the page.
+            this.units.sort(function(a, b) {
+                return (a.heading.compareDocumentPosition(b.heading) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1;
+            });
+
+            // Counts first, because an error decides what opens.
+            this.paintAll();
+
+            // Remembered state first, then what an error forces open.
+            this.units.forEach(function(u) {
+                if ('closed' === self.stored(u)) {
+                    self.setOpen(u, false, false);
+                }
+            });
+            this.units.forEach(function(u) {
+                if (u.errors > 0) {
+                    self.setOpen(u, true, false);
+                    if (u.parent) {
+                        self.setOpen(u.parent, true, false);
+                    }
+                }
+            });
+
+            if (this.units.length >= this.MIN_INDEX) {
+                this.buildIndex();
+            }
+
+            // The marks depend on what is folded, so paint again.
+            this.paintAll();
+
+            // Repaint when a field changes or when the page swaps markup in
+            // (the save of a tab paints notices and lists back).
+            $(document).on('change', '.vigilante-main input, .vigilante-main select', function() {
+                self.schedulePaint();
+            });
+            if (window.MutationObserver) {
+                var main = document.querySelector('.vigilante-main');
+                if (main) {
+                    new MutationObserver(function(records) {
+                        for (var i = 0; i < records.length; i++) {
+                            var t = records[i].target;
+                            if (!(t.closest && t.closest('.vigilante-fold-summary'))) {
+                                self.schedulePaint();
+                                return;
+                            }
+                        }
+                    }).observe(main, { childList: true, subtree: true });
+                }
+            }
+
+            $(window).on('hashchange', function() {
+                VigilanteAnalyzer.hashFocusFlash();
+            });
+
+            // A field the browser finds invalid on submit stops the save, and
+            // its message cannot show while the field is folded: nothing
+            // happens and nothing is said. Open what holds it first, in the
+            // capture phase, before the browser looks for it.
+            document.addEventListener('invalid', function(e) {
+                self.reveal(e.target);
+            }, true);
+        },
+
+        slug: function(text) {
+            return String(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+        },
+
+        /** The siblings after a heading, up to the next heading that matches or the next section. */
+        until: function(heading, stop) {
+            var members = [];
+            var n = heading.nextElementSibling;
+            while (n && !stop.test(n.tagName) && !$(n).is('.vigilante-settings-section, .vigilante-tools-section')) {
+                members.push(n);
+                n = n.nextElementSibling;
+            }
+            return members;
+        },
+
+        makeUnit: function(el, heading, kind, parent, members) {
+            var label = $(heading).clone().find('.vigilante-method-badge, .vigilante-badge, .vigilante-scope-badge, .dashicons').remove().end().text().replace(/\s+/g, ' ').trim();
+            var base = parent ? parent.key + ':' : '';
+            var key = base + (kind === 'section' && el.id ? el.id : this.slug(label));
+            var unit = {
+                el: el,
+                heading: heading,
+                kind: kind,
+                parent: parent,
+                members: members || [],
+                extra: [],
+                key: key,
+                label: label,
+                open: true,
+                off: false,
+                state: '',
+                errors: 0,
+                ownErrors: 0,
+                warnings: 0
+            };
+
+            if (!heading.id) {
+                heading.id = 'vigilante-fold-' + this.slug(key);
+            }
+            unit.anchor = heading.id;
+
+            // The heading text goes inside a real button, unless the heading
+            // holds controls of its own, which cannot live in a button: then a
+            // small button goes at its end. The chevron sits on the right, as
+            // in Visibility.
+            var toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'vigilante-fold-toggle';
+            toggle.setAttribute('aria-expanded', 'true');
+            var chevron = document.createElement('span');
+            chevron.className = 'vigilante-fold-chevron';
+            chevron.setAttribute('aria-hidden', 'true');
+            var summary = document.createElement('span');
+            summary.className = 'vigilante-fold-summary';
+
+            if ($(heading).find('a, button, input, select, textarea, label').length) {
+                toggle.className += ' vigilante-fold-toggle-icon';
+                toggle.setAttribute('aria-label', this.s('foldToggle', 'Show or hide this section') + ': ' + label);
+                toggle.appendChild(chevron);
+                heading.appendChild(summary);
+                heading.appendChild(toggle);
+                $(heading).addClass('vigilante-fold-has-controls');
+            } else {
+                var text = document.createElement('span');
+                text.className = 'vigilante-fold-title';
+                while (heading.firstChild) {
+                    text.appendChild(heading.firstChild);
+                }
+                toggle.appendChild(text);
+                toggle.appendChild(summary);
+                toggle.appendChild(chevron);
+                heading.appendChild(toggle);
+            }
+            $(heading).addClass('vigilante-fold-heading vigilante-fold-' + kind);
+            unit.toggle = toggle;
+            unit.summary = summary;
+
+            var self = this;
+            toggle.addEventListener('click', function() {
+                self.setOpen(unit, !unit.open, true);
+                self.paintAll();
+            });
+
+            this.units.push(unit);
+            return unit;
+        },
+
+        storeKey: function(u) {
+            return 'vigilanteFold:' + this.tab + ':' + u.key;
+        },
+
+        stored: function(u) {
+            try {
+                return window.localStorage.getItem(this.storeKey(u));
+            } catch (e) {
+                return null;
+            }
+        },
+
+        setOpen: function(u, open, remember) {
+            u.open = !!open;
+            u.toggle.setAttribute('aria-expanded', u.open ? 'true' : 'false');
+            $(u.heading).toggleClass('is-folded', !u.open);
+            if (u.members.length) {
+                $(u.members).toggleClass('vigilante-fold-hidden', !u.open);
+            } else {
+                $(u.el).toggleClass('vigilante-fold-closed', !u.open);
+            }
+            $(u.extra).toggleClass('vigilante-fold-hidden', !u.open);
+            if (remember) {
+                try {
+                    window.localStorage.setItem(this.storeKey(u), u.open ? 'open' : 'closed');
+                } catch (e) { /* private mode: it just is not remembered */ }
+            }
+        },
+
+        setAll: function(open) {
+            var self = this;
+            this.units.forEach(function(u) {
+                self.setOpen(u, open, true);
+            });
+            // Opening or folding everything starts the tab over: its first
+            // entry is the one marked, whatever the page scrolled to.
+            this.forced = this.units[0] || null;
+            this.paintAll();
+        },
+
+        /** The elements a unit holds, heading excluded. */
+        scope: function(u) {
+            if (u.members.length) {
+                return $(u.members);
+            }
+            return $(u.el).children().not(u.heading);
+        },
+
+        /** Whether something hides an element on its own, not our fold. */
+        hiddenByPage: function(el, stop) {
+            for (var n = el; n && n !== stop; n = n.parentElement) {
+                if (n.hidden || (n.style && 'none' === n.style.display)) {
+                    return true;
+                }
+            }
+            return false;
+        },
+
+        paintAll: function() {
+            var self = this;
+            this.units.forEach(function(u) {
+                self.measure(u);
+            });
+            // The errors that are a section's own, not those of its groups:
+            // each error is said where it is, once.
+            this.units.forEach(function(u) {
+                u.ownErrors = u.errors;
+                self.units.forEach(function(c) {
+                    if (c.parent === u) {
+                        u.ownErrors -= c.errors;
+                    }
+                });
+            });
+            this.units.forEach(function(u) {
+                self.render(u);
+            });
+            if (this.$nav) {
+                this.paintIndex();
+                this.spy();
+            }
+        },
+
+        schedulePaint: function() {
+            var self = this;
+            clearTimeout(this.timer);
+            this.timer = setTimeout(function() {
+                self.paintAll();
+            }, 120);
+        },
+
+        measure: function(u) {
+            var self = this;
+            var $scope = this.scope(u);
+            // Settings, not tools: inside a settings form, or holding one (the
+            // notification settings of Settings & Tools carry their form inside).
+            var inForm = $(u.el).closest('form.vigilante-settings-form').length > 0 || $scope.find('form.vigilante-settings-form').addBack('form.vigilante-settings-form').length > 0;
+            var state = '';
+
+            u.off = false;
+            // What the page itself declares wins: results, logs, tools and the
+            // notification settings say what they hold (data-vigilante-summary).
+            var declared = u.el.getAttribute ? u.el.getAttribute('data-vigilante-summary') : null;
+            if (null !== declared) {
+                if ('' !== declared) {
+                    state = declared;
+                }
+            } else if (inForm) {
+                var $checks = $scope.find('input[type="checkbox"]').addBack('input[type="checkbox"]').filter(function() {
+                    var name = this.name || '';
+                    return '' !== name && '[]' !== name.slice(-2) && !self.hiddenByPage(this, u.el);
+                });
+                var total = $checks.length;
+                var on = $checks.filter(':checked').length;
+                if (total > 0) {
+                    u.off = 0 === on;
+                    state = u.off ? this.s('foldAllOff', 'All disabled') : this.s('foldOnOf', '%1$d of %2$d enabled').replace('%1$d', on).replace('%2$d', total);
+                } else {
+                    var $lists = $scope.find('textarea').addBack('textarea').filter(function() {
+                        return '' !== (this.name || '') && !self.hiddenByPage(this, u.el);
+                    });
+                    var $selects = $scope.find('select').addBack('select').filter(function() {
+                        return '' !== (this.name || '') && !self.hiddenByPage(this, u.el);
+                    });
+                    if ($lists.length) {
+                        // Lists: how many lines they hold between them.
+                        var lines = 0;
+                        $lists.each(function() {
+                            lines += this.value.split('\n').filter(function(l) { return '' !== $.trim(l); }).length;
+                        });
+                        state = 0 === lines ? this.s('foldEntriesNone', 'No entries') : this.count(lines, 'foldEntriesOne', '1 entry', 'foldEntriesMany', '%d entries');
+                    } else if (1 === $selects.length) {
+                        // One mode: the one chosen, without its "(recommended)".
+                        var picked = $selects.find('option:selected').text().replace(/\s+/g, ' ').replace(/\s*\([^)]*\)\s*$/, '').trim();
+                        if (picked) {
+                            state = picked.slice(0, 60);
+                        }
+                    } else if ($selects.length > 1) {
+                        // Several headers, each a select: how many send something.
+                        var set = $selects.filter(function() {
+                            return -1 === ['', 'unsafe-none', 'disabled', 'off', '0'].indexOf(this.value);
+                        }).length;
+                        u.off = 0 === set;
+                        state = u.off ? this.s('foldAllOff', 'All disabled') : this.s('foldOnOf', '%1$d of %2$d enabled').replace('%1$d', set).replace('%2$d', $selects.length);
+                    }
+                }
+            }
+
+            var visible = function() {
+                return !self.hiddenByPage(this, u.el) && '' !== $.trim($(this).text());
+            };
+            u.errors = $scope.find('.notice-error, .vigilante-notice-error').addBack('.notice-error, .vigilante-notice-error').filter(visible).length;
+            // .vigilante-inline-warning marks a description that warns, painted red
+            // in place (HSTS while the site address is http).
+            u.warnings = $scope.find('.notice-warning, .vigilante-notice-warning, .vigilante-inline-warning').addBack('.notice-warning, .vigilante-notice-warning, .vigilante-inline-warning').filter(visible).length;
+            u.state = state;
+        },
+
+        render: function(u) {
+            // Built node by node with textContent: nothing here is parsed as
+            // HTML, so nothing has to be escaped.
+            var parts = [];
+            if (u.state) {
+                parts.push(['state', u.state]);
+            }
+
+            // Nothing on a group whose section is folded: the section says it.
+            if (!u.parent || u.parent.open) {
+                // An error is something not working: it is said on the heading
+                // of what holds it, open or folded, and on the folded section
+                // that hides its group.
+                var errors = u.open ? u.ownErrors : u.errors;
+                if (errors > 0) {
+                    parts.push(['error', this.count(errors, 'foldErrorOne', '1 error', 'foldErrorMany', '%d errors')]);
+                }
+                // A warning only where folding hides it.
+                if (!u.open && u.warnings > 0) {
+                    parts.push(['warning', this.count(u.warnings, 'foldWarningOne', '1 warning', 'foldWarningMany', '%d warnings')]);
+                }
+            }
+
+            var key = JSON.stringify(parts);
+            if (u.summaryKey === key) {
+                return;
+            }
+            u.summaryKey = key;
+            while (u.summary.firstChild) {
+                u.summary.removeChild(u.summary.firstChild);
+            }
+            parts.forEach(function(part) {
+                var span = document.createElement('span');
+                if ('state' === part[0]) {
+                    span.className = 'vigilante-fold-state';
+                } else {
+                    span.className = 'vigilante-fold-mark vigilante-fold-mark-' + part[0];
+                    var icon = document.createElement('span');
+                    icon.className = 'dashicons dashicons-warning';
+                    icon.setAttribute('aria-hidden', 'true');
+                    span.appendChild(icon);
+                }
+                span.appendChild(document.createTextNode(part[1]));
+                u.summary.appendChild(span);
+            });
+        },
+
+
+        count: function(n, oneKey, oneFallback, manyKey, manyFallback) {
+            return 1 === n ? this.s(oneKey, oneFallback) : this.s(manyKey, manyFallback).replace('%d', n);
+        },
+
+        /** Go to a unit: open it (and its section), scroll and focus its toggle. */
+        go: function(u) {
+            this.reveal(u.heading);
+            // The entry clicked is the one marked, even where the page cannot
+            // scroll its heading up to the top (the last sections of a tab),
+            // until the person scrolls by hand.
+            this.forced = u;
+            this.spy();
+            if (u.heading.scrollIntoView) {
+                u.heading.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+            u.toggle.focus({ preventScroll: true });
+        },
+
+        link: function(u, onDone) {
+            var self = this;
+            var $a = $('<a></a>').attr('href', '#' + u.anchor).text(u.label);
+            if (u.kind === 'group') {
+                $a.addClass('is-group');
+            }
+            $a.append($('<span class="screen-reader-text vigilante-secnav-off"></span>'));
+            $a.append($('<span class="vigilante-secnav-mark"></span>'));
+            $a.on('click', function(e) {
+                e.preventDefault();
+                self.go(u);
+                if (onDone) {
+                    onDone();
+                }
+            });
+            return $a;
+        },
+
+        buildIndex: function() {
+            var self = this;
+            var $content = $('.vigilante-content').first();
+            if (!$content.length) {
+                return;
+            }
+            var title = this.s('foldIndexTitle', 'Sections');
+
+            var $nav = $('<nav class="vigilante-secnav"></nav>').attr('aria-label', title);
+            $nav.append($('<p class="vigilante-secnav-title"></p>').text(title));
+            var $actions = $('<div class="vigilante-secnav-actions"></div>');
+            $('<button type="button" class="vigilante-secnav-action"></button>').text(this.s('foldOpenAll', 'Open all')).on('click', function() { self.setAll(true); }).appendTo($actions);
+            $('<button type="button" class="vigilante-secnav-action"></button>').text(this.s('foldCloseAll', 'Close all')).on('click', function() { self.setAll(false); }).appendTo($actions);
+            $nav.append($actions);
+            this.units.forEach(function(u) {
+                u.$link = self.link(u);
+                $nav.append(u.$link);
+            });
+
+            // The phone form of the same list, as in Visibility.
+            var $details = $('<details class="vigilante-secnav-compact"></details>');
+            $details.append($('<summary></summary>').text(this.s('foldGoTo', 'Go to a section')));
+            var $list = $('<div class="vigilante-secnav-compact-list"></div>');
+            this.units.forEach(function(u) {
+                u.$compactLink = self.link(u, function() { $details.prop('open', false); });
+                $list.append(u.$compactLink);
+            });
+            $details.append($list);
+
+            $content.addClass('has-secnav').prepend($details).prepend($nav);
+            this.$nav = $nav;
+
+            // Scrolling by hand gives the mark back to the spy.
+            $(window).on('wheel touchstart keydown', function() {
+                self.forced = null;
+            });
+
+            var ticking = false;
+            $(window).on('scroll resize', function() {
+                if (!ticking) {
+                    ticking = true;
+                    window.requestAnimationFrame(function() {
+                        ticking = false;
+                        self.spy();
+                    });
+                }
+            });
+        },
+
+        /**
+         * A unit with every switch off is dimmed, as Visibility does with a
+         * section that is off. An error gets a small icon on the entry of what
+         * holds it, once (a warning, nothing).
+         */
+        paintIndex: function() {
+            var self = this;
+            var off = this.s('foldSectionOff', 'Switched off');
+            this.units.forEach(function(u) {
+                var mark = u.ownErrors > 0 ? self.count(u.ownErrors, 'foldErrorOne', '1 error', 'foldErrorMany', '%d errors') : '';
+                [u.$link, u.$compactLink].forEach(function($a) {
+                    if (!$a) {
+                        return;
+                    }
+                    $a.toggleClass('is-off', u.off);
+                    if (u.off) {
+                        $a.attr('title', off);
+                    } else {
+                        $a.removeAttr('title');
+                    }
+                    $a.find('.vigilante-secnav-off').text(u.off ? ' (' + off + ')' : '');
+                    var holder = $a.find('.vigilante-secnav-mark')[0];
+                    if (holder && holder.getAttribute('data-mark') !== mark) {
+                        holder.setAttribute('data-mark', mark);
+                        while (holder.firstChild) {
+                            holder.removeChild(holder.firstChild);
+                        }
+                        if (mark) {
+                            var icon = document.createElement('span');
+                            icon.className = 'dashicons dashicons-warning';
+                            icon.setAttribute('aria-hidden', 'true');
+                            var sr = document.createElement('span');
+                            sr.className = 'screen-reader-text';
+                            sr.textContent = mark;
+                            holder.appendChild(icon);
+                            holder.appendChild(sr);
+                        }
+                    }
+                });
+            });
+        },
+
+        /**
+         * Mark one entry, the section or group being read. The one clicked,
+         * until the person scrolls by hand. At the top of the page, or on a
+         * page too short to scroll (every section folded), the first one,
+         * which is where the tab starts. Scrolling, the last heading that went
+         * past the top of the window; and at the very end of the page, where
+         * the last headings can never get there, the last one in view.
+         */
+        spy: function() {
+            if (!this.$nav) {
+                return;
+            }
+            var here = this.forced || null;
+            if (!here) {
+                var height = window.innerHeight;
+                var doc = document.documentElement;
+                var scrolled = doc.scrollHeight - height > 2 && window.scrollY > 2;
+                var atEnd = scrolled && window.scrollY + height >= doc.scrollHeight - 2;
+                this.units.forEach(function(u) {
+                    if (!u.heading.getClientRects().length) {
+                        return;
+                    }
+                    if (!scrolled) {
+                        here = here || u;
+                        return;
+                    }
+                    var top = u.heading.getBoundingClientRect().top;
+                    if (atEnd ? top < height : (top <= 120 || !here)) {
+                        here = u;
+                    }
+                });
+            }
+            this.units.forEach(function(u) {
+                if (!u.$link) {
+                    return;
+                }
+                var is = u === here;
+                u.$link.toggleClass('is-here', is);
+                if (is) {
+                    u.$link.attr('aria-current', 'true');
+                } else {
+                    u.$link.removeAttr('aria-current');
+                }
+            });
+        },
+
+        /** Open whatever folded unit holds an element, so a link can land on it. */
+        reveal: function(el) {
+            if (!el || !this.units.length) {
+                return;
+            }
+            var self = this;
+            var changed = false;
+            this.units.forEach(function(u) {
+                var holds = u.heading === el || $.contains(u.el, el) || u.members.some(function(m) {
+                    return m === el || $.contains(m, el);
+                });
+                if (holds && !u.open) {
+                    self.setOpen(u, true, true);
+                    changed = true;
+                }
+            });
+            if (changed) {
+                this.paintAll();
+            }
+        }
+    };
+
+    /* ---------------------------------------------------------------------
+     * Disclosures that remember (3.0.12)
+     *
+     * The rows of the self-protection box and Security Check (its detailed
+     * breakdown and each category) open and close as before; this only
+     * remembers it in this browser, like the folding sections. Without
+     * JavaScript they still work, as plain details.
+     *
+     * A critical row of the self-protection box is left as the page sends it,
+     * every time: what needs doing now is never hidden by a choice made
+     * before (the rule of the folding sections for an error). A row is
+     * remembered by what it says (title, count, severity), so a different
+     * finding starts as the page sends it.
+     * ------------------------------------------------------------------ */
+    var VigilanteRemember = {
+
+        get: function(key) {
+            try {
+                return window.localStorage.getItem(key);
+            } catch (e) {
+                return null;
+            }
+        },
+
+        set: function(key, value) {
+            try {
+                window.localStorage.setItem(key, value);
+            } catch (e) { /* private mode: it just is not remembered */ }
+        },
+
+        init: function() {
+            var self = this;
+
+            $('details.vigilante-self-case').each(function() {
+                if ($(this).hasClass('vigilante-self-case--critical')) {
+                    return;
+                }
+                var summary = $(this).children('summary').text().replace(/\s+/g, ' ').trim();
+                var key = 'vigilanteSelfCase:' + VigilanteFold.slug(summary) + ':' + summary.length;
+                var stored = self.get(key);
+                if ('open' === stored) {
+                    this.open = true;
+                } else if ('closed' === stored) {
+                    this.open = false;
+                }
+                $(this).on('toggle', function() {
+                    self.set(key, this.open ? 'open' : 'closed');
+                });
+            });
+
+            $('details.vigilante-analyzer-category[data-category]').each(function() {
+                var key = 'vigilanteAnalyzerCategory:' + $(this).attr('data-category');
+                var stored = self.get(key);
+                if ('open' === stored) {
+                    this.open = true;
+                } else if ('closed' === stored) {
+                    this.open = false;
+                }
+                $(this).on('toggle', function() {
+                    self.set(key, this.open ? 'open' : 'closed');
+                });
+            });
+        }
+    };
+
+    /* ---------------------------------------------------------------------
      * Security Analyzer (Dashboard widget) — v2.1.0
      * ------------------------------------------------------------------ */
 
@@ -3424,6 +4839,15 @@
         init: function() {
             this.$root = $('#vigilante-analyzer');
             if (!this.$root.length) {
+                // The network admin of a migrated network has only the weekly
+                // settings, in Network sites (G15 of 3.1.0), saved the same way.
+                var $networkWeekly = $('#vigilante-section-network-weekly');
+                if ($networkWeekly.length) {
+                    this.$root = $networkWeekly;
+                    $(document).on('change',
+                        '.vigilante-analyzer-weekly input[type="checkbox"]',
+                        this.handleSettingsChange.bind(this));
+                }
                 // Widget not present on this page — still run hash focus in case a fix link was followed.
                 this.hashFocusFlash();
                 return;
@@ -3439,6 +4863,11 @@
             $(document).on('change',
                 '.vigilante-analyzer-weekly input[type="checkbox"]',
                 this.handleSettingsChange.bind(this));
+
+            // Open as it was left last time in this browser.
+            if ('open' === VigilanteRemember.get('vigilanteAnalyzerDetails')) {
+                this.expandDetails(true);
+            }
 
             // Pulse the row we landed on if we came from a fix link.
             this.hashFocusFlash();
@@ -3529,16 +4958,16 @@
 
         /**
          * Map a 0-100 score percentage to a quality tag {label, slug}, mirroring
-         * Vigilante_Admin::analyzer_quality_tag() in PHP.
+         * Vigilante_SA_Helpers::grade_for_score() in PHP: A only at 100, B from
+         * 85, C from 70, D from 50, E below. Change one, change the other.
          */
         qualityTag: function(pct) {
             pct = Math.max(0, Math.min(100, parseInt(pct, 10) || 0));
             var s = vigilanteAdmin.strings || {};
-            // "Excellent" is reserved for a perfect score — a single missing point drops to Good.
             if (pct === 100) { return { label: s.analyzerQualityExcellent || 'Excellent', slug: 'a' }; }
-            if (pct >= 70)   { return { label: s.analyzerQualityGood      || 'Good',      slug: 'b' }; }
-            if (pct >= 50)   { return { label: s.analyzerQualityFair      || 'Fair',      slug: 'c' }; }
-            if (pct >= 30)   { return { label: s.analyzerQualityPoor      || 'Poor',      slug: 'd' }; }
+            if (pct >= 85)   { return { label: s.analyzerQualityGood      || 'Good',      slug: 'b' }; }
+            if (pct >= 70)   { return { label: s.analyzerQualityFair      || 'Fair',      slug: 'c' }; }
+            if (pct >= 50)   { return { label: s.analyzerQualityPoor      || 'Poor',      slug: 'd' }; }
             return { label: s.analyzerQualityCritical || 'Critical', slug: 'e' };
         },
 
@@ -3547,7 +4976,7 @@
          */
         setQualityClass: function($el, baseClass, slug) {
             $el.removeClass(function(i, cls) {
-                return (cls.match(new RegExp('(^|\\s)' + baseClass + '-[abcde](?=\\s|$)', 'g')) || []).join(' ');
+                return (cls.match(new RegExp('(^|\\s)' + baseClass + '-(?:[abcde]|info)(?=\\s|$)', 'g')) || []).join(' ');
             });
             $el.addClass(baseClass + '-' + slug);
         },
@@ -3567,6 +4996,18 @@
                 $root.find('[data-role="pass"]').text(report.counts.pass || 0);
                 $root.find('[data-role="warn"]').text(report.counts.warn || 0);
                 $root.find('[data-role="fail"]').text(report.counts.fail || 0);
+
+                // Left out of the score, so it is said: shown only when there is any.
+                var skipped = parseInt(report.counts.skip, 10) || 0;
+                $root.find('[data-role="skip"]').text(skipped);
+                $root.find('[data-role="skip-wrap"]').prop('hidden', skipped < 1);
+            }
+
+            // The note that says the score comes from an earlier scan, capped
+            // by what self-protection found then, goes once a new scan is not
+            // capped: it asks for a new scan, and it stayed after running it.
+            if (report.categories && report.capped_by !== 'self_integrity') {
+                $root.find('.vigilante-analyzer-capped[data-why="stored"]').remove();
             }
 
             // Main score circle + quality tag.
@@ -3612,6 +5053,9 @@
                     '<span class="dashicons dashicons-clock" aria-hidden="true"></span>'
                     + this.esc(justNow)
                 );
+                // A scan just ran, so the weekly check of this site is no
+                // longer late (3.1.0).
+                $root.find('[data-role="overdue"]').remove();
             }
 
             // Per-category rows: quality pill, state counts, score, bar, and check rows.
@@ -3630,20 +5074,58 @@
                         var max    = parseInt(cat.max, 10) || 0;
                         var pct    = max > 0 ? Math.round((earned / max) * 100) : 0;
                         var cq     = self.qualityTag(pct);
+                        var ran    = Array.isArray(cat.checks) && cat.checks.length > 0;
+
+                        // Checks ran and none of them could be scored: not a zero.
+                        if (ran && max === 0) {
+                            cq = {
+                                label: (vigilanteAdmin.strings && vigilanteAdmin.strings.analyzerNotMeasured) || 'Not measured',
+                                slug: 'info'
+                            };
+                        }
 
                         $cat.find('[data-role="earned"]').text(earned);
+                        // The server adds the maximum up from the checks that
+                        // scored, so it changes from one scan to the next.
+                        if (ran) {
+                            $cat.find('[data-role="max"]').text(max);
+                        }
 
                         var $catQuality = $cat.find('[data-role="category-quality"]');
                         if ($catQuality.length) {
                             self.setQualityClass($catQuality, 'vigilante-analyzer-quality', cq.slug);
-                            $catQuality.text(cq.label);
+                            // Update only the label span; the pill also contains the
+                            // "X/Y tests" counter so a blanket .text() would wipe it.
+                            var $label = $catQuality.find('[data-role="category-quality-label"]');
+                            if ($label.length) {
+                                $label.text(cq.label);
+                            } else {
+                                $catQuality.text(cq.label);
+                            }
+                        }
+
+                        // "X/Y tests" inside the pill. Total is everything that
+                        // scores (pass + warn + fail), info/skip are excluded
+                        // because they don't move the category score.
+                        var $tests = $cat.find('[data-role="category-tests"]');
+                        if ($tests.length) {
+                            var passed = parseInt(counts.pass, 10) || 0;
+                            var total  = passed
+                                       + (parseInt(counts.warn, 10) || 0)
+                                       + (parseInt(counts.fail, 10) || 0);
+                            var tpl = (vigilanteAdmin.strings && vigilanteAdmin.strings.testsCounter)
+                                      || '%1$d/%2$d tests';
+                            $tests.text(tpl.replace('%1$d', passed).replace('%2$d', total));
+                            $tests.attr('data-passed', passed);
+                            $tests.attr('data-total', total);
                         }
 
                         // Progress bar (width + quality color).
                         var $bar = $cat.find('[data-role="category-bar"]');
                         if ($bar.length) {
                             $bar.css('width', pct + '%');
-                            self.setQualityClass($bar, 'vigilante-analyzer-category-bar-fill', cq.slug);
+                            // Two hyphens before the slug, as the stylesheet and the server write it.
+                            self.setQualityClass($bar, 'vigilante-analyzer-category-bar-fill-', cq.slug);
                         }
                     }
 
@@ -3703,8 +5185,8 @@
                     $chip = $(
                         '<span class="vigilante-analyzer-category-state vigilante-analyzer-category-state--'
                         + state + '" title="' + this.escAttr(title) + '">'
-                        + '<span class="dashicons dashicons-' + iconMap[state] + '" aria-hidden="true"></span>'
                         + '<span data-role="state-' + state + '">0</span>'
+                        + '<span class="dashicons dashicons-' + iconMap[state] + '" aria-hidden="true"></span>'
                         + '</span>'
                     );
                     // Keep order: pass → warn → fail → info.
@@ -3821,6 +5303,8 @@
             var $btn = $(e.currentTarget);
             var expanded = $btn.attr('aria-expanded') === 'true';
             this.expandDetails(!expanded);
+            // Remembered in this browser (3.0.12), like the folding sections.
+            VigilanteRemember.set('vigilanteAnalyzerDetails', expanded ? 'closed' : 'open');
         },
 
         expandDetails: function(expand) {
@@ -3989,16 +5473,23 @@
         },
 
         /**
-         * When landing on a fix link (#field-* or #vigilante-section-*),
-         * scroll smoothly and flash-highlight the target.
+         * When landing on a fix link (#field-*, #vigilante-section-* or any
+         * other #vigilante-* target), scroll smoothly and flash-highlight it.
+         *
+         * The pattern used to name the two families literally, which left the
+         * one anchor that follows neither out in the cold: the weekly report
+         * email links to #vigilante-analyzer, so that link landed on the
+         * dashboard with no scroll and no flash. Widened in 2.11.1 to the
+         * whole vigilante- prefix, which is still narrow enough that a hash
+         * written by anything else on the page cannot reach the selector.
          */
         hashFocusFlash: function() {
             var hash = window.location.hash;
             if (!hash || hash.length < 2) {
                 return;
             }
-            // Accept both section anchors and field anchors.
-            if (!/^#(?:field-|vigilante-section-)/.test(hash)) {
+            // Accept field anchors and every anchor the plugin owns.
+            if (!/^#(?:field-|vigilante-)/.test(hash)) {
                 return;
             }
 
@@ -4011,6 +5502,10 @@
                     return;
                 }
 
+                // A folded section or group that holds the target opens
+                // first (3.0.12): scrolling to something hidden goes nowhere.
+                VigilanteFold.reveal($target[0]);
+
                 // Scroll to it smoothly.
                 if ('scrollIntoView' in $target[0]) {
                     $target[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -4022,6 +5517,16 @@
                 setTimeout(function() {
                     $target.removeClass('vigilante-focus-flash');
                 }, 1800);
+
+                // And once more when everything has loaded: anything that
+                // changes height above the target (images, notices, the admin
+                // bar on a narrow screen) moves it after the first scroll, and
+                // then the link looks like it only opened the tab.
+                $(window).one('load', function() {
+                    if ($target[0] && 'scrollIntoView' in $target[0]) {
+                        $target[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }
+                });
             }, 150);
         },
 
@@ -4044,10 +5549,99 @@
     // Initialize on document ready
     $(document).ready(function() {
         Vigilante_Admin.init();
+        VigilanteFold.init();
+        VigilanteRemember.init();
         Vigilante_Admin.initPasswordReset();
         Vigilante_Admin.initUserApproval();
         Vigilante_Admin.initSessionManagement();
         VigilanteAnalyzer.init();
+
+        // Shared "Send test email" button (Notification settings, File Integrity, Audit Alerts).
+        $(document).on('click', '.vigilante-test-email-btn', function(e) {
+            e.preventDefault();
+            var $btn = $(this);
+            var $result = $btn.siblings('.vigilante-test-email-result');
+            var original = $btn.data('original-text') || $btn.text();
+            $btn.prop('disabled', true).text(vigilanteAdmin.strings.sendingTest || 'Sending...');
+            $result.text('').css('color', '');
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: 'vigilante_send_test_email',
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response && response.success) {
+                        $result.css('color', '#00a32a').text((response.data && response.data.message) || '');
+                    } else {
+                        $result.css('color', '#d63638').text((response && response.data && response.data.message) || vigilanteAdmin.strings.error);
+                    }
+                },
+                error: function() {
+                    $result.css('color', '#d63638').text(vigilanteAdmin.strings.error);
+                },
+                complete: function() {
+                    $btn.prop('disabled', false).text(original);
+                }
+            });
+        });
+    });
+
+    /**
+     * Security Headers settings recovery (2.10.0).
+     *
+     * Both buttons are disabled together while the request is in flight, so a
+     * second click cannot fire a second restore. The page reloads afterwards
+     * because the whole tab is rendered from the settings that just changed.
+     */
+    $(function() {
+        var SELECTOR = '#vigilante-recovery-restore, #vigilante-recovery-dismiss';
+
+        function recoveryRun(action) {
+            $(SELECTOR).prop('disabled', true);
+
+            $.ajax({
+                url: vigilanteAdmin.ajaxUrl,
+                type: 'POST',
+                data: {
+                    action: action,
+                    nonce: vigilanteAdmin.nonce
+                },
+                success: function(response) {
+                    if (response.success) {
+                        Vigilante_Admin.showNotice('success', response.data);
+                        setTimeout(function() {
+                            location.reload();
+                        }, 1200);
+                        return;
+                    }
+
+                    Vigilante_Admin.showNotice('error', response.data);
+                    $(SELECTOR).prop('disabled', false);
+                },
+                error: function() {
+                    Vigilante_Admin.showNotice('error', vigilanteAdmin.strings.error);
+                    $(SELECTOR).prop('disabled', false);
+                }
+            });
+        }
+
+        $(document).on('click', '#vigilante-recovery-restore', function(e) {
+            e.preventDefault();
+            recoveryRun('vigilante_headers_recovery_restore');
+        });
+
+        $(document).on('click', '#vigilante-recovery-dismiss', function(e) {
+            e.preventDefault();
+            recoveryRun('vigilante_headers_recovery_dismiss');
+        });
+
+        $(document).on('click', '#vigilante-recovery-undo', function(e) {
+            e.preventDefault();
+            $(this).prop('disabled', true);
+            recoveryRun('vigilante_headers_recovery_undo');
+        });
     });
 
 })(jQuery);

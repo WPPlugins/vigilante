@@ -187,7 +187,7 @@ class Vigilante_SA_Category_SSL {
         $response = Vigilante_SA_Helpers::get( $http_url, array( 'redirection' => 0 ) );
 
         if ( is_wp_error( $response ) ) {
-            $args['detail'] = __( 'Could not probe the HTTP version of the site (firewall may be blocking self-requests).', 'vigilante' );
+            $args['detail'] = Vigilante_SA_Helpers::with_challenge( __( 'Could not probe the HTTP version of the site (firewall may be blocking self-requests).', 'vigilante' ) );
             return Vigilante_SA_Check_Result::skip( $args );
         }
 
@@ -246,11 +246,14 @@ class Vigilante_SA_Category_SSL {
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'headers', 'vigilante-section-headers-main' ),
         );
 
-        $fix_setting = (int) $this->settings->get_option( 'security_headers', 'fix_mixed_content', 0 );
+        // The fix is applied by the HTTPS enforcer, which only loads with the
+        // Security Headers module on.
+        $fix_setting = (int) ( $this->settings->is_module_enabled( 'security_headers' )
+            && $this->settings->get_option( 'security_headers', 'fix_mixed_content', 0 ) );
         $probe       = Vigilante_SA_Helpers::probe_home();
 
         if ( null === $probe ) {
-            $args['detail'] = __( 'Could not fetch the homepage to scan for insecure resources.', 'vigilante' );
+            $args['detail'] = Vigilante_SA_Helpers::with_challenge( __( 'Could not fetch the homepage to scan for insecure resources.', 'vigilante' ), true );
             return Vigilante_SA_Check_Result::skip( $args );
         }
 
@@ -260,19 +263,59 @@ class Vigilante_SA_Category_SSL {
             return Vigilante_SA_Check_Result::skip( $args );
         }
 
+        // Only count references the browser actually loads as subresources.
+        // A plain <a href="http://..."> is a navigation, not mixed content: the
+        // browser does not flag it and nothing insecure is pulled into the page.
+        // Counting every href made ordinary outbound links to http:// sites read
+        // as insecure content, which is a false positive users cannot act on.
         $matches = array();
-        preg_match_all( '#(src|href)=["\']http://[^"\']+["\']#i', $probe['body'], $matches );
+        preg_match_all( '#src=["\']http://[^"\']+["\']#i', $probe['body'], $matches );
         $count = isset( $matches[0] ) ? count( $matches[0] ) : 0;
+
+        // <link> only counts when its rel actually fetches something. Values like
+        // canonical, alternate, pingback or EditURI are metadata, not subresources.
+        $link_tags = array();
+        preg_match_all( '#<link\b[^>]*>#i', $probe['body'], $link_tags );
+        foreach ( $link_tags[0] as $link_tag ) {
+            if ( ! preg_match( '#href=["\']http://#i', $link_tag ) ) {
+                continue;
+            }
+            if ( preg_match( '#rel=["\'][^"\']*\b(stylesheet|preload|modulepreload|prefetch|preconnect|icon|manifest)\b#i', $link_tag ) ) {
+                $count++;
+            }
+        }
+
+        // An enforced CSP with upgrade-insecure-requests makes the browser
+        // load every subrequest over HTTPS (external references included),
+        // so remaining http:// strings in the HTML are not mixed content in
+        // practice. Measured on the live response, not on settings: a CDN
+        // that strips the header must not count as protected. Report-Only
+        // policies do not upgrade, hence only the enforced header counts.
+        $csp_header = isset( $probe['headers']['content-security-policy'] ) ? $probe['headers']['content-security-policy'] : '';
+        if ( is_array( $csp_header ) ) {
+            $csp_header = implode( ', ', $csp_header );
+        }
+        $upgrades = ( false !== stripos( (string) $csp_header, 'upgrade-insecure-requests' ) );
 
         $args['data'] = array(
             'insecure_refs'      => $count,
             'fix_setting_active' => (bool) $fix_setting,
+            'csp_upgrades'       => $upgrades,
         );
 
         if ( 0 === $count ) {
             $args['detail'] = $fix_setting
                 ? __( 'No insecure references in the homepage HTML; mixed-content fix is enabled in settings.', 'vigilante' )
                 : __( 'No insecure references found in the homepage HTML.', 'vigilante' );
+            return Vigilante_SA_Check_Result::pass( $args );
+        }
+
+        if ( $upgrades ) {
+            $args['detail'] = sprintf(
+                /* translators: %d: number of insecure references */
+                __( '%d http:// references in the HTML, but the response sends a CSP upgrade-insecure-requests directive, so browsers load them over HTTPS.', 'vigilante' ),
+                $count
+            );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 

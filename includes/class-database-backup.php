@@ -12,8 +12,6 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 
-// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-
 /**
  * Class Vigilante_Database_Backup
  *
@@ -74,6 +72,7 @@ class Vigilante_Database_Backup {
         );
 
         // Get all tables that match the current prefix
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- %i placeholder requires WP 6.2+, and the sniff reports inside the multiline prepare().
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         $all_tables = $this->wpdb->get_results(
             $this->wpdb->prepare(
@@ -81,6 +80,7 @@ class Vigilante_Database_Backup {
                 $this->wpdb->esc_like( $prefix ) . '%'
             )
         );
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
         if ( ! $all_tables ) {
             return $tables;
@@ -186,15 +186,25 @@ class Vigilante_Database_Backup {
             return new WP_Error( 'dir_error', __( 'Cannot create temporary directory.', 'vigilante' ) );
         }
 
-        // Protect temp directory
+        // Protect temp directory: deny rule (Apache/LiteSpeed) plus an index so
+        // it cannot be listed. The unguessable filename below is the real guard
+        // on servers that ignore .htaccess.
         $htaccess_path = $temp_dir . '.htaccess';
         if ( ! file_exists( $htaccess_path ) ) {
-            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- writing a protective deny rule, not user input.
             file_put_contents( $htaccess_path, "Deny from all\n" );
         }
+        $index_path = $temp_dir . 'index.php';
+        if ( ! file_exists( $index_path ) ) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- writing a silence-is-golden index, not user input.
+            file_put_contents( $index_path, "<?php\n// Silence is golden.\n" );
+        }
 
+        // Random suffix so the archive cannot be fetched by guessing the
+        // timestamp if it is ever left behind on a server that serves uploads.
+        $token        = wp_generate_password( 20, false );
         $sql_filename = 'vigilante-db-backup-' . gmdate( 'Y-m-d-His' ) . '.sql';
-        $zip_filename = 'vigilante-db-backup-' . gmdate( 'Y-m-d-His' ) . '.zip';
+        $zip_filename = 'vigilante-db-backup-' . gmdate( 'Y-m-d-His' ) . '-' . $token . '.zip';
         $zip_path     = $temp_dir . $zip_filename;
 
         $zip = new ZipArchive();
@@ -281,6 +291,7 @@ class Vigilante_Database_Backup {
      * @return string|WP_Error SQL for the table.
      */
     private function dump_table( $table_name ) {
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- %i placeholder requires WP 6.2+, and the sniff reports inside the multiline prepare().
         $sql = '';
         $sql .= "-- ----------------------------------------------------------\n";
         $sql .= '-- Table: ' . $table_name . "\n";
@@ -365,6 +376,7 @@ class Vigilante_Database_Backup {
 
             $sql .= "UNLOCK TABLES;\n";
         }
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
         $sql .= "\n";
 
@@ -379,6 +391,7 @@ class Vigilante_Database_Backup {
     private function get_valid_table_names() {
         $prefix = $this->wpdb->prefix;
 
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- %i placeholder requires WP 6.2+, and the sniff reports inside the multiline prepare().
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
         $results = $this->wpdb->get_col(
             $this->wpdb->prepare(
@@ -386,6 +399,7 @@ class Vigilante_Database_Backup {
                 $this->wpdb->esc_like( $prefix ) . '%'
             )
         );
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
 
         return $results ? $results : array();
     }

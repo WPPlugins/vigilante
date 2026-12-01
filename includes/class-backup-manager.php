@@ -2,7 +2,9 @@
 /**
  * Backup Manager Class
  *
- * Handles backup and restoration of files and settings
+ * Builds the downloadable archive of the configuration files, and cleans up
+ * the copies of those files that earlier versions kept: on disk under the web
+ * root until 2.7.0, and in the options table until 2.11.6.
  *
  * @package Vigilante
  */
@@ -15,26 +17,51 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Class Vigilante_Backup_Manager
  *
- * Manages file backups for security modifications
+ * Configuration file archive and cleanup of stored copies.
  */
 class Vigilante_Backup_Manager {
 
     /**
-     * Backup directory path
+     * Option recording that the stored copies are gone
+     *
+     * 1 once this site is clean, 2 once the walk over the network has finished
+     * as well, so the site stops asking the network. Autoloaded, because it is
+     * read on every request.
+     *
+     * @since 2.11.6
+     */
+    const COPIES_PURGED_OPTION = 'vigilante_config_copies_purged';
+
+    /**
+     * Network option holding the last site the walk cleaned, or 'done'
+     *
+     * @since 2.11.6
+     */
+    const COPIES_SWEEP_OPTION = 'vigilante_config_copies_sweep';
+
+    /**
+     * Sites the walk cleans per request
+     *
+     * @since 2.11.6
+     */
+    const COPIES_SWEEP_BATCH = 50;
+
+    /**
+     * Lock that keeps two requests from walking the network at once
+     *
+     * @since 2.11.8
+     */
+    const COPIES_SWEEP_LOCK = 'vigilante_config_copies_sweep_lock';
+
+    /**
+     * Legacy on-disk backup directory (kept only to clean it up on upgrade).
      *
      * @var string
      */
     private $backup_dir;
 
     /**
-     * Maximum number of backups to keep
-     *
-     * @var int
-     */
-    private $max_backups = 5;
-
-    /**
-     * Files to backup
+     * Configuration files the archive carries
      *
      * @var array
      */
@@ -56,299 +83,149 @@ class Vigilante_Backup_Manager {
             'htaccess' => array(
                 'source' => ABSPATH . '.htaccess',
                 'name'   => 'htaccess',
-                'ext'    => '.txt',
             ),
             'wpconfig' => array(
                 'source' => ABSPATH . 'wp-config.php',
                 'name'   => 'wpconfig',
-                'ext'    => '.php.txt',
             ),
             'robots' => array(
                 'source' => ABSPATH . 'robots.txt',
                 'name'   => 'robots',
-                'ext'    => '.txt',
             ),
         );
     }
 
     /**
-     * Create backups of all important files
+     * Delete the copies of the configuration files kept in this site's options
      *
-     * @return true|WP_Error True on success, WP_Error on failure.
-     */
-    public function create_backups() {
-        // Create backup directory if it doesn't exist
-        if ( ! $this->ensure_backup_directory() ) {
-            return new WP_Error(
-                'backup_dir_failed',
-                __( 'Could not create backup directory. Check permissions.', 'vigilante' )
-            );
-        }
-
-        $timestamp = gmdate( 'Y-m-d_H-i-s' );
-        $backup_info = array();
-        $errors = array();
-
-        foreach ( $this->backup_files as $key => $file ) {
-            if ( file_exists( $file['source'] ) ) {
-                $backup_path = $this->backup_dir . $file['name'] . '_' . $timestamp . $file['ext'];
-                
-                if ( copy( $file['source'], $backup_path ) ) {
-                    $backup_info[ $key ] = array(
-                        'path' => $backup_path,
-                        'hash' => md5_file( $backup_path ),
-                        'size' => filesize( $file['source'] ),
-                        'time' => time(),
-                    );
-                } else {
-                    $errors[] = sprintf(
-                        /* translators: %s: File name */
-                        __( 'Failed to backup %s', 'vigilante' ),
-                        basename( $file['source'] )
-                    );
-                }
-            } else {
-                // Mark as non-existent (important for restoration)
-                $backup_info[ $key ] = array(
-                    'path'   => '',
-                    'exists' => false,
-                    'time'   => time(),
-                );
-            }
-        }
-
-        if ( ! empty( $errors ) ) {
-            return new WP_Error( 'backup_partial', implode( ', ', $errors ) );
-        }
-
-        // Save backup metadata
-        $backup_info['timestamp'] = $timestamp;
-        update_option( 'vigilante_backup_timestamp', $timestamp );
-        update_option( 'vigilante_backup_info_' . $timestamp, $backup_info );
-
-        // Cleanup old backups
-        $this->cleanup_old_backups();
-
-        return true;
-    }
-
-    /**
-     * Restore files from backup
+     * Until 2.11.6 activating Vigilant copied wp-config.php, .htaccess and
+     * robots.txt into vigilante_backup_info_<date>, up to five of them, and
+     * writing the constants block kept one more copy of wp-config.php in
+     * vigilante_wpconfig_backup. Nothing read them back: the method that
+     * restored the files had no caller. wp-config.php carries the database
+     * password and the authentication keys and salts, so every copy put them in
+     * the options table, within reach of anyone who can read the database or a
+     * dump of it. 2.7.0 moved the copies there from files under the web root,
+     * which changed where they lived and not whether they should exist.
      *
-     * @param string $timestamp Optional specific timestamp to restore.
-     * @return true|WP_Error
+     * @since 2.11.6
      */
-    public function restore_backups( $timestamp = '' ) {
-        if ( empty( $timestamp ) ) {
-            $timestamp = get_option( 'vigilante_backup_timestamp' );
-        }
-
-        if ( empty( $timestamp ) ) {
-            return new WP_Error(
-                'no_backup',
-                __( 'No backup found to restore.', 'vigilante' )
-            );
-        }
-
-        $backup_info = get_option( 'vigilante_backup_info_' . $timestamp );
-
-        if ( empty( $backup_info ) ) {
-            return new WP_Error(
-                'backup_info_missing',
-                __( 'Backup information not found.', 'vigilante' )
-            );
-        }
-
-        $errors = array();
-
-        foreach ( $this->backup_files as $key => $file ) {
-            if ( ! isset( $backup_info[ $key ] ) ) {
-                continue;
-            }
-
-            $info = $backup_info[ $key ];
-
-            // If file didn't exist originally, delete it
-            if ( isset( $info['exists'] ) && false === $info['exists'] ) {
-                if ( file_exists( $file['source'] ) ) {
-                    wp_delete_file( $file['source'] );
-                }
-                continue;
-            }
-
-            // Restore from backup
-            if ( ! empty( $info['path'] ) && file_exists( $info['path'] ) ) {
-                // Verify hash
-                if ( isset( $info['hash'] ) && md5_file( $info['path'] ) !== $info['hash'] ) {
-                    $errors[] = sprintf(
-                        /* translators: %s: File name */
-                        __( 'Backup integrity check failed for %s', 'vigilante' ),
-                        $file['name']
-                    );
-                    continue;
-                }
-
-                if ( ! copy( $info['path'], $file['source'] ) ) {
-                    $errors[] = sprintf(
-                        /* translators: %s: File name */
-                        __( 'Failed to restore %s', 'vigilante' ),
-                        basename( $file['source'] )
-                    );
-                }
-            }
-        }
-
-        if ( ! empty( $errors ) ) {
-            return new WP_Error( 'restore_partial', implode( ', ', $errors ) );
-        }
-
-        return true;
-    }
-
-    /**
-     * Ensure backup directory exists and is secure
-     *
-     * @return bool
-     */
-    private function ensure_backup_directory() {
-        if ( ! file_exists( $this->backup_dir ) ) {
-            if ( ! wp_mkdir_p( $this->backup_dir ) ) {
-                return false;
-            }
-        }
-
-        // Add security files
-        $this->add_security_files();
-
-        // Initialize WP_Filesystem
-        global $wp_filesystem;
-        if ( ! function_exists( 'WP_Filesystem' ) ) {
-            require_once ABSPATH . 'wp-admin/includes/file.php';
-        }
-        WP_Filesystem();
-
-        if ( ! $wp_filesystem ) {
-            return false;
-        }
-
-        return $wp_filesystem->is_dir( $this->backup_dir ) && $wp_filesystem->is_writable( $this->backup_dir );
-    }
-
-    /**
-     * Add security files to backup directory
-     */
-    private function add_security_files() {
-        // index.php to prevent directory listing
-        $index_path = $this->backup_dir . 'index.php';
-        if ( ! file_exists( $index_path ) ) {
-            file_put_contents( $index_path, "<?php\n// Silence is golden.\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
-        }
-
-        // .htaccess to deny access
-        $htaccess_path = $this->backup_dir . '.htaccess';
-        if ( ! file_exists( $htaccess_path ) ) {
-            $htaccess_content = "# Deny all access\n";
-            $htaccess_content .= "<IfModule mod_authz_core.c>\n";
-            $htaccess_content .= "    Require all denied\n";
-            $htaccess_content .= "</IfModule>\n";
-            $htaccess_content .= "<IfModule !mod_authz_core.c>\n";
-            $htaccess_content .= "    Order deny,allow\n";
-            $htaccess_content .= "    Deny from all\n";
-            $htaccess_content .= "</IfModule>\n";
-            file_put_contents( $htaccess_path, $htaccess_content ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
-        }
-    }
-
-    /**
-     * Cleanup old backups keeping only the most recent
-     */
-    private function cleanup_old_backups() {
-        $settings = new Vigilante_Settings();
-        $backup_settings = $settings->get_section( 'backup' );
-        $this->max_backups = isset( $backup_settings['max_backups'] ) ? absint( $backup_settings['max_backups'] ) : 5;
-
-        // Get all backup timestamps
+    public static function purge_stored_copies() {
         global $wpdb;
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $backup_options = $wpdb->get_col(
-            "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE 'vigilante_backup_info_%' ORDER BY option_name DESC"
-        );
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- one-off cleanup of our own dated option names, which the options API cannot list.
+        $names = $wpdb->get_col( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE 'vigilante\\_backup\\_info\\_%'" );
 
-        // Keep only max_backups
-        if ( count( $backup_options ) > $this->max_backups ) {
-            $to_delete = array_slice( $backup_options, $this->max_backups );
+        foreach ( (array) $names as $name ) {
+            delete_option( $name );
+        }
 
-            foreach ( $to_delete as $option_name ) {
-                $timestamp = str_replace( 'vigilante_backup_info_', '', $option_name );
-                $this->delete_backup( $timestamp );
+        delete_option( 'vigilante_backup_timestamp' );
+        delete_option( 'vigilante_wpconfig_backup' );
+    }
+
+    /**
+     * Run purge_stored_copies() once on this site, and once over the network
+     *
+     * The walk exists for the sites where Vigilant no longer runs: a copy made
+     * by a per-site activation stays in that site's options after the plugin is
+     * deactivated there, and nothing on that site would ever clean it. It
+     * advances one batch of sites per request, from whichever site runs
+     * Vigilant, remembers the last site it cleaned, and only visits this
+     * network.
+     *
+     * @since 2.11.6
+     */
+    public static function maybe_purge_stored_copies() {
+        $state = (int) get_option( self::COPIES_PURGED_OPTION, 0 );
+
+        if ( $state >= 2 ) {
+            return;
+        }
+
+        if ( $state < 1 ) {
+            self::purge_stored_copies();
+            update_option( self::COPIES_PURGED_OPTION, 1, true );
+        }
+
+        if ( ! is_multisite() ) {
+            update_option( self::COPIES_PURGED_OPTION, 2, true );
+            return;
+        }
+
+        if ( 'done' !== get_site_option( self::COPIES_SWEEP_OPTION, 0 ) ) {
+            /*
+             * One request walks at a time. Right after an update every request
+             * gets here, and until 2.11.8 each of them repeated the same batch of
+             * sites. The lock lives in the options table of the main site, which
+             * every site of the network reaches the same way.
+             */
+            switch_to_blog( get_main_site_id() );
+            $locked = Vigilante_Settings::acquire_option_lock( self::COPIES_SWEEP_LOCK, MINUTE_IN_SECONDS );
+            restore_current_blog();
+
+            if ( ! $locked ) {
+                return;
             }
+
+            try {
+                self::sweep_next_batch();
+            } finally {
+                switch_to_blog( get_main_site_id() );
+                Vigilante_Settings::release_option_lock( self::COPIES_SWEEP_LOCK );
+                restore_current_blog();
+            }
+        }
+
+        if ( 'done' === get_site_option( self::COPIES_SWEEP_OPTION, 0 ) ) {
+            update_option( self::COPIES_PURGED_OPTION, 2, true );
         }
     }
 
     /**
-     * Delete a specific backup
+     * Clean the next batch of sites of the network, with the walk lock held
      *
-     * @param string $timestamp Backup timestamp.
-     * @return bool
+     * @since 2.11.8
      */
-    public function delete_backup( $timestamp ) {
-        $backup_info = get_option( 'vigilante_backup_info_' . $timestamp );
-
-        if ( ! empty( $backup_info ) && is_array( $backup_info ) ) {
-            foreach ( $backup_info as $key => $info ) {
-                if ( is_array( $info ) && ! empty( $info['path'] ) && file_exists( $info['path'] ) ) {
-                    wp_delete_file( $info['path'] );
-                }
-            }
-        }
-
-        delete_option( 'vigilante_backup_info_' . $timestamp );
-
-        // Update current timestamp if needed
-        $current_timestamp = get_option( 'vigilante_backup_timestamp' );
-        if ( $current_timestamp === $timestamp ) {
-            delete_option( 'vigilante_backup_timestamp' );
-        }
-
-        return true;
-    }
-
-    /**
-     * Get list of available backups
-     *
-     * @return array
-     */
-    public function get_available_backups() {
+    private static function sweep_next_batch() {
         global $wpdb;
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
-        $backup_options = $wpdb->get_col(
-            "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE 'vigilante_backup_info_%' ORDER BY option_name DESC"
-        );
+        // Read again inside the lock: the request that held it before may have
+        // moved the walk on.
+        // The core caches network options under "$network_id:$option", and absent
+        // ones in "$network_id:notoptions" (wp-includes/option.php:2091 and :2065).
+        wp_cache_delete( get_current_network_id() . ':' . self::COPIES_SWEEP_OPTION, 'site-options' );
+        wp_cache_delete( get_current_network_id() . ':notoptions', 'site-options' );
+        $sweep = get_site_option( self::COPIES_SWEEP_OPTION, 0 );
 
-        $backups = array();
-
-        foreach ( $backup_options as $option_name ) {
-            $timestamp = str_replace( 'vigilante_backup_info_', '', $option_name );
-            $info = get_option( $option_name );
-
-            if ( ! empty( $info ) ) {
-                $backups[] = array(
-                    'timestamp'  => $timestamp,
-                    'date'       => date_i18n( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( str_replace( '_', ' ', $timestamp ) ) ),
-                    'files'      => count( array_filter( $info, function( $item ) {
-                        return is_array( $item ) && ! empty( $item['path'] );
-                    })),
-                );
-            }
+        if ( 'done' === $sweep ) {
+            return;
         }
 
-        return $backups;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- the walk needs the sites after the last one it cleaned, in id order, and get_sites() cannot ask for ids greater than a value.
+        $site_ids = $wpdb->get_col(
+            $wpdb->prepare(
+                "SELECT blog_id FROM {$wpdb->blogs} WHERE site_id = %d AND blog_id > %d ORDER BY blog_id ASC LIMIT %d",
+                get_current_network_id(),
+                (int) $sweep,
+                self::COPIES_SWEEP_BATCH
+            )
+        );
+
+        foreach ( $site_ids as $site_id ) {
+            switch_to_blog( (int) $site_id );
+            self::purge_stored_copies();
+            restore_current_blog();
+        }
+
+        update_site_option( self::COPIES_SWEEP_OPTION, count( $site_ids ) < self::COPIES_SWEEP_BATCH ? 'done' : (int) end( $site_ids ) );
     }
 
     /**
-     * Get backup directory path
+     * Get the legacy on-disk backup directory path.
+     *
+     * Backups no longer live there; this is used to clean up files left by
+     * older versions.
      *
      * @return string
      */
@@ -357,98 +234,101 @@ class Vigilante_Backup_Manager {
     }
 
     /**
-     * Check if backups exist
+     * Build a ZIP with the current config files and stream it to the browser.
      *
-     * @return bool
+     * Used by the "Create Backup" tool: instead of leaving files under the web
+     * root, it hands the admin a downloadable archive of wp-config.php and
+     * .htaccess (and robots.txt if present). The temp ZIP is removed right after.
+     *
+     * @return void|WP_Error WP_Error on failure; on success it streams and exits.
      */
-    public function has_backups() {
-        $timestamp = get_option( 'vigilante_backup_timestamp' );
-        return ! empty( $timestamp );
+    public function stream_files_zip() {
+        // Second line of defence: the archive contains network-shared files, so
+        // no future caller can hand them to a subsite administrator by mistake.
+        if ( ! Vigilante_Settings::can_write_shared_files() ) {
+            return new WP_Error( 'shared_files_denied', Vigilante_Settings::get_shared_files_notice() );
+        }
+
+        if ( ! class_exists( 'ZipArchive' ) ) {
+            return new WP_Error( 'zip_unavailable', __( 'ZipArchive extension is not available on this server.', 'vigilante' ) );
+        }
+
+        $upload_dir = wp_upload_dir();
+        $temp_dir   = trailingslashit( $upload_dir['basedir'] ) . 'vigilante-temp/';
+        if ( ! wp_mkdir_p( $temp_dir ) ) {
+            return new WP_Error( 'dir_error', __( 'Cannot create temporary directory.', 'vigilante' ) );
+        }
+        if ( ! file_exists( $temp_dir . '.htaccess' ) ) {
+            file_put_contents( $temp_dir . '.htaccess', "Deny from all\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- protective deny rule, not user input.
+        }
+        if ( ! file_exists( $temp_dir . 'index.php' ) ) {
+            file_put_contents( $temp_dir . 'index.php', "<?php\n// Silence is golden.\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- silence-is-golden index, not user input.
+        }
+
+        $token    = wp_generate_password( 20, false );
+        $zip_name = 'vigilant-config-backup-' . gmdate( 'Y-m-d-His' ) . '-' . $token . '.zip';
+        $zip_path = $temp_dir . $zip_name;
+
+        $zip = new ZipArchive();
+        if ( true !== $zip->open( $zip_path, ZipArchive::CREATE | ZipArchive::OVERWRITE ) ) {
+            return new WP_Error( 'zip_create_error', __( 'Failed to create ZIP file.', 'vigilante' ) );
+        }
+
+        $added = 0;
+        foreach ( $this->backup_files as $file ) {
+            if ( file_exists( $file['source'] ) ) {
+                $zip->addFile( $file['source'], basename( $file['source'] ) );
+                $added++;
+            }
+        }
+        $zip->close();
+
+        if ( 0 === $added || ! file_exists( $zip_path ) ) {
+            return new WP_Error( 'zip_empty', __( 'No configuration files were found to back up.', 'vigilante' ) );
+        }
+
+        while ( ob_get_level() ) {
+            ob_end_clean();
+        }
+        nocache_headers();
+        header( 'Content-Type: application/zip' );
+        header( 'Content-Disposition: attachment; filename="' . $zip_name . '"' );
+        header( 'Content-Length: ' . filesize( $zip_path ) );
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- streaming a freshly built archive to the browser.
+        readfile( $zip_path );
+        wp_delete_file( $zip_path );
+        exit;
     }
 
     /**
-     * Get last backup timestamp
+     * Remove backup files written under the web root by versions before 2.7.0.
      *
-     * @return string|false
-     */
-    public function get_last_backup_timestamp() {
-        return get_option( 'vigilante_backup_timestamp' );
-    }
-
-    /**
-     * Verify backup integrity
+     * Config backups now live in the database, so the legacy on-disk directory
+     * and any leftover database dumps are deleted. Best-effort.
      *
-     * @param string $timestamp Backup timestamp.
-     * @return array Verification results.
+     * @return void
      */
-    public function verify_backup( $timestamp ) {
-        $backup_info = get_option( 'vigilante_backup_info_' . $timestamp );
-
-        if ( empty( $backup_info ) ) {
-            return array(
-                'valid'  => false,
-                'errors' => array( __( 'Backup information not found.', 'vigilante' ) ),
-            );
+    public static function cleanup_legacy_files() {
+        global $wp_filesystem;
+        if ( ! function_exists( 'WP_Filesystem' ) ) {
+            require_once ABSPATH . 'wp-admin/includes/file.php';
+        }
+        WP_Filesystem();
+        if ( ! $wp_filesystem ) {
+            return;
         }
 
-        $results = array(
-            'valid'  => true,
-            'errors' => array(),
-            'files'  => array(),
-        );
-
-        foreach ( $this->backup_files as $key => $file ) {
-            if ( ! isset( $backup_info[ $key ] ) ) {
-                continue;
-            }
-
-            $info = $backup_info[ $key ];
-
-            // Skip non-existent files
-            if ( isset( $info['exists'] ) && false === $info['exists'] ) {
-                $results['files'][ $key ] = array(
-                    'status' => 'skipped',
-                    'reason' => __( 'File did not exist', 'vigilante' ),
-                );
-                continue;
-            }
-
-            if ( empty( $info['path'] ) || ! file_exists( $info['path'] ) ) {
-                $results['valid'] = false;
-                $results['errors'][] = sprintf(
-                    /* translators: %s: File name */
-                    __( 'Backup file missing: %s', 'vigilante' ),
-                    $file['name']
-                );
-                $results['files'][ $key ] = array(
-                    'status' => 'missing',
-                );
-                continue;
-            }
-
-            // Verify hash
-            if ( isset( $info['hash'] ) ) {
-                $current_hash = md5_file( $info['path'] );
-                if ( $current_hash !== $info['hash'] ) {
-                    $results['valid'] = false;
-                    $results['errors'][] = sprintf(
-                        /* translators: %s: File name */
-                        __( 'Backup corrupted: %s', 'vigilante' ),
-                        $file['name']
-                    );
-                    $results['files'][ $key ] = array(
-                        'status' => 'corrupted',
-                    );
-                    continue;
-                }
-            }
-
-            $results['files'][ $key ] = array(
-                'status' => 'valid',
-                'size'   => filesize( $info['path'] ),
-            );
+        $dir = defined( 'VIGILANTE_BACKUP_DIR' ) ? VIGILANTE_BACKUP_DIR : WP_CONTENT_DIR . '/vigilante-backups/';
+        if ( $wp_filesystem->is_dir( $dir ) ) {
+            $wp_filesystem->rmdir( $dir, true );
         }
 
-        return $results;
+        $upload_dir = wp_upload_dir();
+        if ( ! empty( $upload_dir['basedir'] ) ) {
+            $temp = trailingslashit( $upload_dir['basedir'] ) . 'vigilante-temp/';
+            if ( $wp_filesystem->is_dir( $temp ) ) {
+                $wp_filesystem->rmdir( $temp, true );
+            }
+        }
     }
 }

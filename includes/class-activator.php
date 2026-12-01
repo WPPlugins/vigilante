@@ -38,11 +38,32 @@ class Vigilante_Activator {
 
         // Initialize default settings
         $settings = new Vigilante_Settings();
-        $current_options = get_option( Vigilante_Settings::OPTION_NAME );
+        // This site's own copy: on a subsite of a migrated network it is what
+        // going back to 3.0.x reads, and a first activation seeds it as 3.0.x did.
+        $current_options = Vigilante_Settings::get_site_raw( false );
         
         if ( false === $current_options ) {
             // First installation - set defaults
-            update_option( Vigilante_Settings::OPTION_NAME, $settings->get_default_options() );
+            $first_run = $settings->get_default_options();
+
+            /*
+             * XML-RPC on a brand new install: block the pingback methods, which is
+             * what gets abused for amplification, and leave the rest reachable so
+             * the WordPress app, Jetpack or a remote manager keep working out of
+             * the box. Disabling it completely is the stricter choice and the one
+             * the settings screen recommends, but it is not imposed on a site that
+             * never asked for it. Brute force through XML-RPC stays covered either
+             * way, because those logins go through wp_authenticate() and the login
+             * lockout hooks into it.
+             *
+             * Only written here, on a first installation. Sites upgrading keep
+             * whatever they had: the activation hook does not run on an update, and
+             * Vigilante_Comment_Security::resolve_xmlrpc_mode() answers 'full' when
+             * nothing is stored, which is what every version since 1.0.0 did.
+             */
+            $first_run = Vigilante_Settings::apply_install_tweaks( $first_run );
+
+            Vigilante_Settings::put_site_raw( $first_run );
             // Refresh settings instance to get new values
             $settings->clear_cache();
             $settings = new Vigilante_Settings();
@@ -54,11 +75,11 @@ class Vigilante_Activator {
             }
         }
 
-        // Create backup of current files FIRST (before any modifications)
-        self::create_activation_backup( $settings );
-
-        // Apply htaccess protection (part of firewall module)
-        if ( $settings->is_module_enabled( 'firewall' ) ) {
+        // Apply the htaccess Protection block. Until 3.0.6 this asked only for
+        // the firewall module, so with it off and a server identity setting
+        // on, deactivating (which always removes the block) and activating
+        // again left the block out (B76).
+        if ( Vigilante_Settings::needs_protection_block( $settings ) ) {
             self::apply_htaccess_protection( $settings );
         }
 
@@ -91,6 +112,9 @@ class Vigilante_Activator {
         // Schedule cron events
         self::schedule_events();
 
+        // Capture the self-integrity anchor (A3: manifest fingerprint in DB).
+        self::anchor_self_integrity( $settings );
+
         // Set activation transient for admin notice
         set_transient( 'vigilante_activated', true, 30 );
 
@@ -105,6 +129,33 @@ class Vigilante_Activator {
 
         // Clean any output that may have been generated
         ob_end_clean();
+    }
+
+    /**
+     * Anchor the self-integrity check on activation
+     *
+     * The first activation captures the fingerprint of the shipped manifest,
+     * unless WordPress.org distributes something else for that version, so
+     * the self-check has a baseline from the very first run. A
+     * reactivation keeps the anchor it already has and checks against it:
+     * capturing again adopted whatever manifest the folder held at that
+     * moment, a regenerated one included, the same reason the critical files
+     * baseline is not thrown away on reactivation.
+     *
+     * @since 3.0.0
+     *
+     * @param Vigilante_Settings $settings Settings instance.
+     * @return void
+     */
+    public static function anchor_self_integrity( $settings ) {
+        if ( ! class_exists( 'Vigilante_Self_Integrity' ) ) {
+            require_once VIGILANTE_INCLUDES_DIR . 'class-self-integrity.php';
+        }
+        // run_check() captures on the first run itself, but only when
+        // WordPress.org does not contradict the manifest; with an anchor already
+        // there it checks against it.
+        $self_integrity = new Vigilante_Self_Integrity( $settings );
+        $self_integrity->run_check( 'activation' );
     }
 
     /**
@@ -169,7 +220,7 @@ class Vigilante_Activator {
         }
 
         if ( $changed ) {
-            update_option( Vigilante_Settings::OPTION_NAME, $current_options );
+            Vigilante_Settings::put_site_raw( $current_options );
         }
 
         return $changed;
@@ -208,23 +259,6 @@ class Vigilante_Activator {
     }
 
     /**
-     * Create backup of important files
-     *
-     * @param Vigilante_Settings $settings Settings instance.
-     */
-    private static function create_activation_backup( $settings ) {
-        require_once VIGILANTE_INCLUDES_DIR . 'class-backup-manager.php';
-        
-        $backup_manager = new Vigilante_Backup_Manager();
-        $result = $backup_manager->create_backups();
-
-        if ( is_wp_error( $result ) ) {
-            // Store error for admin notice
-            set_transient( 'vigilante_backup_error', $result->get_error_message(), 60 );
-        }
-    }
-
-    /**
      * Apply htaccess protection
      *
      * @param Vigilante_Settings $settings Settings instance.
@@ -232,6 +266,7 @@ class Vigilante_Activator {
     private static function apply_htaccess_protection( $settings ) {
         // Only apply if Apache server
         if ( ! self::is_apache() ) {
+            self::mark_server_files_pending();
             return;
         }
 
@@ -249,6 +284,7 @@ class Vigilante_Activator {
     private static function apply_security_headers( $settings ) {
         // Only apply if Apache server
         if ( ! self::is_apache() ) {
+            self::mark_server_files_pending();
             return;
         }
 
@@ -282,6 +318,18 @@ class Vigilante_Activator {
             return;
         }
 
+        /*
+         * Only rewrite the URLs when the request doing the activation is itself
+         * running over HTTPS, which proves the site answers over it. Without this
+         * check, activating on an HTTP-only site pointed it at an address that
+         * may not respond, locking the owner out of their own admin. is_ssl() is
+         * also false under WP-CLI, where there is no request to learn from, so a
+         * command-line activation leaves the URLs alone as well.
+         */
+        if ( ! is_ssl() ) {
+            return;
+        }
+
         // Check if already HTTPS
         $site_url = get_option( 'siteurl' );
         $home_url = get_option( 'home' );
@@ -302,6 +350,12 @@ class Vigilante_Activator {
      * @param Vigilante_Settings $settings Settings instance.
      */
     private static function remove_sensitive_files( $settings ) {
+        // They sit in the root every site of a network shares. Until 2.11.6 the
+        // activation on any site removed them.
+        if ( ! Vigilante_Settings::can_write_shared_files() ) {
+            return;
+        }
+
         $advanced = $settings->get_section( 'advanced' );
 
         // Remove readme.html
@@ -343,7 +397,13 @@ class Vigilante_Activator {
         $activity_log = null; // Not needed for baseline generation
 
         $fi = new Vigilante_File_Integrity( $settings, $database, $activity_log );
-        $fi->regenerate_all_baselines();
+
+        // Same care as the migration: reactivating the plugin on a site that
+        // already has an approved baseline must not throw it away and adopt
+        // whatever the files say today.
+        if ( ! $fi->get_critical_files_baseline() ) {
+            $fi->regenerate_all_baselines();
+        }
     }
 
     /**
@@ -363,6 +423,11 @@ class Vigilante_Activator {
         // Weekly security analyzer scan
         if ( ! wp_next_scheduled( 'vigilante_analyzer_weekly_scan' ) ) {
             wp_schedule_event( time() + DAY_IN_SECONDS, 'weekly', 'vigilante_analyzer_weekly_scan' );
+        }
+
+        // Daily plugin status check (closed-in-wp.org detection)
+        if ( ! wp_next_scheduled( 'vigilante_plugin_status_check' ) ) {
+            wp_schedule_event( time() + HOUR_IN_SECONDS, 'daily', 'vigilante_plugin_status_check' );
         }
     }
 
@@ -436,11 +501,49 @@ class Vigilante_Activator {
      * @return bool
      */
     private static function is_apache() {
-        if ( ! function_exists( 'apache_get_modules' ) ) {
-            // Check server software
-            $server = isset( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '';
-            return stripos( $server, 'apache' ) !== false || stripos( $server, 'litespeed' ) !== false;
+        require_once VIGILANTE_INCLUDES_DIR . 'class-htaccess-manager.php';
+
+        // One detection for the whole plugin. This used to be a second copy of
+        // the same logic, so fixing one never fixed the other.
+        return Vigilante_Htaccess_Manager::get_instance()->is_apache();
+    }
+
+    /**
+     * Leave the server layer pending when the server could not be identified
+     *
+     * An activation from WP-CLI has no request to read the server software
+     * from, so before 2.9.9 the two apply_* guards below simply returned and
+     * the site was left without the .htaccess layer, with every switch showing
+     * as on. Now it is written down, so the first web request applies it, and
+     * it is logged, so it is visible that it happened.
+     *
+     * @since 2.9.9
+     */
+    private static function mark_server_files_pending() {
+        require_once VIGILANTE_INCLUDES_DIR . 'class-htaccess-manager.php';
+
+        // On a server known not to be Apache there is nothing to write, ever.
+        if ( ! Vigilante_Htaccess_Manager::get_instance()->server_is_unknown() ) {
+            return;
         }
-        return true;
+
+        update_option( 'vigilante_server_files_pending', 1 );
+
+        // The activation runs before the plugin has loaded its own files, so
+        // every link of the chain has to be pulled in: the log asks the database
+        // for the client IP, and that resolves it through the IP helper.
+        require_once VIGILANTE_INCLUDES_DIR . 'class-ip-utils.php';
+        require_once VIGILANTE_INCLUDES_DIR . 'class-database.php';
+        require_once VIGILANTE_INCLUDES_DIR . 'class-activity-log.php';
+
+        $settings     = new Vigilante_Settings();
+        $activity_log = new Vigilante_Activity_Log( $settings, new Vigilante_Database() );
+        $activity_log->log(
+            'system',
+            'server_rules_pending',
+            __( 'The server type could not be identified from this request, so the .htaccess rules were left pending and will be written on the first web request.', 'vigilante' ),
+            array( 'sapi' => PHP_SAPI ),
+            'warning'
+        );
     }
 }

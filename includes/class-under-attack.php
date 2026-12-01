@@ -41,12 +41,27 @@ class Vigilante_Under_Attack {
     const CHALLENGE_DIFFICULTY = 4;
 
     /**
-     * Challenge nonce TTL in seconds (15 minutes).
+     * Challenge token lifetime in seconds (15 minutes).
      *
      * Long enough to tolerate slow Proof-of-Work on weak CPUs and short tab
-     * idle, but not so long that abandoned challenges accumulate transients.
+     * idle, but short enough that a token copied from an old page is useless.
      */
     const NONCE_TTL = 900;
+
+    /**
+     * Requests per minute per address while the mode is active
+     */
+    const RATE_LIMIT = 30;
+
+    /**
+     * Requests per minute for a visitor who passed the challenge
+     *
+     * Ten times the aggressive limit: far above what a person browsing sends
+     * through WordPress, far below a flood.
+     *
+     * @since 2.11.8
+     */
+    const VERIFIED_RATE_LIMIT = 300;
 
     /**
      * .htaccess block markers for cache bypass
@@ -94,14 +109,11 @@ class Vigilante_Under_Attack {
             // JS challenge for frontend visitors + challenge response handler
             add_action( 'template_redirect', array( $this, 'maybe_serve_challenge' ), 1 );
 
-            // Override rate limiting to aggressive values
+            // Override rate limiting to aggressive values. Verified visitors get a
+            // higher limit from the same filter, not an exemption.
             add_filter( 'vigilante_rate_limit_requests', array( $this, 'aggressive_rate_limit' ) );
             add_filter( 'vigilante_rate_limit_duration', array( $this, 'aggressive_block_duration' ) );
-
-            // Verified visitors bypass rate limiting — once a human passed the JS challenge
-            // they should not be capped at the aggressive 30 req/min limit while loading
-            // a page with many image/asset requests served through WordPress.
-            add_filter( 'vigilante_skip_rate_limit', array( $this, 'maybe_skip_rate_limit' ) );
+            add_filter( 'vigilante_rate_limit_key', array( $this, 'verified_rate_limit_key' ) );
 
             // Block restricted HTTP methods and empty user agents (wp_loaded fires after init)
             add_action( 'wp_loaded', array( $this, 'restrict_http_methods' ) );
@@ -148,7 +160,13 @@ class Vigilante_Under_Attack {
         $expires_at = ( $status['activated_at'] ?? 0 ) + ( $status['duration'] ?? 0 );
 
         if ( $expires_at <= time() ) {
-            $this->deactivate( 'expired' );
+            // Putting the settings back is a write of the network settings, which
+            // only the main site may make (Vigilante_Settings::store()): another
+            // site of a migrated network stops applying the mode and leaves the
+            // rest to the next request of the main site.
+            if ( ! Vigilante_Settings::network_tasks() || Vigilante_Settings::owns_shared_files() ) {
+                $this->deactivate( 'expired' );
+            }
             return false;
         }
 
@@ -162,7 +180,9 @@ class Vigilante_Under_Attack {
      */
     public function get_status() {
         if ( null === $this->status ) {
-            $this->status = get_option( self::OPTION_NAME, array(
+            // On a migrated network the mode is the network's, as the
+            // settings it hardens (3.4 of the 3.1.0 plan).
+            $this->status = Vigilante_Settings::task_option_get( self::OPTION_NAME, array(
                 'active'           => false,
                 'activated_at'     => 0,
                 'duration'         => self::DEFAULT_DURATION,
@@ -208,7 +228,7 @@ class Vigilante_Under_Attack {
         // changes the user makes to vigilante_options while the mode is active
         // will be reverted when the mode ends. The admin UI shows a banner
         // warning about this.
-        $previous_options = get_option( Vigilante_Settings::OPTION_NAME, array() );
+        $previous_options = Vigilante_Settings::get_stored( array() );
         $previous_preset  = get_option( 'vigilante_active_preset', '' );
 
         // Generate a secret for HMAC cookie signing
@@ -223,7 +243,7 @@ class Vigilante_Under_Attack {
             'previous_preset'  => $previous_preset,
         );
 
-        $result = update_option( self::OPTION_NAME, $status );
+        $result = Vigilante_Settings::task_option_update( self::OPTION_NAME, $status );
         $this->status = null;
 
         if ( $result ) {
@@ -284,7 +304,15 @@ class Vigilante_Under_Attack {
         $previous_preset  = $current_status['previous_preset'] ?? null;
 
         if ( is_array( $previous_options ) && ! empty( $previous_options ) ) {
-            update_option( Vigilante_Settings::OPTION_NAME, $previous_options );
+            $previous_options = $this->keep_file_settings_changed_meanwhile( $previous_options, $current_status );
+
+            // Putting back what the mode changed is no decision of whoever
+            // switches it off or of the request that finds it expired, so it
+            // is a 'system' write. On a migrated network store() still only
+            // lets the site that owns the shared files write the network
+            // settings, so a subsite puts back its own per-site ones and
+            // nothing else.
+            Vigilante_Settings::store( $previous_options, array( 'system' => true ) );
         }
         if ( null !== $previous_preset ) {
             if ( '' === $previous_preset ) {
@@ -303,12 +331,12 @@ class Vigilante_Under_Attack {
             'previous_preset'  => null,
         );
 
-        $result = update_option( self::OPTION_NAME, $status );
+        $result = Vigilante_Settings::task_option_update( self::OPTION_NAME, $status );
         $this->status = null;
 
         if ( $result ) {
             // Remove cache bypass rules - best-effort
-            $this->safe_manage_cache( 'deactivate' );
+            $this->safe_manage_cache( 'manual' === $reason ? 'deactivate' : 'deactivate_auto' );
 
             // Refresh the Security Analyzer with a full scan so the dashboard
             // reflects the restored configuration (including the slow HTTP/header
@@ -458,14 +486,172 @@ class Vigilante_Under_Attack {
             ),
         );
 
-        $hardened = array_replace_recursive( $base_options, $maximum_preset, $ua_overrides );
+        // Same list-aware merge the presets use: array_replace_recursive() would
+        // combine the role lists position by position instead of replacing them.
+        $hardened = Vigilante_Settings::merge_preset( $base_options, $maximum_preset );
+        $hardened = Vigilante_Settings::merge_preset( $hardened, $ua_overrides );
 
-        update_option( Vigilante_Settings::OPTION_NAME, $hardened );
+        // The hardening is for this site. On the main site of a network, a user
+        // without network rights does not get to rewrite the rules every site
+        // shares with it (2.11.6). The restore does not use this check: it runs
+        // from whichever request switches the mode off or notices that it
+        // expired, often with no user, and deactivate() sorts out instead what
+        // changed while the mode was on.
+        $hardened = Vigilante_Settings::keep_locked_file_settings( $hardened, $base_options );
+
+        Vigilante_Settings::store( $hardened );
         $this->settings->clear_cache();
+        $this->remember_applied_file_settings();
 
         // Drop any lingering active preset marker — under-attack is not a preset
         // and the previous preset is already saved in our own status option.
         delete_option( 'vigilante_active_preset' );
+    }
+
+    /**
+     * Record what the hardening left in the settings the shared files are built from
+     *
+     * deactivate() compares them with what is stored when the mode ends, to tell
+     * a value the mode applied from one somebody changed while it was on.
+     *
+     * @since 2.11.7
+     */
+    private function remember_applied_file_settings() {
+        $status = Vigilante_Settings::task_option_get( self::OPTION_NAME, array() );
+
+        if ( ! is_array( $status ) || empty( $status['active'] ) ) {
+            return;
+        }
+
+        $status['applied_file_settings'] = self::file_settings_values( Vigilante_Settings::get_stored( array() ) );
+        Vigilante_Settings::task_option_update( self::OPTION_NAME, $status );
+        $this->status = null;
+    }
+
+    /**
+     * Keep the shared file settings that somebody changed while the mode was on
+     *
+     * The snapshot is what the site had before the mode, and putting all of it
+     * back also undid what a network administrator changed meanwhile in the
+     * settings the shared wp-config.php and .htaccess are built from. Any
+     * administrator of the main site can switch the mode off, so one without
+     * network rights could roll those changes back, and the next rewrite of the
+     * files would publish the old values (wordpress.org automated review of
+     * 2.11.6).
+     *
+     * Asking who switches the mode off, as the saving code does, is not enough
+     * here: the mode also ends on the first request after it expires, usually
+     * with no user, and there that check would keep the hardened values for
+     * good. So each of those settings is compared with what the mode applied:
+     * the unchanged ones go back to the snapshot and the changed ones keep their
+     * current value. A mode switched on by a version that kept no record falls
+     * back to the check.
+     *
+     * @since 2.11.7
+     *
+     * @param array $previous Snapshot taken when the mode was switched on.
+     * @param array $status   Mode status, with the record of what it applied.
+     * @return array
+     */
+    private function keep_file_settings_changed_meanwhile( $previous, $status ) {
+        if ( ! is_multisite() ) {
+            return $previous;
+        }
+
+        $current = Vigilante_Settings::get_stored( array() );
+        $current = is_array( $current ) ? $current : array();
+
+        if ( ! isset( $status['applied_file_settings'] ) || ! is_array( $status['applied_file_settings'] ) ) {
+            return Vigilante_Settings::keep_locked_file_settings( $previous, $current );
+        }
+
+        $applied = $status['applied_file_settings'];
+
+        foreach ( self::file_settings_values( $current ) as $path => $now ) {
+            if ( ! array_key_exists( $path, $applied ) || $now === $applied[ $path ] ) {
+                continue;
+            }
+
+            $parts   = explode( '.', $path, 2 );
+            $section = $parts[0];
+
+            if ( ! isset( $parts[1] ) ) {
+                if ( $now['set'] ) {
+                    $previous[ $section ] = $now['value'];
+                } else {
+                    unset( $previous[ $section ] );
+                }
+                continue;
+            }
+
+            if ( $now['set'] ) {
+                if ( ! isset( $previous[ $section ] ) || ! is_array( $previous[ $section ] ) ) {
+                    $previous[ $section ] = array();
+                }
+                $previous[ $section ][ $parts[1] ] = $now['value'];
+            } elseif ( isset( $previous[ $section ] ) && is_array( $previous[ $section ] ) ) {
+                unset( $previous[ $section ][ $parts[1] ] );
+            }
+        }
+
+        return $previous;
+    }
+
+    /**
+     * The value of every setting the shared files are built from, by path
+     *
+     * 'section' for a section shared whole, 'section.key' for a single key. Each
+     * entry says whether the setting is stored and what it holds, so an absent
+     * key and a stored one never compare as equal.
+     *
+     * @since 2.11.7
+     *
+     * @param array $options Configuration.
+     * @return array
+     */
+    private static function file_settings_values( $options ) {
+        $options = is_array( $options ) ? $options : array();
+        $keys    = Vigilante_Settings::get_shared_file_settings();
+
+        foreach ( Vigilante_Settings::get_main_site_file_settings() as $section => $list ) {
+            if ( ! isset( $keys[ $section ] ) ) {
+                $keys[ $section ] = $list;
+            } elseif ( is_array( $keys[ $section ] ) ) {
+                $keys[ $section ] = array_values( array_unique( array_merge( $keys[ $section ], $list ) ) );
+            }
+        }
+
+        /*
+         * On a migrated network every setting but the per-site ones is shared
+         * by the whole network, not only those that reach a file, so a
+         * network administrator's change made while the mode was on is kept
+         * for all of them (3.1.0).
+         */
+        if ( Vigilante_Settings::network_config_active() ) {
+            $keys = array();
+
+            foreach ( Vigilante_Settings::effective( $options ) as $section => $data ) {
+                $keys[ $section ] = is_array( $data ) ? array_keys( $data ) : true;
+            }
+        }
+
+        $values = array();
+
+        foreach ( $keys as $section => $list ) {
+            $stored = ( isset( $options[ $section ] ) && is_array( $options[ $section ] ) ) ? $options[ $section ] : null;
+
+            if ( true === $list ) {
+                $values[ $section ] = array( 'set' => null !== $stored, 'value' => $stored );
+                continue;
+            }
+
+            foreach ( $list as $key ) {
+                $set = null !== $stored && array_key_exists( $key, $stored );
+                $values[ $section . '.' . $key ] = array( 'set' => $set, 'value' => $set ? $stored[ $key ] : null );
+            }
+        }
+
+        return $values;
     }
 
     // =========================================================================
@@ -479,7 +665,9 @@ class Vigilante_Under_Attack {
      * WP_Filesystem credential forms or PHP errors from corrupting
      * AJAX responses.
      *
-     * @param string $action Either 'activate' or 'deactivate'.
+     * @param string $action 'activate', 'deactivate' (a person switched the mode
+     *                       off) or 'deactivate_auto' (the mode expired on its
+     *                       own, from whichever request noticed it).
      */
     private function safe_manage_cache( $action ) {
         ob_start();
@@ -488,10 +676,28 @@ class Vigilante_Under_Attack {
                 $this->add_cache_bypass_rules();
                 $this->purge_page_caches();
             } else {
-                $this->remove_cache_bypass_rules();
+                $this->remove_cache_bypass_rules( 'deactivate_auto' === $action );
             }
-        } catch ( \Throwable $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch
-            // Cache operations are best-effort, must not break activation/deactivation
+        } catch ( \Throwable $e ) {
+            // Cache operations are best-effort and must not break the
+            // activation AJAX response, but a swallowed exception is not the
+            // same as nothing happening: until 2.11.0 this block hid a missing
+            // class and the cache rules were never written from a request that
+            // had not loaded the .htaccess manager, with no trace anywhere.
+            if ( $this->activity_log ) {
+                $this->activity_log->log(
+                    'security',
+                    'under_attack_cache_error',
+                    sprintf(
+                        /* translators: 1: activate/deactivate, 2: error message */
+                        __( 'Under Attack cache step (%1$s) failed: %2$s', 'vigilante' ),
+                        $action,
+                        $e->getMessage()
+                    ),
+                    array( 'action' => $action ),
+                    'warning'
+                );
+            }
         }
         ob_end_clean();
     }
@@ -499,110 +705,154 @@ class Vigilante_Under_Attack {
     /**
      * Add .htaccess rules to bypass full-page caching during Under Attack mode
      *
-     * Uses direct file I/O instead of WP_Filesystem to avoid the credential
-     * form issue that causes silent failures during AJAX requests.
-     * The .htaccess must be writable by the web server for WordPress rewrite
-     * rules to work, so direct PHP writes are safe here.
+     * Goes through Vigilante_Htaccess_Manager like every other block the
+     * plugin writes: lock, backup, validation, read-back, and on a network the
+     * check that only a network administrator on the main site rewrites the
+     * shared file. Until 2.11.0 this method wrote the file directly, so the
+     * administrator of any subsite rewrote the root .htaccess of the whole
+     * network by switching the mode on (S5 of the 28 Aug 2026 audit). The mode
+     * is switched on by a person from the admin screen, so the write counts
+     * as a decision and asks for the capability.
+     *
+     * A refused write is not a failure of the mode: the challenge, the rate
+     * limit and the REST restriction never touch this file and stay on.
+     * safe_manage_cache() swallows the WP_Error for that reason.
      */
     private function add_cache_bypass_rules() {
-        $htaccess_path = ABSPATH . '.htaccess';
+        // Loaded on demand by every consumer of the manager, and not by the
+        // bootstrap: in an AJAX request where nothing else has needed it, the
+        // class is not there and get_instance() throws.
+        require_once VIGILANTE_INCLUDES_DIR . 'class-htaccess-manager.php';
 
-        // Only proceed if .htaccess exists and is writable
-        // Direct I/O used because WP_Filesystem requires credentials form in AJAX context.
-        if ( ! file_exists( $htaccess_path ) || ! is_writable( $htaccess_path ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- WP_Filesystem fails in AJAX context (credential form)
+        $result = Vigilante_Htaccess_Manager::get_instance()->add_block(
+            self::HTACCESS_MARKER_START,
+            self::HTACCESS_MARKER_END,
+            self::get_cache_bypass_rules(),
+            'top',
+            false
+        );
+
+        $this->log_cache_result( 'activate', $result );
+    }
+
+    /**
+     * The cache-bypass rules, without markers
+     *
+     * @since 2.11.0 Public, so the admin can show them when they could not be written.
+     *
+     * @return string
+     */
+    public static function get_cache_bypass_rules() {
+        $rules  = '<IfModule mod_headers.c>' . "\n";
+        $rules .= '    Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"' . "\n";
+        $rules .= '    Header set Pragma "no-cache"' . "\n";
+        $rules .= '</IfModule>' . "\n";
+        $rules .= '<IfModule LiteSpeed>' . "\n";
+        $rules .= '    CacheDisable public /' . "\n";
+        $rules .= '</IfModule>';
+
+        return $rules;
+    }
+
+    /**
+     * The full block to paste by hand, markers included
+     *
+     * @since 2.11.0
+     *
+     * @return string
+     */
+    public static function get_cache_bypass_block() {
+        return self::HTACCESS_MARKER_START . "\n" . self::get_cache_bypass_rules() . "\n" . self::HTACCESS_MARKER_END;
+    }
+
+    /**
+     * Whether the mode is active but its cache rules are not in the .htaccess
+     *
+     * True on a site that owns the shared file (single site, or the main site
+     * of a network) and runs Apache or LiteSpeed, when the block is missing:
+     * the write was refused, typically on a host where WordPress cannot write
+     * files by itself. The admin then shows the block to add by hand. On a
+     * subsite the file is deliberately out of reach, so this stays false.
+     *
+     * @since 2.11.0
+     *
+     * @return bool
+     */
+    public function cache_rules_missing() {
+        if ( ! $this->is_active() || ! Vigilante_Settings::owns_shared_files() ) {
+            return false;
+        }
+
+        require_once VIGILANTE_INCLUDES_DIR . 'class-htaccess-manager.php';
+
+        if ( ! Vigilante_Htaccess_Manager::get_instance()->is_apache() ) {
+            return false;
+        }
+
+        $path = ABSPATH . '.htaccess';
+
+        if ( ! is_readable( $path ) ) {
+            return true;
+        }
+
+        $content = file_get_contents( $path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Read-only check of the site's own .htaccess for a marker; WP_Filesystem is not warranted.
+
+        return false === $content || false === strpos( $content, self::HTACCESS_MARKER_START );
+    }
+
+    /**
+     * Record a refused .htaccess write, so a mode active without its cache
+     * rules leaves a trace (a refused network write, a held lock, a failed
+     * read-back). A WP_Error is not an exception and the catch below never
+     * sees it.
+     *
+     * @param string        $action activate or deactivate.
+     * @param bool|WP_Error $result What the manager returned.
+     */
+    private function log_cache_result( $action, $result ) {
+        if ( ! is_wp_error( $result ) || ! $this->activity_log ) {
             return;
         }
 
-        $content = file_get_contents( $htaccess_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-
-        if ( false === $content ) {
-            return;
-        }
-
-        // Remove existing block if present (avoid duplicates)
-        $content = $this->remove_htaccess_block( $content );
-
-        // Build the cache bypass block
-        $block  = self::HTACCESS_MARKER_START . "\n";
-        $block .= '<IfModule mod_headers.c>' . "\n";
-        $block .= '    Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"' . "\n";
-        $block .= '    Header set Pragma "no-cache"' . "\n";
-        $block .= '</IfModule>' . "\n";
-        $block .= '<IfModule LiteSpeed>' . "\n";
-        $block .= '    CacheDisable public /' . "\n";
-        $block .= '</IfModule>' . "\n";
-        $block .= self::HTACCESS_MARKER_END;
-
-        // Insert at top
-        $new_content = $block . "\n\n" . ltrim( $content );
-
-        file_put_contents( $htaccess_path, $new_content, LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+        $this->activity_log->log(
+            'security',
+            'under_attack_cache_skipped',
+            sprintf(
+                /* translators: 1: activate/deactivate, 2: reason */
+                __( 'Under Attack cache rules not written (%1$s): %2$s', 'vigilante' ),
+                $action,
+                $result->get_error_message()
+            ),
+            array(
+                'action' => $action,
+                'code'   => $result->get_error_code(),
+            ),
+            'info'
+        );
     }
 
     /**
      * Remove .htaccess cache bypass rules when mode is deactivated
      *
-     * Uses direct file I/O for the same reasons as add_cache_bypass_rules().
-     */
-    private function remove_cache_bypass_rules() {
-        $htaccess_path = ABSPATH . '.htaccess';
-
-        if ( ! file_exists( $htaccess_path ) || ! is_writable( $htaccess_path ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- WP_Filesystem fails in AJAX context (credential form)
-            return;
-        }
-
-        $content = file_get_contents( $htaccess_path ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-
-        if ( false === $content ) {
-            return;
-        }
-
-        // Only write if block actually exists
-        if ( false === strpos( $content, self::HTACCESS_MARKER_START ) ) {
-            return;
-        }
-
-        $new_content = $this->remove_htaccess_block( $content );
-
-        file_put_contents( $htaccess_path, $new_content, LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
-    }
-
-    /**
-     * Remove the Under Attack block from .htaccess content string
+     * Same path as add_cache_bypass_rules(). When the mode expires by itself
+     * the removal is Vigilant acting alone, from whichever request noticed the
+     * expiry, so the only requirement is being on the main site: there is no
+     * user to ask a capability of, and asking one of a passing visitor would
+     * leave the block in place until an administrator happened to come by.
      *
-     * @param string $content Current .htaccess content.
-     * @return string Content without the Under Attack block.
+     * @param bool $automatic True when the mode expired, false when a person
+     *                        switched it off.
      */
-    private function remove_htaccess_block( $content ) {
-        if ( false === strpos( $content, self::HTACCESS_MARKER_START ) ) {
-            return $content;
-        }
+    private function remove_cache_bypass_rules( $automatic = false ) {
+        require_once VIGILANTE_INCLUDES_DIR . 'class-htaccess-manager.php';
 
-        $lines      = explode( "\n", $content );
-        $new_lines  = array();
-        $inside     = false;
+        $result = Vigilante_Htaccess_Manager::get_instance()->remove_block(
+            self::HTACCESS_MARKER_START,
+            self::HTACCESS_MARKER_END,
+            $automatic
+        );
 
-        foreach ( $lines as $line ) {
-            if ( trim( $line ) === self::HTACCESS_MARKER_START ) {
-                $inside = true;
-                continue;
-            }
-
-            if ( trim( $line ) === self::HTACCESS_MARKER_END ) {
-                $inside = false;
-                continue;
-            }
-
-            if ( ! $inside ) {
-                $new_lines[] = $line;
-            }
-        }
-
-        // Clean up multiple empty lines
-        $result = implode( "\n", $new_lines );
-        $result = preg_replace( '/\n{3,}/', "\n\n", $result );
-
-        return trim( $result ) . "\n";
+        $this->log_cache_result( 'deactivate', $result );
     }
 
     /**
@@ -612,6 +862,19 @@ class Vigilante_Under_Attack {
      * Failures are silently ignored (cache purge is best-effort).
      */
     private function purge_page_caches() {
+        /*
+         * Every purge below reaches the whole network: the object cache is one
+         * for all sites, the cache plugins purge everything they hold, and the
+         * SiteGround folder is shared. Until 2.11.8 the administrator of any
+         * subsite ran all of it by switching the mode on, as many times as they
+         * liked. Found by the audits of the network and of the admin surface for
+         * 2.11.8. The mode itself does not depend on it: the challenge, the rate
+         * limit and the REST restriction work the same without the purge.
+         */
+        if ( is_multisite() && ! current_user_can( 'manage_network_options' ) ) {
+            return;
+        }
+
         // WordPress object cache
         wp_cache_flush();
 
@@ -813,18 +1076,17 @@ class Vigilante_Under_Attack {
         $response  = sanitize_text_field( wp_unslash( $_POST['vigilante_ua_response'] ) );
         // phpcs:ignore WordPress.Security.NonceVerification.Missing
         $nonce_val = sanitize_text_field( wp_unslash( $_POST['vigilante_ua_nonce'] ?? '' ) );
+        // Sent as a list, esc_url_raw() throws a TypeError in PHP 8, and this
+        // runs for anybody while the mode is on: until 3.0.6 that was a fatal
+        // error on the challenge page (B63).
         // phpcs:ignore WordPress.Security.NonceVerification.Missing
-        $redirect  = esc_url_raw( wp_unslash( $_POST['vigilante_ua_redirect'] ?? '' ) );
+        $redirect  = ( isset( $_POST['vigilante_ua_redirect'] ) && is_string( $_POST['vigilante_ua_redirect'] ) ) ? esc_url_raw( wp_unslash( $_POST['vigilante_ua_redirect'] ) ) : '';
 
-        // Verify the challenge nonce (stored as transient)
-        $stored_nonce = get_transient( 'vigilante_ua_nonce_' . $this->get_visitor_ip_hash() );
-
-        if ( ! $stored_nonce || ! hash_equals( $stored_nonce, $nonce_val ) ) {
+        // The token is checked, never stored or deleted, so a wrong answer
+        // changes nothing for anybody else. See issue_challenge_token().
+        if ( strlen( $response ) > 64 || ! $this->challenge_token_is_valid( $nonce_val ) ) {
             return false;
         }
-
-        // Delete used nonce
-        delete_transient( 'vigilante_ua_nonce_' . $this->get_visitor_ip_hash() );
 
         // Verify the proof-of-work response
         if ( $this->verify_challenge( $response, $nonce_val ) ) {
@@ -840,6 +1102,74 @@ class Vigilante_Under_Attack {
         }
 
         return false;
+    }
+
+    /**
+     * A challenge token of its own for this page
+     *
+     * Signed, not stored. Until 2.11.7 the challenge nonce was a transient keyed
+     * by the visitor address, reused by every page that address loaded, and any
+     * answer carrying it deleted it before the proof of work was checked. A
+     * client sharing the address, behind the same NAT, or every visitor behind a
+     * proxy with no trusted header configured, could keep the others in a
+     * challenge loop by sending junk answers (wordpress.org automated security
+     * review of 2.11.7). Each page now gets its own token, bound to the address
+     * and to the time it was issued and signed with the secret of this
+     * activation: nothing is shared, nothing is deleted, a refresh no longer has
+     * to reuse a nonce to avoid a loop, and no transient is written per address.
+     *
+     * @since 2.11.8
+     *
+     * @return string
+     */
+    private function issue_challenge_token() {
+        $id     = wp_generate_password( 16, false );
+        $issued = time();
+
+        return $id . '.' . $issued . '.' . $this->sign_challenge( $id, $issued );
+    }
+
+    /**
+     * Signature of a challenge token for the current visitor
+     *
+     * The 'challenge|' prefix keeps it from ever matching the signature of a
+     * verification cookie, which uses the same secret.
+     *
+     * @since 2.11.8
+     *
+     * @param string $id     Random part of the token.
+     * @param int    $issued Time the token was issued.
+     * @return string
+     */
+    private function sign_challenge( $id, $issued ) {
+        $status = $this->get_status();
+
+        return hash_hmac( 'sha256', 'challenge|' . $id . '|' . $issued . '|' . $this->get_visitor_ip_hash(), (string) ( $status['secret'] ?? '' ) );
+    }
+
+    /**
+     * Whether a challenge token was issued to this visitor, recently, by this activation
+     *
+     * @since 2.11.8
+     *
+     * @param string $token Token sent back with the answer.
+     * @return bool
+     */
+    private function challenge_token_is_valid( $token ) {
+        $status = $this->get_status();
+        $parts  = explode( '.', (string) $token );
+
+        if ( empty( $status['secret'] ) || 3 !== count( $parts ) || '' === $parts[0] || ! ctype_digit( $parts[1] ) ) {
+            return false;
+        }
+
+        $age = time() - (int) $parts[1];
+
+        if ( $age < 0 || $age > self::NONCE_TTL ) {
+            return false;
+        }
+
+        return hash_equals( $this->sign_challenge( $parts[0], (int) $parts[1] ), $parts[2] );
     }
 
     /**
@@ -950,19 +1280,27 @@ class Vigilante_Under_Attack {
     private function render_challenge_page() {
         $site_name = get_bloginfo( 'name' );
 
-        // Reuse an existing nonce if one is still valid for this visitor.
-        // Without reuse, a refresh while the JS solver is running invalidates
-        // the in-flight nonce and the visitor gets stuck in a challenge loop.
-        $transient_key   = 'vigilante_ua_nonce_' . $this->get_visitor_ip_hash();
-        $challenge_nonce = get_transient( $transient_key );
+        // A token of its own for this page. An earlier token stays valid until it
+        // expires, so a refresh while the solver runs does not break it.
+        $challenge_nonce = $this->issue_challenge_token();
 
-        if ( ! $challenge_nonce ) {
-            $challenge_nonce = wp_generate_password( 32, false );
-            set_transient( $transient_key, $challenge_nonce, self::NONCE_TTL );
+        /*
+         * Where to send the visitor once the challenge is solved: the page they
+         * asked for, as they asked for it. The target used to go through
+         * sanitize_text_field(), which deletes every %XX octet, so a visitor who
+         * asked for /categor%C3%ADa/ landed on /categora/, a 404, on every page
+         * whose address has an accent or a non-Latin letter (measured on 1 oct
+         * 2026 against 3.0.1). The host only picks where the visitor lands:
+         * process_challenge_response() validates it against the site's own
+         * before redirecting and falls back to the home page.
+         */
+        $request_uri = Vigilante_IP_Utils::request_uri();
+
+        if ( '' === $request_uri || '/' !== $request_uri[0] ) {
+            $request_uri = '/';
         }
 
-        // Get current URL for redirect after verification
-        $current_url = ( is_ssl() ? 'https' : 'http' ) . '://' . sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ?? '' ) ) . sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ?? '/' ) );
+        $current_url = ( is_ssl() ? 'https' : 'http' ) . '://' . sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ?? '' ) ) . $request_uri;
 
         // Asset URLs (external files for CSP compatibility)
         $css_url = VIGILANTE_ASSETS_URL . 'css/under-attack-challenge.css?ver=' . VIGILANTE_VERSION;
@@ -1016,28 +1354,53 @@ class Vigilante_Under_Attack {
     /**
      * Override rate limiting to aggressive values
      *
-     * @param int $requests Original requests per minute.
-     * @return int Aggressive limit.
+     * Visitors who passed the JS challenge get VERIFIED_RATE_LIMIT, or the
+     * site's own limit if that is higher, so a human loading a page with many
+     * requests through WordPress does not burn the aggressive cap and get a 429,
+     * which used to look like the challenge was failing.
+     *
+     * Until 2.11.8 they skipped rate limiting altogether, for as long as the
+     * mode lasted. The proof of work takes a script a few milliseconds, so a
+     * bot solved it once and then flooded with no limit at all, which is the
+     * flood the mode exists to cap. Found by the audit of Under Attack for
+     * 2.11.8.
+     *
+     * @param int $requests Requests per minute configured for the site.
+     * @return int
      */
     public function aggressive_rate_limit( $requests ) {
-        return 30;
+        if ( $this->has_valid_cookie() ) {
+            return max( absint( $requests ), self::VERIFIED_RATE_LIMIT );
+        }
+
+        return self::RATE_LIMIT;
     }
 
     /**
-     * Skip rate limiting for visitors who already passed the JS challenge.
+     * A count of their own for visitors who passed the challenge
      *
-     * Without this bypass, a verified human loading a normal page (with 20-30
-     * images/scripts served through WordPress) burns the aggressive 30 req/min
-     * cap and gets a 429 — which used to look like the challenge was failing.
+     * The firewall counts and blocks by address. Without the exemption that
+     * 2.11.8 removed, a verified visitor was counted with everybody else at the
+     * same address, so an unverified client behind the same NAT, or any visitor
+     * of a site behind a proxy with no trusted header, got the address blocked
+     * for fifteen minutes and the verified visitors with it. Found by the cross
+     * review of 2.11.8. The key adds the signature of the verification cookie,
+     * which is tied to the address and to this activation: verified visitors
+     * of one address share a count of VERIFIED_RATE_LIMIT, apart from the rest.
      *
-     * @param bool $skip Current value passed by the filter chain.
-     * @return bool True to skip the check, otherwise the value passed in.
+     * @since 2.11.8
+     *
+     * @param string $key Key the firewall would use, the address.
+     * @return string
      */
-    public function maybe_skip_rate_limit( $skip ) {
-        if ( $skip ) {
-            return true;
+    public function verified_rate_limit_key( $key ) {
+        if ( ! $this->has_valid_cookie() || ! isset( $_COOKIE[ self::COOKIE_NAME ] ) ) {
+            return $key;
         }
-        return $this->has_valid_cookie();
+
+        $parts = explode( '|', sanitize_text_field( wp_unslash( $_COOKIE[ self::COOKIE_NAME ] ) ) );
+
+        return $key . '|verified|' . end( $parts );
     }
 
     /**
@@ -1142,37 +1505,41 @@ class Vigilante_Under_Attack {
             return false;
         }
 
-        $ip = $this->get_visitor_ip();
-
-        foreach ( $whitelist as $whitelisted_ip ) {
-            if ( $ip === trim( $whitelisted_ip ) ) {
-                return true;
-            }
-        }
-
-        return false;
+        // Same matcher as the rest of the plugin. Until 2.9.9 this compared
+        // with a plain === inside a loop, so in Under Attack mode a whitelist
+        // entry written as a CIDR range or a wildcard matched nothing, while
+        // the very same entry worked in the firewall.
+        return Vigilante_IP_Utils::in_list( $this->get_visitor_ip(), $whitelist );
     }
 
     /**
      * Get visitor IP address
      *
+     * Resolved by the same helper the firewall uses, so the whole plugin
+     * applies one proxy policy: the header the administrator marked as
+     * trusted, and REMOTE_ADDR otherwise.
+     *
+     * Until 2.11.1 this method read CF-Connecting-IP, X-Forwarded-For and
+     * X-Real-IP directly, taking whichever came first, without asking whether
+     * the request had actually arrived through a proxy. Any client can send
+     * those headers. Under Attack mode builds four things on this value, the
+     * whitelist decision, the challenge nonce, the signed verification cookie
+     * and the rate limit exemption, so on a site not behind an edge that
+     * rewrites them, one solved challenge could be replayed from anywhere by
+     * repeating the same invented header, and a known whitelisted address
+     * skipped the challenge outright. Reported by the automated security
+     * review of wp.org on 9 sep 2026 and fixed in 2.11.2.
+     *
+     * Behaviour note for sites behind Cloudflare or a reverse proxy: with no
+     * trusted header configured, every visitor now resolves to the proxy
+     * address, which is already how the firewall sees them. Set the trusted
+     * proxy header in the firewall settings to get the real client address in
+     * both places.
+     *
      * @return string
      */
     private function get_visitor_ip() {
-        $ip = '';
-
-        if ( ! empty( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ) {
-            $ip = sanitize_text_field( wp_unslash( $_SERVER['HTTP_CF_CONNECTING_IP'] ) );
-        } elseif ( ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) {
-            $ips = explode( ',', sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) );
-            $ip  = trim( $ips[0] );
-        } elseif ( ! empty( $_SERVER['HTTP_X_REAL_IP'] ) ) {
-            $ip = sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_REAL_IP'] ) );
-        } elseif ( ! empty( $_SERVER['REMOTE_ADDR'] ) ) {
-            $ip = sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) );
-        }
-
-        return filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '0.0.0.0';
+        return Vigilante_IP_Utils::get_client_ip();
     }
 
     /**
@@ -1247,8 +1614,17 @@ class Vigilante_Under_Attack {
             $body .= Vigilante_Email_Template::data_table( array(
                 __( 'Duration', 'vigilante' ) => $hours . ' ' . __( 'hours', 'vigilante' ),
             ) );
-            $body .= Vigilante_Email_Template::p( __( 'The mode will automatically deactivate when the timer expires. You can manually deactivate it from the Vigilant dashboard.', 'vigilante' ) );
-            $body .= Vigilante_Email_Template::button( admin_url( 'admin.php?page=vigilante' ), __( 'Go to dashboard', 'vigilante' ) );
+            // On a migrated network the switch is in the network admin, on
+            // Network sites below the module switches (G9 of the 3.1.0 sketches,
+            // moved there from Settings & Tools on 19 Nov 2026): a site's
+            // Dashboard has none, so the email says where it is (phase 5).
+            if ( Vigilante_Settings::network_config_active() ) {
+                $body .= Vigilante_Email_Template::p( __( 'The mode will automatically deactivate when the timer expires, on every site of the network. You can deactivate it earlier in Network Admin › Vigilant › Network sites.', 'vigilante' ) );
+                $body .= Vigilante_Email_Template::button( network_admin_url( 'admin.php?page=vigilante&tab=network-sites#vigilante-section-dashboard-under-attack' ), __( 'Go to Network sites', 'vigilante' ) );
+            } else {
+                $body .= Vigilante_Email_Template::p( __( 'The mode will automatically deactivate when the timer expires. You can manually deactivate it from the Vigilant dashboard.', 'vigilante' ) );
+                $body .= Vigilante_Email_Template::button( admin_url( 'admin.php?page=vigilante&tab=dashboard#vigilante-section-dashboard-under-attack' ), __( 'Go to dashboard', 'vigilante' ) );
+            }
 
             $title = __( 'Under Attack mode activated', 'vigilante' );
             $alert = true;
@@ -1259,7 +1635,11 @@ class Vigilante_Under_Attack {
                 $site_name
             );
 
-            $body  = Vigilante_Email_Template::success_box( __( 'Under Attack mode has been deactivated. Your site is now operating with normal security settings.', 'vigilante' ) );
+            $body  = Vigilante_Email_Template::success_box(
+                Vigilante_Settings::network_config_active()
+                    ? __( 'Under Attack mode has been deactivated. Every site of the network is back to its normal security settings.', 'vigilante' )
+                    : __( 'Under Attack mode has been deactivated. Your site is now operating with normal security settings.', 'vigilante' )
+            );
 
             $title = __( 'Under Attack mode deactivated', 'vigilante' );
             $alert = false;

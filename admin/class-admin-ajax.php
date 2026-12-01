@@ -23,91 +23,14 @@ trait Vigilante_Admin_Ajax {
      */
     // ajax_apply_preset() is defined in class-admin.php directly (not in this trait)
 
-    /**
-     * AJAX: Clear lockouts
+    /*
+     * ajax_clear_lockouts(), ajax_clear_logs(), ajax_run_scan() and
+     * ajax_test_headers() live in class-admin.php. Until 2.11.8 this trait
+     * carried older copies of the four, and PHP runs the method of the class,
+     * so the copies never ran: a fix written into one of them would have looked
+     * applied and changed nothing. Removed after the audit of the admin surface
+     * for 2.11.8 found them.
      */
-    public function ajax_clear_lockouts() {
-        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
-
-        if ( ! current_user_can( 'manage_options' ) ) {
-            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
-        }
-
-        $ip = isset( $_POST['ip'] ) ? sanitize_text_field( wp_unslash( $_POST['ip'] ) ) : '';
-
-        if ( ! empty( $ip ) ) {
-            // Clear specific IP
-            $result = $this->database->clear_lockout( $ip );
-        } else {
-            // Clear all
-            $result = $this->database->clear_all_lockouts();
-        }
-
-        if ( $result ) {
-            wp_send_json_success( __( 'Lockouts cleared.', 'vigilante' ) );
-        } else {
-            wp_send_json_error( __( 'Failed to clear lockouts.', 'vigilante' ) );
-        }
-    }
-
-    /**
-     * AJAX: Clear logs
-     */
-    public function ajax_clear_logs() {
-        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
-
-        if ( ! current_user_can( 'manage_options' ) ) {
-            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
-        }
-
-        $result = $this->activity_log->clear_all_logs();
-
-        if ( $result ) {
-            wp_send_json_success( __( 'Logs cleared.', 'vigilante' ) );
-        } else {
-            wp_send_json_error( __( 'Failed to clear logs.', 'vigilante' ) );
-        }
-    }
-
-    /**
-     * AJAX: Run file integrity scan
-     */
-    public function ajax_run_scan() {
-        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
-
-        if ( ! current_user_can( 'manage_options' ) ) {
-            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
-        }
-
-        try {
-            if ( ! class_exists( 'Vigilante_File_Integrity' ) ) {
-                require_once VIGILANTE_PLUGIN_DIR . 'includes/class-file-integrity.php';
-            }
-
-            if ( ! $this->settings ) {
-                wp_send_json_error( 'Settings not initialized' );
-            }
-
-            $activity_log = isset( $this->activity_log ) ? $this->activity_log : null;
-            $database = isset( $this->database ) ? $this->database : null;
-
-            $file_integrity = new Vigilante_File_Integrity( $this->settings, $database, $activity_log );
-            $results = $file_integrity->run_scan();
-
-            // Save results for display
-            update_option( 'vigilante_last_integrity_scan', time() );
-            update_option( 'vigilante_last_integrity_results', $results );
-
-            wp_send_json_success( array(
-                'message' => __( 'Scan completed.', 'vigilante' ),
-                'results' => $results,
-            ) );
-        } catch ( Exception $e ) {
-            wp_send_json_error( 'Exception: ' . $e->getMessage() );
-        } catch ( Error $e ) {
-            wp_send_json_error( 'PHP Error: ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine() );
-        }
-    }
 
     /**
      * AJAX: Approve a critical config file modification
@@ -118,28 +41,66 @@ trait Vigilante_Admin_Ajax {
     public function ajax_approve_critical_file() {
         check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
 
-        if ( ! current_user_can( 'manage_options' ) ) {
-            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
-        }
+        // Both approvable files, wp-config.php and the root .htaccess, belong
+        // to the whole network, and since 2.11.3 so does the baseline that
+        // records them. Approving a change to them is a network action, so on
+        // a network it takes a network administrator: manage_options is held
+        // by the administrator of every subsite.
+        // Written with both calls in plain sight, following the recipe in
+        // native-aeo-pack/trunk/includes/class-robots-txt.php:650, so the
+        // surface inventory can read the capability. With the name in a
+        // variable it can only say "check by hand", and an alert that says
+        // that forever is an alert nobody reads.
+        $allowed = is_multisite()
+            ? current_user_can( 'manage_network_options' )
+            : current_user_can( 'manage_options' );
 
-        // Sanitize input and validate against the known critical files whitelist.
-        // Note: sanitize_file_name() strips leading dots (turning .htaccess into htaccess),
-        // so sanitize_text_field() is used instead. The whitelist is the real security gate.
-        $file = isset( $_POST['file'] ) ? sanitize_text_field( wp_unslash( $_POST['file'] ) ) : '';
-        $allowed = array( 'wp-config.php', '.htaccess' );
-        if ( ! in_array( $file, $allowed, true ) ) {
-            wp_send_json_error( __( 'Invalid file.', 'vigilante' ) );
+        if ( ! $allowed ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
         }
 
         if ( ! class_exists( 'Vigilante_File_Integrity' ) ) {
             require_once VIGILANTE_PLUGIN_DIR . 'includes/class-file-integrity.php';
         }
 
+        // The request carries an opaque key instead of the file name: hosting
+        // WAFs (e.g. ModSecurity with OWASP CRS rule 930130) reject any POST
+        // whose arguments contain the literal "wp-config.php", which made
+        // this Approve button fail with a generic AJAX error behind such
+        // firewalls. The server-side map below is the real security gate.
+        $file_keys = array(
+            'cfg' => 'wp-config.php',
+            'hta' => '.htaccess',
+            // The Secrets API drop-in, since 3.0.13. It lives in wp-content,
+            // which the whole network shares, so the same gate applies.
+            'sec' => Vigilante_File_Integrity::SECRETS_DROPIN,
+        );
+        $file_key = isset( $_POST['file_key'] ) ? sanitize_key( $_POST['file_key'] ) : '';
+        $file     = isset( $file_keys[ $file_key ] ) ? $file_keys[ $file_key ] : '';
+        if ( '' === $file ) {
+            wp_send_json_error( __( 'Invalid file.', 'vigilante' ) );
+        }
+
         $activity_log = isset( $this->activity_log ) ? $this->activity_log : null;
         $database     = isset( $this->database ) ? $this->database : null;
 
-        $fi     = new Vigilante_File_Integrity( $this->settings, $database, $activity_log );
-        $result = $fi->update_critical_file_baseline( $file );
+        $fi = new Vigilante_File_Integrity( $this->settings, $database, $activity_log );
+
+        if ( Vigilante_File_Integrity::SECRETS_DROPIN === $file ) {
+            // What the screen showed, so a file put there after the scan is not
+            // approved unseen (3.0.13): a fingerprint, or '' for a removed one.
+            // sanitize_key() leaves a lowercase hexadecimal fingerprint as it is,
+            // and the pattern below takes nothing else.
+            $seen = isset( $_POST['seen'] ) ? sanitize_key( wp_unslash( $_POST['seen'] ) ) : null;
+            $seen = ( is_string( $seen ) && 1 === preg_match( '/^(?:[a-f0-9]{64})?\z/', $seen ) ) ? $seen : null;
+            $result = null === $seen ? new WP_Error( 'seen', __( 'Run a new scan and review the file again.', 'vigilante' ) ) : $fi->approve_secrets_dropin_seen( $seen );
+
+            if ( is_wp_error( $result ) ) {
+                wp_send_json_error( $result->get_error_message() );
+            }
+        } else {
+            $result = $fi->update_critical_file_baseline( $file );
+        }
 
         if ( $result ) {
             // Log the approval in the activity log
@@ -158,7 +119,7 @@ trait Vigilante_Admin_Ajax {
             }
 
             // Update stored scan results to remove the approved file
-            $last_results = get_option( 'vigilante_last_integrity_results', array() );
+            $last_results = Vigilante_File_Integrity::stored_get( 'vigilante_last_integrity_results', array() );
             if ( ! empty( $last_results['modified'] ) ) {
                 $last_results['modified'] = array_values(
                     array_filter(
@@ -168,7 +129,7 @@ trait Vigilante_Admin_Ajax {
                         }
                     )
                 );
-                update_option( 'vigilante_last_integrity_results', $last_results );
+                Vigilante_File_Integrity::stored_update( 'vigilante_last_integrity_results', $last_results, false );
             }
 
             wp_send_json_success( array(
@@ -177,50 +138,6 @@ trait Vigilante_Admin_Ajax {
             ) );
         } else {
             wp_send_json_error( __( 'Failed to update baseline.', 'vigilante' ) );
-        }
-    }
-
-    /**
-     * AJAX: Export settings
-     */
-    public function ajax_export_settings() {
-        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
-
-        if ( ! current_user_can( 'manage_options' ) ) {
-            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
-        }
-
-        $settings = $this->settings->export_settings();
-
-        wp_send_json_success( array(
-            'filename' => 'vigilante-settings-' . gmdate( 'Y-m-d' ) . '.json',
-            'content'  => $settings,
-        ) );
-    }
-
-    /**
-     * AJAX: Import settings
-     */
-    public function ajax_import_settings() {
-        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
-
-        if ( ! current_user_can( 'manage_options' ) ) {
-            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
-        }
-
-        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
-        $json = isset( $_POST['settings'] ) ? wp_unslash( $_POST['settings'] ) : '';
-
-        if ( empty( $json ) ) {
-            wp_send_json_error( __( 'No settings provided.', 'vigilante' ) );
-        }
-
-        $result = $this->settings->import_settings( $json );
-
-        if ( $result ) {
-            wp_send_json_success( __( 'Settings imported successfully.', 'vigilante' ) );
-        } else {
-            wp_send_json_error( __( 'Failed to import settings.', 'vigilante' ) );
         }
     }
 
@@ -269,18 +186,24 @@ trait Vigilante_Admin_Ajax {
         // Attach firewall list flags so the popup can show "In whitelist"/"In blacklist"
         // states when users paginate or filter without reloading the page.
         $firewall_options = $this->settings->get_section( 'firewall' );
-        $ip_whitelist     = $firewall_options['ip_whitelist'] ?? array();
-        $ip_blacklist     = $firewall_options['ip_blacklist'] ?? array();
-        $ua_whitelist     = $firewall_options['ua_whitelist'] ?? array();
-        $ua_blacklist     = $firewall_options['ua_blacklist'] ?? array();
 
         foreach ( $logs as $log ) {
             $ip_val = (string) ( $log->ip_address ?? '' );
             $ua_val = (string) ( $log->user_agent ?? '' );
-            $log->is_ip_whitelisted = ( '' !== $ip_val && in_array( $ip_val, $ip_whitelist, true ) );
-            $log->is_ip_blacklisted = ( '' !== $ip_val && in_array( $ip_val, $ip_blacklist, true ) );
-            $log->is_ua_whitelisted = ( '' !== $ua_val && in_array( $ua_val, $ua_whitelist, true ) );
-            $log->is_ua_blacklisted = ( '' !== $ua_val && in_array( $ua_val, $ua_blacklist, true ) );
+            // Same flags as the first page load, matched as the firewall matches.
+            foreach ( Vigilante_Activity_Log::list_flags( $ip_val, $ua_val, $log->extra_data ?? '', $firewall_options ) as $vg_flag => $vg_value ) {
+                $log->$vg_flag = $vg_value;
+            }
+            $log->request_uri       = Vigilante_Activity_Log::extract_request_uri( $log->extra_data ?? '' );
+            $log->event_message     = Vigilante_Activity_Log::display_message( (string) ( $log->event_action ?? '' ), (string) ( $log->event_message ?? '' ) );
+            // Same explanation as the first page load: without this, an entry
+            // reached by filtering or paginating would open a popup with less
+            // in it than the same entry opened from the first page.
+            $log->self_guidance     = Vigilante_Self_Integrity_Guidance::for_log_event(
+                (string) ( $log->event_action ?? '' ),
+                $log->extra_data ?? '',
+                (string) ( $log->severity ?? 'info' )
+            );
         }
 
         wp_send_json_success( array(
@@ -297,6 +220,14 @@ trait Vigilante_Admin_Ajax {
 
         if ( ! current_user_can( 'manage_options' ) ) {
             wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        // On a migrated network the lists are each site's own and the network
+        // admin edits the network settings: store_from_screen() keeps the lists
+        // of the main site as they were, so this answered "added" and stored
+        // nothing (3.1.0, first blind round of phase 5).
+        if ( 'network' === $this->screen_context() ) {
+            wp_send_json_error( __( 'Each site keeps its own IP and User-Agent lists, so nothing is added from the network admin. Open the site from Network sites and add it in its Firewall tab.', 'vigilante' ) );
         }
 
         $value     = isset( $_POST['value'] ) ? sanitize_text_field( wp_unslash( $_POST['value'] ) ) : '';
@@ -318,6 +249,34 @@ trait Vigilante_Admin_Ajax {
         // Validate IP if item_type is ip
         if ( 'ip' === $item_type && ! filter_var( $value, FILTER_VALIDATE_IP ) ) {
             wp_send_json_error( __( 'Invalid IP address.', 'vigilante' ) );
+        }
+
+        // The activity log shows the requests WordPress sends to itself, and
+        // blacklisting the address they come from stopped WP-Cron (B104).
+        if ( 'ip' === $item_type && 'blacklist' === $list_type && array() !== Vigilante_IP_Utils::entries_matching( array( $value ), Vigilante_IP_Utils::own_site_addresses() ) ) {
+            wp_send_json_error(
+                sprintf(
+                    /* translators: %s: the IP address that was not added */
+                    __( '%s is an address of this site, and blocking it would stop WordPress from reaching itself (WP-Cron, the REST API test of Site Health), so it was not added to the blacklist.', 'vigilante' ),
+                    $value
+                )
+            );
+        }
+
+        // The popup no longer offers to blacklist a User-Agent (3.0.11), but a
+        // page loaded before the update still runs the script that does, and
+        // the line it sends is the whole User-Agent of the request, which is
+        // the one of a normal browser whenever a bot copies one (B123).
+        if ( 'ua' === $item_type && 'blacklist' === $list_type ) {
+            if ( ! class_exists( 'Vigilante_UA_Utils' ) ) {
+                require_once VIGILANTE_INCLUDES_DIR . 'class-ua-utils.php';
+            }
+            $vg_verdict = Vigilante_UA_Utils::classify_blacklist_line( $value, Vigilante_UA_Utils::current_user_agent() );
+            if ( Vigilante_UA_Utils::blocks_people( $vg_verdict['verdict'] ) ) {
+                wp_send_json_error(
+                    __( 'This User-Agent was not added to the blacklist.', 'vigilante' ) . ' ' . Vigilante_UA_Utils::explain( $vg_verdict )
+                );
+            }
         }
 
         $option_key = $item_type . '_' . $list_type; // ip_whitelist, ip_blacklist, ua_whitelist, ua_blacklist
@@ -344,7 +303,7 @@ trait Vigilante_Admin_Ajax {
         $removed_from_opposite = false;
 
         // Save
-        $all_options = get_option( Vigilante_Settings::OPTION_NAME, array() );
+        $all_options = Vigilante_Settings::get_stored( array() );
         if ( ! isset( $all_options['firewall'] ) ) {
             $all_options['firewall'] = array();
         }
@@ -363,9 +322,69 @@ trait Vigilante_Admin_Ajax {
             }
         }
 
-        wp_cache_delete( Vigilante_Settings::OPTION_NAME, 'options' );
-        update_option( Vigilante_Settings::OPTION_NAME, $all_options );
+        // On the main site of a network the whitelists also build the .htaccess
+        // rules every site shares, so a user without network rights cannot put
+        // an entry in them or take one out (2.11.6).
+        $locked          = Vigilante_Settings::get_locked_file_settings();
+        $locked_firewall = ( isset( $locked['firewall'] ) && is_array( $locked['firewall'] ) ) ? $locked['firewall'] : array();
+
+        if ( in_array( $option_key, $locked_firewall, true ) || ( $removed_from_opposite && in_array( $opposite_key, $locked_firewall, true ) ) ) {
+            wp_send_json_error( Vigilante_Settings::get_shared_files_notice() );
+        }
+
+        // On a migrated network those lists say nothing, and the same rule is
+        // asked of the per-site setting itself (3.1.0): refused before writing,
+        // as above, so a half written pair never happens.
+        if ( Vigilante_Settings::network_config_active()
+            && ( ! Vigilante_Settings::may_write_site_key( 'firewall.' . $option_key )
+                || ( $removed_from_opposite && ! Vigilante_Settings::may_write_site_key( 'firewall.' . $opposite_key ) ) ) ) {
+            wp_send_json_error( Vigilante_Settings::get_shared_files_notice() );
+        }
+
+        Vigilante_Settings::flush_stored_cache();
+        $this->store_from_screen( $all_options );
         $this->settings->clear_cache();
+
+        // Whitelist entries feed the .htaccess exception conditions (Server
+        // Protection), so the block must be rewritten with the updated list.
+        // Saving from the Firewall tab does this via apply_section_changes();
+        // this handler writes the option directly, so it regenerates here.
+        if ( 'whitelist' === $list_type ) {
+            $fresh_settings = new Vigilante_Settings();
+
+            if ( Vigilante_Settings::needs_protection_block( $fresh_settings ) ) {
+                require_once VIGILANTE_INCLUDES_DIR . 'class-htaccess-protection.php';
+                $htaccess = new Vigilante_Htaccess_Protection( $fresh_settings );
+                $htaccess->apply_rules();
+            }
+        }
+
+        // Until 3.0.11 an entry added from here left no trace: the activity log
+        // recorded the save of the Firewall tab, but not this, and nobody could
+        // tell when or by whom a line that locked people out got in (B123).
+        if ( $this->activity_log ) {
+            $vg_list_names = array(
+                'ip_whitelist' => __( 'IP whitelist', 'vigilante' ),
+                'ip_blacklist' => __( 'IP blacklist', 'vigilante' ),
+                'ua_whitelist' => __( 'User-Agent whitelist', 'vigilante' ),
+                'ua_blacklist' => __( 'User-Agent blacklist', 'vigilante' ),
+            );
+            $this->activity_log->log(
+                'settings',
+                'firewall_list_entry_added',
+                sprintf(
+                    /* translators: 1: list name, e.g. "IP blacklist", 2: the value added */
+                    __( 'Added to the firewall %1$s from the activity log: %2$s', 'vigilante' ),
+                    $vg_list_names[ $option_key ],
+                    $value
+                ),
+                array(
+                    'list'                  => $option_key,
+                    'value'                 => $value,
+                    'removed_from_opposite' => $removed_from_opposite ? $opposite_key : '',
+                )
+            );
+        }
 
         $list_label = ( 'whitelist' === $list_type )
             ? __( 'whitelist', 'vigilante' )
@@ -394,303 +413,11 @@ trait Vigilante_Admin_Ajax {
     }
 
     /**
-     * AJAX: Test security headers
-     */
-    public function ajax_test_headers() {
-        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
-
-        if ( ! current_user_can( 'manage_options' ) ) {
-            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
-        }
-
-        $security_headers = new Vigilante_Security_Headers( $this->settings );
-        $results = $security_headers->test_headers();
-
-        wp_send_json_success( $results );
-    }
-
-    /**
-     * Sanitize section data
-     *
-     * @param string $section Section name.
-     * @param array  $data    Data to sanitize.
-     * @return array Sanitized data.
-     */
-    private function sanitize_section_data( $section, $data ) {
-        $sanitized = array();
-
-        switch ( $section ) {
-            case 'firewall':
-                $sanitized = $this->sanitize_firewall_data( $data );
-                break;
-
-            case 'login_security':
-                $sanitized = $this->sanitize_login_security_data( $data );
-                break;
-
-            case 'security_headers':
-                $sanitized = $this->sanitize_security_headers_data( $data );
-                break;
-
-            case 'activity_log':
-                // Activity log uses process_section_data() directly
-                $sanitized = $this->sanitize_generic_data( $data );
-                break;
-
-            case 'user_security':
-            case 'user_security_advanced':
-                $sanitized = $this->sanitize_user_security_data( $data );
-                break;
-
-            default:
-                // Generic sanitization
-                $sanitized = $this->sanitize_generic_data( $data );
-                break;
-        }
-
-        return $sanitized;
-    }
-
-    /**
-     * Sanitize user security data
-     *
-     * @param array $data Data to sanitize.
-     * @return array
-     */
-    private function sanitize_user_security_data( $data ) {
-        $user = isset( $data['user_security'] ) ? $data['user_security'] : $data;
-
-        $sanitized = array(
-            'block_insecure_usernames' => ! empty( $user['block_insecure_usernames'] ),
-            'force_strong_passwords'   => ! empty( $user['force_strong_passwords'] ),
-            'min_password_length'      => isset( $user['min_password_length'] ) ? absint( $user['min_password_length'] ) : 12,
-            'block_author_scanning'    => ! empty( $user['block_author_scanning'] ),
-            'prevent_display_name_login_match' => ! empty( $user['prevent_display_name_login_match'] ),
-        );
-
-        // Admin monitoring
-        if ( isset( $user['admin_monitoring'] ) ) {
-            $sanitized['admin_monitoring'] = array(
-                'alert_new_admin'            => ! empty( $user['admin_monitoring']['alert_new_admin'] ),
-                'alert_admin_email_change'   => ! empty( $user['admin_monitoring']['alert_admin_email_change'] ),
-                'alert_permission_elevation' => ! empty( $user['admin_monitoring']['alert_permission_elevation'] ),
-            );
-        }
-
-        // Registration approval
-        if ( isset( $user['registration_approval'] ) ) {
-            $sanitized['registration_approval'] = array(
-                'enabled'          => ! empty( $user['registration_approval']['enabled'] ),
-                'notify_admin'     => ! empty( $user['registration_approval']['notify_admin'] ),
-                'auto_reject_days' => isset( $user['registration_approval']['auto_reject_days'] ) 
-                    ? absint( $user['registration_approval']['auto_reject_days'] ) 
-                    : 0,
-                'affected_roles'   => isset( $user['registration_approval']['affected_roles'] ) 
-                    ? array_map( 'sanitize_key', (array) $user['registration_approval']['affected_roles'] ) 
-                    : array( 'subscriber' ),
-            );
-        }
-
-        // Session management
-        if ( isset( $user['session_management'] ) ) {
-            $sanitized['session_management'] = array(
-                'enabled'         => ! empty( $user['session_management']['enabled'] ),
-                'show_in_profile' => ! empty( $user['session_management']['show_in_profile'] ),
-            );
-        }
-
-        // Session limits
-        if ( isset( $user['session_limits'] ) ) {
-            $sanitized['session_limits'] = array(
-                'enabled'        => ! empty( $user['session_limits']['enabled'] ),
-                'max_sessions'   => isset( $user['session_limits']['max_sessions'] ) 
-                    ? absint( $user['session_limits']['max_sessions'] ) 
-                    : 3,
-                'behavior'       => isset( $user['session_limits']['behavior'] ) 
-                    ? sanitize_key( $user['session_limits']['behavior'] ) 
-                    : 'close_oldest',
-                'exclude_admins' => ! empty( $user['session_limits']['exclude_admins'] ),
-            );
-        }
-
-        // Password expiration
-        if ( isset( $user['password_expiration'] ) ) {
-            $sanitized['password_expiration'] = array(
-                'enabled'          => ! empty( $user['password_expiration']['enabled'] ),
-                'expire_days'      => isset( $user['password_expiration']['expire_days'] )
-                    ? absint( $user['password_expiration']['expire_days'] )
-                    : 90,
-                'warning_days'     => isset( $user['password_expiration']['warning_days'] )
-                    ? absint( $user['password_expiration']['warning_days'] )
-                    : 14,
-                'affected_roles'   => isset( $user['password_expiration']['affected_roles'] )
-                    ? array_map( 'sanitize_key', (array) $user['password_expiration']['affected_roles'] )
-                    : array( 'administrator', 'editor' ),
-                'excluded_users'   => isset( $user['password_expiration']['excluded_users'] )
-                    ? array_values( array_unique( array_filter( array_map( 'absint', (array) $user['password_expiration']['excluded_users'] ) ) ) )
-                    : array(),
-                'password_history' => isset( $user['password_expiration']['password_history'] )
-                    ? absint( $user['password_expiration']['password_history'] )
-                    : 3,
-                'send_reminder'    => ! empty( $user['password_expiration']['send_reminder'] ),
-            );
-        }
-
-        // Email verification
-        if ( isset( $user['email_verification'] ) ) {
-            $sanitized['email_verification'] = array(
-                'enabled'            => ! empty( $user['email_verification']['enabled'] ),
-                'token_expiry_hours' => isset( $user['email_verification']['token_expiry_hours'] ) 
-                    ? absint( $user['email_verification']['token_expiry_hours'] ) 
-                    : 24,
-                'allow_resend'       => ! empty( $user['email_verification']['allow_resend'] ),
-                'auto_delete_days'   => isset( $user['email_verification']['auto_delete_days'] ) 
-                    ? absint( $user['email_verification']['auto_delete_days'] ) 
-                    : 7,
-            );
-        }
-
-        return $sanitized;
-    }
-
-    /**
-     * Sanitize firewall data
-     *
-     * @param array $data Data to sanitize.
-     * @return array
-     */
-    private function sanitize_firewall_data( $data ) {
-        $firewall = isset( $data['firewall'] ) ? $data['firewall'] : $data;
-
-        return array(
-            'block_bad_query_strings'   => ! empty( $firewall['block_bad_query_strings'] ),
-            'block_sql_injection'       => ! empty( $firewall['block_sql_injection'] ),
-            'block_xss_attacks'         => ! empty( $firewall['block_xss_attacks'] ),
-            'block_file_inclusion'      => ! empty( $firewall['block_file_inclusion'] ),
-            'block_directory_traversal' => ! empty( $firewall['block_directory_traversal'] ),
-            'block_php_in_uploads'      => ! empty( $firewall['block_php_in_uploads'] ),
-            'block_sensitive_files'     => ! empty( $firewall['block_sensitive_files'] ),
-            'block_bad_bots'            => ! empty( $firewall['block_bad_bots'] ),
-            'block_empty_user_agent'    => ! empty( $firewall['block_empty_user_agent'] ),
-            'allowed_http_methods'      => isset( $firewall['allowed_http_methods'] ) 
-                ? array_map( 'sanitize_text_field', (array) $firewall['allowed_http_methods'] ) 
-                : array( 'GET', 'POST', 'HEAD' ),
-            'rate_limiting'             => array(
-                'enabled'             => ! empty( $firewall['rate_limiting']['enabled'] ),
-                'requests_per_minute' => isset( $firewall['rate_limiting']['requests_per_minute'] ) 
-                    ? absint( $firewall['rate_limiting']['requests_per_minute'] ) 
-                    : 120,
-                'block_duration'      => isset( $firewall['rate_limiting']['block_duration'] ) 
-                    ? absint( $firewall['rate_limiting']['block_duration'] ) 
-                    : 300,
-                'progressive'         => ! empty( $firewall['rate_limiting']['progressive'] ),
-                'max_block_duration'  => isset( $firewall['rate_limiting']['max_block_duration'] ) 
-                    ? absint( $firewall['rate_limiting']['max_block_duration'] ) 
-                    : 86400,
-            ),
-            'ip_whitelist'              => $this->sanitize_ip_list( $firewall['ip_whitelist'] ?? '' ),
-            'ip_blacklist'              => $this->sanitize_ip_list( $firewall['ip_blacklist'] ?? '' ),
-            'ua_whitelist'              => $this->sanitize_ua_list( $firewall['ua_whitelist'] ?? '' ),
-            'ua_blacklist'              => $this->sanitize_ua_list( $firewall['ua_blacklist'] ?? '' ),
-        );
-    }
-
-    /**
-     * Sanitize login security data
-     *
-     * @param array $data Data to sanitize.
-     * @return array
-     */
-    private function sanitize_login_security_data( $data ) {
-        $login = isset( $data['login_security'] ) ? $data['login_security'] : $data;
-
-        $sanitized = array(
-            'max_attempts'                   => isset( $login['max_attempts'] ) ? absint( $login['max_attempts'] ) : 5,
-            'lockout_duration'               => isset( $login['lockout_duration'] ) ? absint( $login['lockout_duration'] ) : 1800,
-            'lockout_increment'              => ! empty( $login['lockout_increment'] ),
-            'max_lockout_duration'           => isset( $login['max_lockout_duration'] ) ? absint( $login['max_lockout_duration'] ) : 86400,
-            'hide_login_errors'              => ! empty( $login['hide_login_errors'] ),
-            'disable_xmlrpc'                 => ! empty( $login['disable_xmlrpc'] ),
-            'disable_xmlrpc_pingback'        => ! empty( $login['disable_xmlrpc_pingback'] ),
-            'disable_application_passwords'  => ! empty( $login['disable_application_passwords'] ),
-            'notify_on_lockout'              => ! empty( $login['notify_on_lockout'] ),
-            'notify_on_admin_login'          => ! empty( $login['notify_on_admin_login'] ),
-            'notify_email'                   => isset( $login['notify_email'] ) ? sanitize_email( $login['notify_email'] ) : '',
-            'ip_whitelist'                   => $this->sanitize_ip_list( $login['ip_whitelist'] ?? '' ),
-        );
-
-        // Two-Factor Authentication
-        if ( isset( $login['two_factor'] ) ) {
-            $sanitized['two_factor'] = $this->sanitize_two_factor_data( $login['two_factor'] );
-        }
-
-        return $sanitized;
-    }
-
-    /**
-     * Sanitize security headers data
-     *
-     * @param array $data Data to sanitize.
-     * @return array
-     */
-    private function sanitize_security_headers_data( $data ) {
-        $headers = isset( $data['security_headers'] ) ? $data['security_headers'] : $data;
-
-        return array(
-            'enabled'               => true,
-            'x_frame_options'       => isset( $headers['x_frame_options'] ) ? sanitize_text_field( $headers['x_frame_options'] ) : 'SAMEORIGIN',
-            'x_content_type_options'=> ! empty( $headers['x_content_type_options'] ),
-            'x_xss_protection'      => ! empty( $headers['x_xss_protection'] ),
-            'referrer_policy'       => isset( $headers['referrer_policy'] ) ? sanitize_text_field( $headers['referrer_policy'] ) : 'strict-origin-when-cross-origin',
-            'hsts'                  => array(
-                'enabled'            => ! empty( $headers['hsts']['enabled'] ),
-                'max_age'            => isset( $headers['hsts']['max_age'] ) ? absint( $headers['hsts']['max_age'] ) : 31536000,
-                'include_subdomains' => ! empty( $headers['hsts']['include_subdomains'] ),
-                'preload'            => ! empty( $headers['hsts']['preload'] ),
-            ),
-            'csp'                   => array(
-                'enabled'     => ! empty( $headers['csp']['enabled'] ),
-                'report_only' => ! empty( $headers['csp']['report_only'] ),
-                'directives'  => isset( $headers['csp']['directives'] ) 
-                    ? $this->sanitize_csp_directives( $headers['csp']['directives'] ) 
-                    : array(),
-            ),
-            'permissions_policy'    => array(
-                'enabled' => ! empty( $headers['permissions_policy']['enabled'] ),
-            ),
-        );
-    }
-
-    /**
      * Sanitize activity log data
      *
      * @param array $data Data to sanitize.
      * @return array
      */
-    /**
-     * Sanitize generic data
-     *
-     * @param array $data Data to sanitize.
-     * @return array
-     */
-    private function sanitize_generic_data( $data ) {
-        $sanitized = array();
-
-        foreach ( $data as $key => $value ) {
-            if ( is_array( $value ) ) {
-                $sanitized[ $key ] = $this->sanitize_generic_data( $value );
-            } elseif ( is_bool( $value ) || in_array( $value, array( '0', '1', 0, 1 ), true ) ) {
-                $sanitized[ $key ] = (bool) $value;
-            } elseif ( is_numeric( $value ) ) {
-                $sanitized[ $key ] = absint( $value );
-            } else {
-                $sanitized[ $key ] = sanitize_text_field( $value );
-            }
-        }
-
-        return $sanitized;
-    }
-
     /**
      * Sanitize IP list
      *
@@ -736,33 +463,6 @@ trait Vigilante_Admin_Ajax {
         }
 
         return array_unique( $sanitized );
-    }
-
-    /**
-     * Sanitize CSP directives
-     *
-     * @param array $directives CSP directives.
-     * @return array
-     */
-    private function sanitize_csp_directives( $directives ) {
-        $sanitized = array();
-        $allowed_directives = array(
-            'default-src', 'script-src', 'style-src', 'img-src', 'font-src',
-            'connect-src', 'media-src', 'frame-src', 'frame-ancestors',
-            'base-uri', 'form-action', 'object-src', 'upgrade-insecure-requests',
-        );
-
-        foreach ( $allowed_directives as $directive ) {
-            if ( isset( $directives[ $directive ] ) ) {
-                if ( 'upgrade-insecure-requests' === $directive ) {
-                    $sanitized[ $directive ] = ! empty( $directives[ $directive ] );
-                } else {
-                    $sanitized[ $directive ] = sanitize_text_field( $directives[ $directive ] );
-                }
-            }
-        }
-
-        return $sanitized;
     }
 
     /**
@@ -895,6 +595,55 @@ trait Vigilante_Admin_Ajax {
     }
 
     /**
+     * AJAX: Email the setup instructions of the authenticator app to one account (#89)
+     *
+     * The Send reminder button of the list of accounts without the app. It sends
+     * the same email as Send notification now, to one account, and only to an
+     * account that list would show (totp_setup_state()). Another person's
+     * account, so edit_user on that account and not only manage_options: on a
+     * network, map_meta_cap refuses an account that is not on this site and a
+     * super administrator to anybody who is not one (rule 3).
+     *
+     * @since 3.0.14
+     */
+    public function ajax_send_totp_reminder() {
+        check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
+
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $user_id = isset( $_POST['user_id'] ) ? absint( $_POST['user_id'] ) : 0;
+        if ( ! $user_id || ! current_user_can( 'edit_user', $user_id ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        $login_security = $this->settings->get_section( 'login_security' );
+        $two_factor     = isset( $login_security['two_factor'] ) ? $login_security['two_factor'] : array();
+        $user           = get_userdata( $user_id );
+
+        if ( 'totp' !== ( $two_factor['method'] ?? 'email' ) || null === $this->totp_setup_state( $user ) ) {
+            wp_send_json_error( __( 'This account does not have to set up the app, or has already set it up.', 'vigilante' ) );
+        }
+
+        if ( ! class_exists( 'Vigilante_Two_Factor_TOTP' ) ) {
+            require_once VIGILANTE_INCLUDES_DIR . 'class-two-factor-totp.php';
+        }
+
+        $totp      = new Vigilante_Two_Factor_TOTP( $this->settings, $this->database, $this->activity_log );
+        $site_name = get_bloginfo( 'name' );
+        $from_name = ! empty( $two_factor['email_from_name'] ) ? $two_factor['email_from_name'] : $site_name;
+
+        if ( ! $totp->send_activation_email( $user, $site_name, $from_name ) ) {
+            wp_send_json_error( __( 'The email could not be sent.', 'vigilante' ) );
+        }
+
+        $this->database->mark_2fa_notified( $user->ID );
+
+        wp_send_json_success();
+    }
+
+    /**
      * AJAX: Search users with TOTP configured (for admin reset)
      */
     public function ajax_search_totp_users() {
@@ -949,19 +698,43 @@ trait Vigilante_Admin_Ajax {
             require_once VIGILANTE_INCLUDES_DIR . 'class-two-factor-totp.php';
         }
 
-        $totp  = new Vigilante_Two_Factor_TOTP( $this->settings, $this->database, $this->activity_log );
-        $count = 0;
+        $totp    = new Vigilante_Two_Factor_TOTP( $this->settings, $this->database, $this->activity_log );
+        $count   = 0;
+        $skipped = 0;
 
         foreach ( $user_ids as $uid ) {
-            if ( $uid > 0 ) {
-                $totp->reset_user_totp( $uid );
-                $count++;
+            if ( $uid < 1 ) {
+                continue;
             }
+
+            // Same gate as the rest of the TOTP handlers: resetting somebody's
+            // second factor is editing their account, so ask for edit_user
+            // rather than for manage_options, which on a network is per site.
+            if ( ! current_user_can( 'edit_user', $uid ) ) {
+                $skipped++;
+                continue;
+            }
+
+            $totp->reset_user_totp( $uid );
+            $count++;
+        }
+
+        $message = sprintf(
+            /* translators: %d: Number of users reset */
+            _n( 'TOTP reset for %d user.', 'TOTP reset for %d users.', $count, 'vigilante' ),
+            $count
+        );
+
+        if ( $skipped > 0 ) {
+            $message .= ' ' . sprintf(
+                /* translators: %d: Number of users skipped because the current user cannot edit them */
+                __( '%d skipped: you cannot edit those users.', 'vigilante' ),
+                $skipped
+            );
         }
 
         wp_send_json_success( array(
-            /* translators: %d: Number of users reset */
-            'message' => sprintf( _n( 'TOTP reset for %d user.', 'TOTP reset for %d users.', $count, 'vigilante' ), $count ),
+            'message' => $message,
             'count'   => $count,
         ) );
     }
@@ -983,8 +756,9 @@ trait Vigilante_Admin_Ajax {
             wp_send_json_error( __( 'Invalid user.', 'vigilante' ) );
         }
 
-        // Permission check: own profile or admin
-        if ( get_current_user_id() !== $user_id && ! current_user_can( 'manage_options' ) ) {
+        // Permission check: own profile, or a user this one may actually edit.
+        // manage_options is held by every subsite administrator on a network.
+        if ( get_current_user_id() !== $user_id && ! current_user_can( 'edit_user', $user_id ) ) {
             wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
         }
 
@@ -1201,6 +975,14 @@ trait Vigilante_Admin_Ajax {
             );
         }
 
+        if ( ! empty( $results['skipped'] ) ) {
+            $message .= ' ' . sprintf(
+                /* translators: %d: Number of users skipped because the current user cannot edit them */
+                __( '%d skipped: you cannot edit those users.', 'vigilante' ),
+                $results['skipped']
+            );
+        }
+
         wp_send_json_success( array(
             'message'        => $message,
             'results'        => $results,
@@ -1260,6 +1042,14 @@ trait Vigilante_Admin_Ajax {
                 /* translators: %d: Number of failures */
                 __( '%d failed.', 'vigilante' ),
                 $results['failed']
+            );
+        }
+
+        if ( ! empty( $results['skipped'] ) ) {
+            $message .= ' ' . sprintf(
+                /* translators: %d: Number of users skipped because the current user cannot edit them */
+                __( '%d skipped: you cannot edit those users.', 'vigilante' ),
+                $results['skipped']
             );
         }
 
@@ -1357,6 +1147,14 @@ trait Vigilante_Admin_Ajax {
             );
         }
 
+        if ( ! empty( $results['skipped'] ) ) {
+            $message .= ' ' . sprintf(
+                /* translators: %d: Number of users skipped because the current user cannot edit them */
+                __( '%d skipped: you cannot edit those users.', 'vigilante' ),
+                $results['skipped']
+            );
+        }
+
         // Check if current user was included via role membership.
         $resetting_self = false;
         if ( $include_self ) {
@@ -1385,6 +1183,27 @@ trait Vigilante_Admin_Ajax {
 
         if ( ! $user_id ) {
             wp_send_json_error( __( 'Invalid user ID.', 'vigilante' ) );
+        }
+
+        /*
+         * Permission over that account, which on a network only a network
+         * administrator has (wp-includes/capabilities.php:75). Same rule the other
+         * account tools got in 2.10.3, kept here in 2.11.8.
+         *
+         * The reason written here until 2.11.10 was that the pending flag is one
+         * user meta shared by the whole network, and that stopped being true in
+         * this very release: the flag is per site now and approving clears only
+         * this site's. The check stays all the same, and deliberately. Approving
+         * is what lets somebody into a network whose session cookie is valid on
+         * every site of it, and the queue is shown to a site administrator so they
+         * can see who is waiting, with the button locked and explained, which is
+         * how it has behaved since 2.11.8 and what matriz-red-limpieza-2114.sh
+         * checks. Loosening it is a decision about who may let people into a
+         * network, not a tidy-up, so it belongs with the rest of the network
+         * permissions work in 3.1.0 and not in a security release.
+         */
+        if ( ! current_user_can( 'edit_user', $user_id ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
         }
 
         $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
@@ -1419,6 +1238,12 @@ trait Vigilante_Admin_Ajax {
 
         if ( ! $user_id ) {
             wp_send_json_error( __( 'Invalid user ID.', 'vigilante' ) );
+        }
+
+        // See ajax_approve_user(): the account and its pending flag belong to the
+        // whole network (2.11.8).
+        if ( ! current_user_can( 'edit_user', $user_id ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
         }
 
         $user = get_userdata( $user_id );
@@ -1461,6 +1286,12 @@ trait Vigilante_Admin_Ajax {
             wp_send_json_error( __( 'User not found.', 'vigilante' ) );
         }
 
+        // Sessions carry IP, User-Agent and login time. manage_options alone is
+        // not enough on a network, where it is held per subsite.
+        if ( ! current_user_can( 'edit_user', $user_id ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
         $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
         $sessions = $user_security->get_user_sessions( $user_id );
 
@@ -1489,6 +1320,10 @@ trait Vigilante_Admin_Ajax {
 
         if ( ! $user_id || ! $token_hash ) {
             wp_send_json_error( __( 'Invalid parameters.', 'vigilante' ) );
+        }
+
+        if ( ! current_user_can( 'edit_user', $user_id ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
         }
 
         $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
@@ -1520,6 +1355,10 @@ trait Vigilante_Admin_Ajax {
             wp_send_json_error( __( 'Invalid user ID.', 'vigilante' ) );
         }
 
+        if ( ! current_user_can( 'edit_user', $user_id ) ) {
+            wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
         $user_security = new Vigilante_User_Security( $this->settings, $this->activity_log );
         $count = $user_security->revoke_all_sessions( $user_id, $include_current );
 
@@ -1536,10 +1375,30 @@ trait Vigilante_Admin_Ajax {
     /**
      * AJAX: Activate Under Attack mode
      */
+    /**
+     * Whether this request may not switch Under Attack on or off
+     *
+     * On a migrated network the mode hardens the network settings and applies
+     * to every site, so it is switched from the network admin, by a network
+     * administrator (3.4 of the 3.1.0 plan). Both calls are written out for
+     * the surface inventory.
+     *
+     * @since 3.1.0
+     *
+     * @return bool
+     */
+    private function under_attack_locked() {
+        if ( ! is_multisite() || ! Vigilante_Settings::network_tasks() ) {
+            return false;
+        }
+
+        return 'network' !== $this->screen_context() || ! current_user_can( 'manage_network_options' );
+    }
+
     public function ajax_activate_under_attack() {
         check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
 
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! current_user_can( 'manage_options' ) || $this->under_attack_locked() ) {
             wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
         }
 
@@ -1568,7 +1427,7 @@ trait Vigilante_Admin_Ajax {
     public function ajax_deactivate_under_attack() {
         check_ajax_referer( 'vigilante_admin_nonce', 'nonce' );
 
-        if ( ! current_user_can( 'manage_options' ) ) {
+        if ( ! current_user_can( 'manage_options' ) || $this->under_attack_locked() ) {
             wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
         }
 
@@ -1619,6 +1478,14 @@ trait Vigilante_Admin_Ajax {
             wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
         }
 
+        // The dump is taken with $wpdb->prefix, which on the main site of a
+        // network matches every subsite table plus the global user tables, and
+        // the options it carries include the stored copy of wp-config.php. Same
+        // gate the rest of the network-shared operations use.
+        if ( ! Vigilante_Settings::can_write_shared_files() ) {
+            wp_send_json_error( Vigilante_Settings::get_shared_files_notice() );
+        }
+
         $backup = new Vigilante_Database_Backup();
         $tables = $backup->get_tables();
 
@@ -1635,6 +1502,14 @@ trait Vigilante_Admin_Ajax {
 
         if ( ! current_user_can( 'manage_options' ) ) {
             wp_die( esc_html__( 'Permission denied.', 'vigilante' ), 403 );
+        }
+
+        // The dump is taken with $wpdb->prefix, which on the main site of a
+        // network matches every subsite table plus the global user tables, and
+        // the options it carries include the stored copy of wp-config.php. Same
+        // gate the rest of the network-shared operations use.
+        if ( ! Vigilante_Settings::can_write_shared_files() ) {
+            wp_die( esc_html( Vigilante_Settings::get_shared_files_notice() ), 403 );
         }
 
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
@@ -1728,6 +1603,12 @@ trait Vigilante_Admin_Ajax {
 
         $db_prefix = new Vigilante_Database_Prefix();
 
+        // On a network the prefix is shared by every site: main site + network admin only
+        $allowed = $db_prefix->can_change_prefix();
+        if ( is_wp_error( $allowed ) ) {
+            wp_send_json_error( $allowed->get_error_message() );
+        }
+
         // Validate first
         $valid = $db_prefix->validate_prefix( $new_prefix );
         if ( is_wp_error( $valid ) ) {
@@ -1778,6 +1659,12 @@ trait Vigilante_Admin_Ajax {
 
         if ( ! current_user_can( 'manage_options' ) ) {
             wp_send_json_error( __( 'Permission denied.', 'vigilante' ) );
+        }
+
+        // On a network a rate limit block covers every site (B146): lifting
+        // it is the network administrator's call, not one site's.
+        if ( is_multisite() && ! current_user_can( 'manage_network_options' ) ) {
+            wp_send_json_error( self::network_blocks_note( true ) );
         }
 
         $ip = isset( $_POST['ip'] ) ? sanitize_text_field( wp_unslash( $_POST['ip'] ) ) : '';

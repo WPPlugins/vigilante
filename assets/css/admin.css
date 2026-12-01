@@ -220,6 +220,14 @@
     text-align: center;
 }
 
+.vigilante-search-more {
+    padding: 12px 14px;
+    font-size: 13px;
+    color: #646970;
+    text-align: center;
+    border-top: 1px solid #dcdcde;
+}
+
 /* Tabs */
 .vigilante-nav-tabs {
     margin-bottom: 20px;
@@ -389,6 +397,44 @@
 /* Configuration Status Badge */
 .vigilante-config-status {
     margin-top: 15px;
+}
+
+/* Vigilant configuration: a level, not a grade. No circle, no letter and
+   none of the grade colours, so it is not read as a second score. */
+.vigilante-configuration-level {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.vigilante-configuration-bar {
+    flex: 1 1 240px;
+    height: 10px;
+    border: 1px solid #dcdcde;
+    border-radius: 5px;
+    background: #f0f0f1;
+    overflow: hidden;
+}
+
+.vigilante-configuration-bar-fill {
+    display: block;
+    height: 100%;
+    background: #999999;
+}
+
+.vigilante-configuration-percent {
+    min-width: 44px;
+    font-size: 16px;
+    text-align: right;
+}
+
+.vigilante-configuration-level .vigilante-config-status {
+    margin-top: 0;
+}
+
+.vigilante-configuration-modules {
+    margin: 8px 0 0;
 }
 
 .vigilante-preset-badge {
@@ -1029,6 +1075,14 @@
 #vigilante-activity-log-table .column-ip { width: 120px; white-space: nowrap; }
 #vigilante-activity-log-table .column-details { width: 60px; white-space: nowrap; }
 
+/* IPv6 addresses (and long hashes) are single unbreakable tokens: colons are
+   not break opportunities and WP core's word-wrap:break-word does not lower a
+   cell's min-content. Under table-layout:auto that pushes the IP cell — and the
+   whole table — past the viewport on mid-width screens, so the page scrolls
+   horizontally and slides under the fixed admin menu. Let the value wrap (same
+   technique as the log-details modal). IPv4 is short and unaffected. */
+#vigilante-activity-log-table td code { word-break: break-all; }
+
 /* Badges */
 .vigilante-badge {
     display: inline-block;
@@ -1077,8 +1131,10 @@
 }
 
 /* Notification settings two-column layout */
+/* No margin of its own since 3.0.12: Tools below is a section too, and the
+   two are separated like every other pair, by the section border. */
 .vigilante-notification-section {
-    margin-bottom: 30px;
+    margin-bottom: 0;
 }
 
 .vigilante-notification-layout {
@@ -1104,10 +1160,21 @@
 }
 
 .vigilante-notification-submit {
+    /* Flex + gap so the "Send test email" button keeps a gap from "Save
+       Settings" even when a longer translated label wraps it to the next line
+       (inline whitespace collapses on wrap and glues them together otherwise). */
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
     margin: 8px 0 0 !important;
     padding: 0 !important;
     background: none !important;
     border: none !important;
+}
+
+.vigilante-notification-submit .button {
+    margin: 0 !important;
 }
 
 .vigilante-notification-summary h3 {
@@ -1119,12 +1186,6 @@
 .vigilante-notification-summary .widefat th {
     padding: 6px 8px;
     font-size: 13px;
-}
-
-/* Tools heading */
-.vigilante-tools-heading {
-    padding: 0 20px;
-    margin: 10px 0 0;
 }
 
 /* Severity rows in log */
@@ -1407,21 +1468,41 @@
     padding: 0;
 }
 
+/* One block for the IP and another for the User Agent, apart (since 3.0.8):
+   in one row, people blacklisted a User Agent taking it for the IP. */
 .vigilante-popup-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed #e0e0e0;
+}
+
+.vigilante-popup-actions-group {
+    padding: 8px 10px;
+    border: 1px solid #dcdcde;
+    border-radius: 4px;
+    background: #f6f7f7;
+}
+
+.vigilante-popup-actions-label {
+    margin: 0 0 6px;
+    font-weight: 600;
+    font-size: 12px;
+    color: #50575e;
+}
+
+.vigilante-popup-actions-label code {
+    font-weight: normal;
+    word-break: break-all;
+}
+
+.vigilante-popup-actions-buttons {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin-top: 10px;
-    padding-top: 8px;
-    border-top: 1px dashed #e0e0e0;
-}
-
-.vigilante-popup-actions-label {
-    font-weight: 600;
-    font-size: 12px;
-    color: #666;
-    min-width: 25px;
 }
 
 .vigilante-popup-actions .button-small {
@@ -1435,6 +1516,43 @@
     width: 14px;
     height: 14px;
     vertical-align: text-bottom;
+}
+
+/* User-Agent group of the log popup (3.0.11): the state is not a button. */
+.vigilante-ua-blacklisted {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #8a2424;
+}
+
+.vigilante-ua-blacklisted .dashicons {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+}
+
+.vigilante-ua-blacklisted code,
+.vigilante-btn-added code {
+    word-break: break-all;
+}
+
+.vigilante-popup-actions-note {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: #50575e;
+}
+
+/* Saved User-Agent blacklist lines that block people (3.0.11). */
+.vigilante-ua-blacklist-status .notice ul {
+    margin: 0 0 0 1.5em;
+    list-style: disc;
+}
+
+.vigilante-ua-blacklist-status .notice code {
+    word-break: break-all;
 }
 
 .vigilante-btn-danger {
@@ -1710,6 +1828,19 @@
 
 .vigilante-submit-buttons .button {
     margin: 0 !important;
+}
+
+/* A form inside its own section (Site administrators, in Settings & Tools of
+   the network admin) ends in plain buttons, like the notification settings
+   above it. The grey bar belongs at the foot of a tab, edge to edge: inside
+   the 20px of a section it did not reach the edges, and WordPress took away
+   its top padding (table.form-table + p.submit is more specific than the
+   rule of the bar), so the buttons touched its top (3.1.0). */
+.vigilante-settings-section .vigilante-settings-form p.submit.vigilante-submit-buttons {
+    margin: 8px 0 0;
+    padding: 0;
+    background: none;
+    border: none;
 }
 
 .vigilante-buttons-separator {
@@ -2604,6 +2735,38 @@
     color: #8c8f94;
 }
 
+/* 3.1.0: the weekly check of a site of a network that has not run. */
+.vigilante-analyzer-overdue {
+    margin: 6px 0 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #8a6d00;
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    max-width: 640px;
+}
+
+.vigilante-analyzer-overdue .dashicons {
+    font-size: 16px;
+    width: 16px;
+    height: 16px;
+    flex: none;
+}
+
+/* 3.1.0: blocks of a network, seen from a site that cannot lift them. */
+.vigilante-network-blocks-note {
+    margin: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+.vigilante-network-blocks-note .dashicons {
+    color: #2271b1;
+    flex: none;
+}
+
 .vigilante-analyzer-actions {
     display: flex;
     align-items: center;
@@ -2766,6 +2929,15 @@
 
 .vigilante-analyzer-count--fail .dashicons {
     color: #c62828;
+}
+
+.vigilante-analyzer-count--skip .dashicons {
+    color: #646970;
+}
+
+/* display: flex above would otherwise win over the hidden attribute. */
+.vigilante-analyzer-count[hidden] {
+    display: none;
 }
 
 /* Sparkline (trend) */
@@ -3069,13 +3241,27 @@
     padding: 2px 8px;
     font-weight: 600;
     white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
 }
 
-/* State-count chips */
+.vigilante-analyzer-category-quality-sep {
+    opacity: 0.55;
+    font-weight: 400;
+}
+
+.vigilante-analyzer-category-tests {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+/* Chips for info-only categories (Reputation / Blacklists). They live
+   outside the quality pill so semantic colors stay readable. */
 .vigilante-analyzer-category-states {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     white-space: nowrap;
 }
 
@@ -3093,18 +3279,6 @@
     width: 16px;
     height: 16px;
     line-height: 1;
-}
-
-.vigilante-analyzer-category-state--pass .dashicons {
-    color: #2e7d32;
-}
-
-.vigilante-analyzer-category-state--warn .dashicons {
-    color: #ff9800;
-}
-
-.vigilante-analyzer-category-state--fail .dashicons {
-    color: #c62828;
 }
 
 .vigilante-analyzer-category-score {
@@ -3341,6 +3515,10 @@
     letter-spacing: 0.3px;
 }
 
+.vigilante-analyzer-check-score-unit {
+    margin-left: 1px;
+}
+
 /* Subtle inline "Go to setting →" (replaces old pill style) */
 .vigilante-analyzer-fix-link {
     display: inline-flex;
@@ -3567,5 +3745,1088 @@
 
     .vigilante-analyzer-check-score {
         grid-column: 2 / -1;
+    }
+}
+/* ---------------------------------------------------------------------------
+   Self-protection (File Integrity, first block of the results)
+
+   Two shapes, on purpose. With nothing to do it is one line, because a card
+   with an icon and folded sections for "everything is fine" is furniture. With
+   something to do it is a card with one row per case, the shape of Site Health,
+   which is what holds up when there are four findings at once. Colour lives in
+   the icon, the severity word and a thin edge: never a filled background behind
+   the text.
+--------------------------------------------------------------------------- */
+/*
+ * A card of the same family as the rest of the page (the counters use
+ * border 1px #ddd and radius 8px), not a notice bar: this block belongs to the
+ * results, it is not something pinned on top of them.
+ */
+.vigilante-self-card {
+    background: #fff;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 16px 20px;
+}
+
+.vigilante-self-card--quiet {
+    padding: 12px 20px;
+}
+
+.vigilante-self-box--critical .vigilante-self-card {
+    border-color: #d63638;
+}
+
+.vigilante-self-box--warning .vigilante-self-card {
+    border-color: #dba617;
+}
+
+/* --- one line, when there is nothing to act on --- */
+.vigilante-self-line {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+}
+
+.vigilante-self-line .dashicons {
+    color: #50575e;
+}
+
+.vigilante-self-box--ok .vigilante-self-line .dashicons {
+    color: #00a32a;
+}
+
+.vigilante-self-box--info .vigilante-self-line .dashicons {
+    color: #2271b1;
+}
+
+.vigilante-self-line-meta {
+    color: #646970;
+}
+
+.vigilante-self-line-help {
+    margin: 6px 0 0 28px;
+}
+
+/* --- card, when something needs attention --- */
+.vigilante-self-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.vigilante-self-icon {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f0f0f1;
+}
+
+.vigilante-self-icon .dashicons {
+    color: #50575e;
+}
+
+.vigilante-self-box--critical .vigilante-self-icon {
+    background: #fcf0f1;
+}
+
+.vigilante-self-box--critical .vigilante-self-icon .dashicons {
+    color: #d63638;
+}
+
+.vigilante-self-box--warning .vigilante-self-icon {
+    background: #fcf9e8;
+}
+
+.vigilante-self-box--warning .vigilante-self-icon .dashicons {
+    color: #996800;
+}
+
+.vigilante-self-head-text h2 {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font-size: 15px;
+    line-height: 1.4;
+}
+
+.vigilante-self-meta {
+    margin: 2px 0 0;
+    color: #646970;
+}
+
+.vigilante-self-cases {
+    margin-top: 14px;
+    border-top: 1px solid #e0e0e0;
+}
+
+.vigilante-self-case {
+    border-bottom: 1px solid #e0e0e0;
+}
+
+.vigilante-self-case > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 2px;
+    cursor: pointer;
+    list-style: none;
+}
+
+.vigilante-self-case > summary::-webkit-details-marker {
+    display: none;
+}
+
+.vigilante-self-case > summary::before {
+    content: "\f139";
+    font-family: dashicons;
+    font-size: 18px;
+    line-height: 1;
+    color: #646970;
+}
+
+.vigilante-self-case[open] > summary::before {
+    content: "\f140";
+}
+
+.vigilante-self-case-title {
+    font-weight: 600;
+}
+
+.vigilante-self-case-count {
+    color: #646970;
+}
+
+.vigilante-self-case-severity {
+    margin-left: auto;
+    font-size: 12px;
+    text-transform: lowercase;
+    color: #646970;
+}
+
+.vigilante-self-case--critical .vigilante-self-case-severity {
+    color: #d63638;
+}
+
+.vigilante-self-case--warning .vigilante-self-case-severity {
+    color: #996800;
+}
+
+.vigilante-self-case-body {
+    padding: 0 2px 12px 28px;
+}
+
+.vigilante-self-paths {
+    margin: 0 0 8px 18px;
+    list-style: disc;
+}
+
+.vigilante-self-paths code {
+    background: rgba(0, 0, 0, 0.05);
+}
+
+.vigilante-self-meaning,
+.vigilante-self-todo {
+    margin: 6px 0 0;
+}
+
+.vigilante-self-steps {
+    margin: 4px 0 0 20px;
+}
+
+.vigilante-self-steps li {
+    margin-bottom: 6px;
+}
+
+.vigilante-self-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 14px 0 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Self-protection on the Dashboard tab: the same card as the ones below it
+   (white, 1px border, 4px radius, 20px padding), not a notice bar pinned on
+   top. Its content is centred, like the score cards it sits above.
+--------------------------------------------------------------------------- */
+.vigilante-self-strip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    background: #fff;
+    border: 1px solid #e5e5e5;
+    border-radius: 4px;
+    padding: 16px 20px;
+    margin-bottom: 20px;
+    text-align: center;
+}
+
+.vigilante-self-strip--critical {
+    border-color: #d63638;
+}
+
+.vigilante-self-strip--warning {
+    border-color: #dba617;
+}
+
+.vigilante-self-strip .dashicons {
+    color: #50575e;
+}
+
+.vigilante-self-strip--critical .dashicons {
+    color: #d63638;
+}
+
+.vigilante-self-strip--warning .dashicons {
+    color: #996800;
+}
+
+.vigilante-self-strip--ok .dashicons {
+    color: #00a32a;
+}
+
+.vigilante-self-strip-state {
+    color: #1d2327;
+}
+
+.vigilante-self-strip--critical .vigilante-self-strip-state {
+    color: #d63638;
+    font-weight: 600;
+}
+
+.vigilante-self-strip--warning .vigilante-self-strip-state {
+    color: #996800;
+    font-weight: 600;
+}
+
+.vigilante-self-strip-count {
+    color: #646970;
+}
+
+.vigilante-self-notice .dashicons {
+    vertical-align: text-bottom;
+}
+
+.vigilante-analyzer-capped {
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border-left: 4px solid #d63638;
+    border-radius: 3px;
+    background: #fcf0f1;
+}
+
+.vigilante-analyzer-capped .dashicons {
+    color: #d63638;
+    vertical-align: text-bottom;
+}
+
+/* Notice: what happened on one line, the explanation on another, the actions at
+   the end. All of it inline was a wall nobody reads at a glance. */
+/* Two lines and not one pixel more than they need: a notice that takes a
+   quarter of the screen is a notice that pushes the page down every time. */
+.vigilante-self-notice {
+    padding: 6px 12px;
+}
+
+.vigilante-self-notice p {
+    margin: 3px 0;
+    line-height: 1.5;
+}
+
+.vigilante-self-notice-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+}
+
+.vigilante-self-notice-title .dashicons {
+    font-size: 17px;
+    width: 17px;
+    height: 17px;
+}
+
+.vigilante-self-notice-text {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    max-width: 75em;
+    color: #3c434a;
+}
+
+/*
+ * On the Vigilant screens the notice lands inside the header row, where
+ * WordPress drops it after the first h1. It goes after the search box and
+ * takes the space that is left, in two lines: what happened, and the
+ * explanation with its button.
+ */
+.vigilante-header-row .vigilante-page-title {
+    order: 1;
+}
+
+.vigilante-header-row .vigilante-search-wrapper {
+    order: 2;
+}
+
+.vigilante-header-row .vigilante-self-notice {
+    order: 3;
+    /* Only as wide as what it says: a notice is block level and would take the
+       rest of the row, which on a wide screen is a band of colour with a line
+       of text lost in it. Outside the Vigilant screens it keeps the full width
+       of any WordPress notice, because there it is the alarm. */
+    flex: 0 1 auto;
+    max-width: 100%;
+    margin: 0;
+}
+
+/* The submenu counter of File Integrity: the core bubble is small and low on
+   contrast down there, and a counter nobody can read is a counter that is not
+   there. */
+#adminmenu .toplevel_page_vigilante .wp-submenu .awaiting-mod,
+#adminmenu .toplevel_page_vigilante .wp-submenu .update-plugins {
+    background: #d63638;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    min-width: 18px;
+    padding: 0 6px;
+    border-radius: 9px;
+    margin-left: 6px;
+}
+
+#adminmenu .toplevel_page_vigilante .wp-submenu .update-plugins.vigilante-badge-warning {
+    background: #dba617;
+    color: #1d2327;
+}
+
+#adminmenu .toplevel_page_vigilante .wp-submenu .awaiting-mod .pending-count,
+#adminmenu .toplevel_page_vigilante .wp-submenu .update-plugins .pending-count {
+    background: transparent;
+    color: inherit;
+    font-size: inherit;
+    font-weight: inherit;
+    padding: 0;
+}
+
+/* ==========================================================================
+   Collapsible sections (3.0.12, #87)
+   The heading of each section and of each group inside it folds what it
+   holds. Folding only hides, so the fields stay in the form. The chevron,
+   the section index and its two buttons follow Visibility (native-aeo-pack,
+   assets/css/admin.css, "In-tab section navigation"), so the plugins of the
+   family look alike, with the greys of wp-admin. The only colour is the icon
+   of what a folded heading hides, a warning or an error, marked once.
+   ========================================================================== */
+/* WordPress already leaves room for its admin bar when it scrolls to an
+   anchor (scroll-padding-top on html), so this is only the breathing room. */
+.vigilante-fold-heading {
+    scroll-margin-top: 12px;
+}
+
+.vigilante-fold-toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: 0;
+    cursor: pointer;
+    font: inherit;
+    color: inherit;
+    text-align: left;
+}
+
+.vigilante-fold-toggle:focus-visible {
+    outline: 2px solid #2271b1;
+    outline-offset: 2px;
+    border-radius: 2px;
+}
+
+.vigilante-fold-title {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.vigilante-fold-has-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.vigilante-fold-toggle-icon {
+    flex: 0 0 auto;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin-left: auto;
+}
+
+.vigilante-fold-has-controls > .vigilante-fold-summary:not(:empty) + .vigilante-fold-toggle-icon {
+    margin-left: 0;
+}
+
+/* The chevron of Visibility: two borders turned, down while open and right
+   while folded. */
+.vigilante-fold-chevron {
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    margin: 0 4px 3px 2px;
+    border-right: 2px solid #646970;
+    border-bottom: 2px solid #646970;
+    transform: rotate(45deg);
+    transition: transform 0.15s ease;
+}
+
+.vigilante-fold-heading.is-folded .vigilante-fold-chevron {
+    transform: rotate(-45deg);
+    margin-bottom: 0;
+}
+
+.vigilante-fold-summary {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 4px 12px;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.5;
+    letter-spacing: normal;
+    text-transform: none;
+    color: #646970;
+}
+
+.vigilante-fold-has-controls > .vigilante-fold-summary {
+    margin-left: auto;
+}
+
+.vigilante-fold-summary:empty {
+    display: none;
+}
+
+.vigilante-fold-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+}
+
+.vigilante-fold-mark .dashicons {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+}
+
+.vigilante-fold-mark-warning .dashicons {
+    color: #996800;
+}
+
+.vigilante-fold-mark-error .dashicons {
+    color: #d63638;
+}
+
+/* Only the heading of the section stays: the group headings inside it are
+   folded with it (until the second build they stayed in view, and their
+   chevron turned without showing anything). */
+.vigilante-fold-closed > :not(.vigilante-fold-section) {
+    display: none !important;
+}
+
+.vigilante-fold-hidden {
+    display: none !important;
+}
+
+/* Folded, a heading is one clean row: no rule under it and no gap for the
+   content that is not there. The same in every kind of block. */
+.vigilante-fold-closed > .vigilante-fold-section,
+.vigilante-fold-group.is-folded {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom-color: transparent;
+}
+
+/* Tools, in Settings & Tools: a section like the others since 3.0.12, so
+   its grid loses the padding it had as a block of its own. */
+.vigilante-tools-block .vigilante-tools-grid {
+    padding: 0;
+}
+
+/* Section index: one more child of .vigilante-content, in a column of its own
+   on the left. Nothing else moves in the DOM. */
+.vigilante-content.has-secnav {
+    grid-template-columns: 200px minmax(0, 1fr) 300px;
+}
+
+.vigilante-content.has-secnav > .vigilante-secnav {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+}
+
+.vigilante-content.has-secnav > .vigilante-main {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+}
+
+.vigilante-content.has-secnav > .vigilante-sidebar {
+    grid-column: 3;
+    grid-row: 1;
+}
+
+/* Below 1400 the sidebar goes under the settings, so they keep their width. */
+@media screen and (max-width: 1400px) {
+    .vigilante-content.has-secnav {
+        grid-template-columns: 200px minmax(0, 1fr);
+    }
+
+    .vigilante-content.has-secnav > .vigilante-sidebar {
+        grid-column: 2;
+        grid-row: 2;
+    }
+}
+
+.vigilante-secnav {
+    position: sticky;
+    top: 44px;
+    align-self: start;
+    max-height: calc(100vh - 64px);
+    overflow-y: auto;
+    /* overflow-y makes overflow-x auto too: nothing here is wider than the
+       column, so a horizontal bar would only come from a rounding pixel. */
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    padding-bottom: 8px;
+    border-right: 1px solid #dcdcde;
+}
+
+.vigilante-secnav-title {
+    margin: 0;
+    padding: 0 10px 6px;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: #646970;
+}
+
+.vigilante-secnav-actions {
+    display: flex;
+    gap: 12px;
+    padding: 0 10px 10px;
+}
+
+/* Quiet outline buttons, as in Visibility: no fill at rest, a soft border,
+   the brand colour only on hover. No .button-link, which wp-admin repaints
+   as a plain blue link. */
+.vigilante-secnav-action {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 2px 8px;
+    background: transparent;
+    border: 1px solid #dcdcde;
+    border-radius: 4px;
+    font-size: 11px;
+    line-height: 1.6;
+    color: #646970;
+    text-decoration: none;
+    cursor: pointer;
+    transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.vigilante-secnav-action:hover,
+.vigilante-secnav-action:focus {
+    color: #2271b1;
+    border-color: #2271b1;
+    background-color: #f0f6fc;
+}
+
+.vigilante-secnav a {
+    display: block;
+    padding: 6px 9px 6px 8px;
+    border-left: 3px solid transparent;
+    color: #1d2327;
+    text-decoration: none;
+    font-size: 13px;
+    line-height: 1.35;
+}
+
+/* An error inside: a small icon on the entry of what holds it, once. */
+.vigilante-secnav-mark:empty {
+    display: none;
+}
+
+.vigilante-secnav-mark .dashicons {
+    width: 14px;
+    height: 14px;
+    margin-left: 4px;
+    font-size: 14px;
+    vertical-align: -2px;
+    color: #d63638;
+}
+
+/* A group inside a section: indented and a size smaller. */
+.vigilante-secnav a.is-group {
+    padding-left: 20px;
+    font-size: 12px;
+}
+
+/* Hover only colours the text: the white box with the blue rule is the
+   entry being read and nothing else, so two entries never look selected. */
+.vigilante-secnav a:hover,
+.vigilante-secnav a:focus {
+    color: #2271b1;
+    box-shadow: none;
+}
+
+.vigilante-secnav a:focus-visible {
+    outline: 2px solid #2271b1;
+    outline-offset: -2px;
+}
+
+/* Every switch off: only the name dims, as in Visibility, with the state in
+   the title attribute and in screen-reader text. */
+.vigilante-secnav a.is-off,
+.vigilante-secnav-compact a.is-off {
+    color: #646970;
+}
+
+.vigilante-secnav a.is-here {
+    background: #fff;
+    border-left-color: #2271b1;
+    border-top: 1px solid #dcdcde;
+    border-bottom: 1px solid #dcdcde;
+    margin-top: -1px;
+    margin-bottom: -1px;
+    color: #1d2327;
+    font-weight: 600;
+}
+
+/* Phones: the same list as a native disclosure, pinned under the admin bar. */
+.vigilante-secnav-compact {
+    display: none;
+    position: sticky;
+    top: 46px;
+    z-index: 15;
+    margin: 0 0 14px;
+    padding: 8px 0;
+    background: #f0f0f1;
+}
+
+.vigilante-secnav-compact > summary {
+    display: inline-block;
+    padding: 6px 12px;
+    background: #fff;
+    border: 1px solid #c3c4c7;
+    border-radius: 3px;
+    font-weight: 600;
+    color: #1d2327;
+    cursor: pointer;
+}
+
+.vigilante-secnav-compact-list {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 5;
+    max-height: 60vh;
+    overflow-y: auto;
+    margin-top: 4px;
+    padding: 6px 0;
+    background: #fff;
+    border: 1px solid #c3c4c7;
+    border-radius: 3px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+.vigilante-secnav-compact-list a {
+    display: block;
+    padding: 7px 14px;
+    color: #1d2327;
+    text-decoration: none;
+}
+
+.vigilante-secnav-compact-list a.is-group {
+    padding-left: 28px;
+}
+
+.vigilante-secnav-compact-list a:hover,
+.vigilante-secnav-compact-list a:focus {
+    background: #f0f6fc;
+    color: #2271b1;
+}
+
+@media screen and (max-width: 782px) {
+    .vigilante-content.has-secnav {
+        display: block;
+    }
+
+    .vigilante-content.has-secnav > .vigilante-sidebar {
+        margin-top: 20px;
+    }
+
+    .vigilante-secnav {
+        display: none;
+    }
+
+    .vigilante-secnav-compact {
+        display: block;
+    }
+
+    /* Below the pinned list (48px); the admin bar is WordPress's padding. */
+    .vigilante-content.has-secnav .vigilante-fold-heading {
+        scroll-margin-top: 56px;
+    }
+}
+
+@media screen and (max-width: 600px) {
+    /* Below 600 the admin bar stops being fixed. */
+    .vigilante-secnav-compact {
+        top: 0;
+    }
+}
+
+/* File Integrity: scanning and clearing go with the results (#15, 3.0.12). */
+.vigilante-scan-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 14px;
+}
+
+.vigilante-scan-empty {
+    margin: 0;
+    color: #646970;
+}
+
+/* Copy the administrator's own IP and write it into the whitelist (3.0.14) */
+.vigilante-own-ip .vigilante-icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    margin: 0 0 0 4px;
+    padding: 0;
+    border: 0;
+    border-radius: 2px;
+    background: none;
+    box-shadow: none;
+    color: var(--wp-admin-theme-color, #2271b1);
+    line-height: 1;
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+.vigilante-own-ip .vigilante-icon-button:hover {
+    color: var(--wp-admin-theme-color-darker-10, #135e96);
+}
+
+.vigilante-own-ip .vigilante-icon-button:focus-visible {
+    outline: 2px solid var(--wp-admin-theme-color, #2271b1);
+    outline-offset: 1px;
+}
+
+.vigilante-own-ip .vigilante-icon-button:disabled {
+    color: #a7aaad;
+    cursor: default;
+}
+
+.vigilante-own-ip .vigilante-icon-button .dashicons {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+    vertical-align: middle;
+}
+
+.vigilante-own-ip-feedback {
+    margin-left: 6px;
+    font-style: normal;
+}
+
+.vigilante-own-ip-pending {
+    margin: 8px 0 0;
+}
+
+/* ==========================================================================
+   3.1.0: one configuration for the network
+   ========================================================================== */
+
+/* Whose a setting is: Network, This site, Each site (S1 and R3 of the sketches). */
+.vigilante-scope-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.6;
+    padding: 0 8px 0 5px;
+    border-radius: 10px;
+    border: 1px solid;
+    margin-left: 8px;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+.vigilante-scope-badge .dashicons {
+    font-size: 14px;
+    width: 14px;
+    height: 14px;
+}
+
+.vigilante-scope-badge--network {
+    color: #3858e9;
+    border-color: #a7b6f5;
+    background: #f0f3ff;
+}
+
+.vigilante-scope-badge--site,
+.vigilante-scope-badge--each {
+    color: #007017;
+    border-color: #8fc79a;
+    background: #edfaef;
+}
+
+.vigilante-scope-notice p {
+    margin: 0.5em 0;
+}
+
+/* Network settings seen from a site: read-only and legible, not dimmed. */
+.vigilante-context-site .vigilante-settings-section:has(h2 .vigilante-scope-badge--network):not(:has(.vigilante-scope-badge--site)) {
+    background: #f6f7f7;
+}
+
+.vigilante-context-site .vigilante-settings-form input:disabled,
+.vigilante-context-site .vigilante-settings-form select:disabled,
+.vigilante-context-site .vigilante-settings-form textarea:disabled {
+    opacity: 1;
+    color: #50575e;
+    cursor: not-allowed;
+}
+
+/* Tables of sites of the network admin (R1 and R3). */
+.vigilante-sites-tablenav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    align-items: center;
+    margin: 10px 0 6px;
+}
+
+.vigilante-sites-search {
+    display: inline-flex;
+    gap: 6px;
+}
+
+.vigilante-sites-pager {
+    margin-left: auto;
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+}
+
+.vigilante-pill {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.vigilante-pill--ok {
+    background: #edfaef;
+    color: #007017;
+}
+
+.vigilante-pill--off {
+    background: #f0f0f1;
+    color: #50575e;
+}
+
+.vigilante-site-grade {
+    display: inline-block;
+    min-width: 22px;
+    text-align: center;
+    font-weight: 700;
+    border-radius: 3px;
+    padding: 0 6px;
+    color: #1d2327;
+    background: #dcdcde;
+}
+
+.vigilante-site-grade--a,
+.vigilante-site-grade--b {
+    background: #68de7c;
+}
+
+.vigilante-site-grade--c {
+    background: #f2d675;
+}
+
+.vigilante-site-grade--d,
+.vigilante-site-grade--e {
+    background: #f86368;
+    color: #fff;
+}
+
+/* Report of the migration (R2), after the first review in a browser
+   (19 Nov 2026): the lists of sites fold, with their count as the summary,
+   and keep their bullets, which the wp-admin reset of ul takes away. */
+.vigilante-migration-report-fold {
+    margin: 0.5em 0;
+}
+
+.vigilante-migration-report-fold > summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.vigilante-migration-report-list {
+    list-style: disc;
+    margin: 6px 0 6px 20px;
+}
+
+.vigilante-migration-report-list li {
+    margin: 0 0 4px;
+}
+
+/* Tables of sites (R1 and R3): the whole width of their section, and a quiet
+   state while the search as you type is answering. */
+.vigilante-sites-table {
+    width: 100%;
+    max-width: none;
+}
+
+.vigilante-sites-search input[type="search"] {
+    min-width: 240px;
+}
+
+.vigilante-sites-block.is-loading .vigilante-sites-results {
+    opacity: 0.55;
+    transition: opacity 0.15s ease;
+}
+
+/* The top of Network sites (R1): the report of the migration and the
+   self-protection strip, inside the white box of the tab with the padding and
+   the rule of a section, so neither touches its sides. */
+.vigilante-network-sites-head {
+    padding: 20px 20px 0;
+    border-bottom: 1px solid #e5e5e5;
+}
+
+.vigilante-network-sites-head > .notice {
+    margin: 0 0 16px;
+}
+
+.vigilante-network-sites-head > .vigilante-self-strip {
+    margin-bottom: 20px;
+}
+
+/* A scope label in the name column of a field (Visitor IP detection, Trusted
+   proxy IPs, Additional Recipients): on a line of its own under the name, with
+   room above it, not wrapped against the text with the indent it has beside a
+   heading (Fernando, 19 Nov 2026). */
+.form-table th .vigilante-scope-badge {
+    display: flex;
+    width: fit-content;
+    margin: 8px 0 0;
+}
+
+/* Tool cards: the button of every card at the bottom, so the buttons of a row
+   line up whatever the length of the text above them, as the preset cards
+   already do (Fernando, 19 Nov 2026). Notes go above the button. */
+.vigilante-tool-card {
+    display: flex;
+    flex-direction: column;
+}
+
+.vigilante-tool-card > .button {
+    margin-top: auto;
+    align-self: flex-start;
+}
+
+/* Tools: the three small cards in the top row and the two backups in the
+   bottom one, everywhere (the migration report of the network admin is a
+   line under them, not a card); all in one column when the box is narrow, so no width leaves a card alone in a
+   row (Fernando, 19 Nov 2026). Measured on the box of the tools, not on the
+   window, because the section index and the sidebar take part of the width. */
+.vigilante-tools-block {
+    container-type: inline-size;
+}
+
+.vigilante-tools-block .vigilante-tools-grid {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.vigilante-tools-block .vigilante-tool-card,
+.vigilante-tools-block .vigilante-tool-card-wide {
+    grid-column: auto;
+}
+
+@container (min-width: 760px) {
+    .vigilante-tools-block .vigilante-tools-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    .vigilante-tools-block .vigilante-tool-card {
+        grid-column: span 2;
+    }
+
+    .vigilante-tools-block .vigilante-tool-card-lower {
+        grid-column: span 3;
+    }
+
+}
+
+/* The table picker of the database backup opens below the cards, the whole
+   width of the box, instead of stretching its card and its neighbour. */
+.vigilante-tools-block > .vigilante-db-backup-panel {
+    margin-top: 20px;
+}
+
+/* The migration report of the network admin, a line under the tool cards. */
+.vigilante-tools-migration-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin: 20px 0 0;
+}
+
+/* Below three in a row, each tool is a row of a list: the text on the left and
+   its button on the right, all the same width, so no card is ever left alone
+   in a row (Fernando, 19 Nov 2026). On a phone the button goes under the text. */
+@container (min-width: 480px) and (max-width: 759.98px) {
+    .vigilante-tools-block .vigilante-tool-card {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        column-gap: 24px;
+        align-items: center;
+    }
+
+    .vigilante-tools-block .vigilante-tool-card > * {
+        grid-column: 1;
+    }
+
+    .vigilante-tools-block .vigilante-tool-card > .button {
+        grid-column: 2;
+        grid-row: 1 / span 10;
+        margin-top: 0;
+        align-self: center;
     }
 }

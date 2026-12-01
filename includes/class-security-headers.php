@@ -54,7 +54,12 @@ class Vigilante_Security_Headers {
      *
      * @return bool|WP_Error
      */
-    public function apply_rules() {
+    /**
+     * @param bool $automatic True when Vigilant is refreshing the block by
+     *                        itself rather than because someone pressed Save.
+     *                        See Vigilante_Htaccess_Manager::add_block().
+     */
+    public function apply_rules( $automatic = false ) {
         require_once VIGILANTE_INCLUDES_DIR . 'class-htaccess-manager.php';
         
         $manager = Vigilante_Htaccess_Manager::get_instance();
@@ -69,7 +74,7 @@ class Vigilante_Security_Headers {
 
         $rules = $this->generate_rules_content();
 
-        $result = $manager->add_block( self::MARKER_START, self::MARKER_END, $rules, 'top' );
+        $result = $manager->add_block( self::MARKER_START, self::MARKER_END, $rules, 'top', $automatic );
 
         if ( true === $result ) {
             /** This action is documented in class-wpconfig-security.php */
@@ -120,6 +125,7 @@ class Vigilante_Security_Headers {
      * - style-src: 'unsafe-inline' (for dynamic styles)
      * - frame-src: blob: (for iframe previews)
      * - worker-src: blob: (for web workers)
+     * - connect-src: blob: (for the client-side media processing of WP 7.1+)
      *
      * @return bool True if CSP would likely break the admin interface.
      */
@@ -183,6 +189,17 @@ class Vigilante_Security_Headers {
             if ( false !== strpos( $worker_src, "'none'" ) ) {
                 return true;
             }
+        }
+
+        // Check connect-src for blob:. WordPress 7.1 processes images in the
+        // browser before uploading them, and @wordpress/vips fetches its
+        // WebAssembly binary from a blob: URL. fetch() answers to connect-src,
+        // and 'self' does not cover blob:, so without it the upload fails while
+        // WordPress still believes the feature is supported (its own detection
+        // only tests blob: workers, which worker-src above already allows).
+        $connect_src = $directives['connect-src'] ?? '';
+        if ( ! empty( $connect_src ) && false === strpos( $connect_src, 'blob:' ) ) {
+            return true;
         }
 
         return false;
@@ -255,15 +272,79 @@ class Vigilante_Security_Headers {
             );
         }
 
+        // Check connect-src
+        $connect_src = $directives['connect-src'] ?? '';
+        if ( ! empty( $connect_src ) && false === strpos( $connect_src, 'blob:' ) ) {
+            $issues[] = array(
+                'directive' => 'connect-src',
+                'issue'     => __( 'Missing \'blob:\' - will break image uploads from the editor on WordPress 7.1 and later', 'vigilante' ),
+                'severity'  => 'high',
+            );
+        }
+
         return $issues;
+    }
+
+    /**
+     * Make a settings value safe to interpolate into an .htaccess directive.
+     *
+     * Every value below is written inside a double-quoted argument of a
+     * "Header always set" line. Two characters break out of that argument:
+     *
+     * - A line break ends the directive and turns whatever follows into a new
+     *   Apache directive, which is arbitrary server configuration.
+     * - A double quote closes the argument early and leaves the remainder as
+     *   stray arguments, which Apache rejects with a 500.
+     *
+     * No header value this plugin writes legitimately contains either: CSP
+     * source expressions use single quotes ('self', 'unsafe-inline'), and the
+     * rest are single-token values from fixed lists. Applied at generation time
+     * rather than at save time so the guard holds however the value reached the
+     * option (a crafted request, an imported settings file, a direct write).
+     *
+     * And a third, since 3.0.11 (B121): mod_headers reads "%" in a value as the
+     * start of a format. One followed by anything that is not a format makes
+     * the whole .htaccess invalid (a 500 on every page), and "%{NAME}e" is
+     * replaced by an environment variable of the server, in a header anybody
+     * can read. "%%" is how mod_headers writes a literal percent sign, so a
+     * report-uri with "%20" in it still arrives as written.
+     *
+     * @param mixed $value Raw settings value.
+     * @return string
+     */
+    private function sanitize_header_value( $value ) {
+        return str_replace( '%', '%%', str_replace( array( '"', "\r", "\n" ), '', (string) $value ) );
+    }
+
+    /**
+     * Whether the site address is an https:// one
+     *
+     * Read from the stored address and from nothing else. is_ssl() is false
+     * behind a proxy that terminates TLS and says nothing in a cron run or from
+     * WP-CLI, and home_url() takes its scheme from is_ssl() when the request is
+     * secure (wp-includes/link-template.php:3471-3477 in 7.1.2), so the same site
+     * would write different rules from an https request and from a scheduled
+     * task. Vigilante_Htaccess_Recovery and File
+     * Integrity compare the file with what this class would write now, so the
+     * answer has to be the same wherever it is asked.
+     *
+     * @since 3.0.2
+     *
+     * @return bool
+     */
+    private function site_address_is_https() {
+        return 0 === strpos( (string) get_option( 'home' ), 'https://' );
     }
 
     /**
      * Generate rules content (without markers)
      *
+     * Public since 2.10.0: it is also "what this configuration would write right
+     * now", which is what Vigilante_Htaccess_Recovery compares the file against.
+     *
      * @return string
      */
-    private function generate_rules_content() {
+    public function generate_rules_content() {
         $rules = array();
         
         $rules[] = '# Vigilante - Security Headers';
@@ -276,8 +357,18 @@ class Vigilante_Security_Headers {
         if ( $is_csp_restrictive ) {
             $rules[] = '';
             $rules[] = '# Skip restrictive CSP for WordPress admin area to prevent breaking the editor';
+            /*
+             * The admin is matched as a path segment and not from the root:
+             * in an installation in a subfolder its address is
+             * /subfolder/wp-admin/, and until 3.0.6 "^/wp-admin" never matched
+             * it, so a restrictive CSP reached the block editor (B75). Reading
+             * the folder from the site address instead would tie the block to
+             * an option that can change without the block being written again
+             * (B56). The anchored form also matched /wp-admin-anything/ at the
+             * root, which this one does not.
+             */
             $rules[] = '<IfModule mod_setenvif.c>';
-            $rules[] = '    SetEnvIf Request_URI "^/wp-admin" VIGILANTE_SKIP_CSP';
+            $rules[] = '    SetEnvIf Request_URI "/wp-admin(/|$)" VIGILANTE_SKIP_CSP';
             $rules[] = '    SetEnvIf Request_URI "admin-ajax\\.php$" VIGILANTE_SKIP_CSP';
             $rules[] = '    SetEnvIf Request_URI "wp-login\\.php$" VIGILANTE_SKIP_CSP';
             $rules[] = '</IfModule>';
@@ -290,7 +381,7 @@ class Vigilante_Security_Headers {
         if ( ! empty( $this->options['x_frame_options'] ) ) {
             $value = $this->options['x_frame_options'];
             $rules[] = '    # Clickjacking protection';
-            $rules[] = '    Header always set X-Frame-Options "' . esc_attr( $value ) . '"';
+            $rules[] = '    Header always set X-Frame-Options "' . $this->sanitize_header_value( $value ) . '"';
         }
 
         // X-Content-Type-Options
@@ -299,17 +390,11 @@ class Vigilante_Security_Headers {
             $rules[] = '    Header always set X-Content-Type-Options "nosniff"';
         }
 
-        // X-XSS-Protection
-        if ( ! empty( $this->options['x_xss_protection'] ) ) {
-            $rules[] = '    # XSS Protection (legacy but still useful)';
-            $rules[] = '    Header always set X-XSS-Protection "1; mode=block"';
-        }
-
         // Referrer-Policy
         if ( ! empty( $this->options['referrer_policy'] ) ) {
             $value = $this->options['referrer_policy'];
             $rules[] = '    # Referrer Policy';
-            $rules[] = '    Header always set Referrer-Policy "' . esc_attr( $value ) . '"';
+            $rules[] = '    Header always set Referrer-Policy "' . $this->sanitize_header_value( $value ) . '"';
         }
 
         // Strict-Transport-Security (HSTS)
@@ -347,7 +432,7 @@ class Vigilante_Security_Headers {
 
             if ( ! empty( $directives ) ) {
                 $rules[] = '    # Permissions Policy';
-                $rules[] = '    Header always set Permissions-Policy "' . implode( ', ', $directives ) . '"';
+                $rules[] = '    Header always set Permissions-Policy "' . $this->sanitize_header_value( implode( ', ', $directives ) ) . '"';
             }
         }
 
@@ -367,7 +452,23 @@ class Vigilante_Security_Headers {
             }
 
             if ( ! empty( $csp['directives'] ) && is_array( $csp['directives'] ) ) {
+                $site_is_https = $this->site_address_is_https();
+
                 foreach ( $csp['directives'] as $directive => $value ) {
+                    /*
+                     * upgrade-insecure-requests tells the browser to ask for every
+                     * http:// resource of the page over https. On a site whose
+                     * address is http:// nothing answers there, so every
+                     * stylesheet, script and image stops loading, and the factory
+                     * policy carries it. It is written only when the site address
+                     * is https://. The setting itself is left as it is, so the
+                     * next rewrite of the block after the address changes writes
+                     * it.
+                     */
+                    if ( 'upgrade-insecure-requests' === strtolower( (string) $directive ) && ! $site_is_https ) {
+                        continue;
+                    }
+
                     // Override frame-ancestors with synchronized value if X-Frame-Options is set
                     if ( 'frame-ancestors' === $directive && ! empty( $frame_ancestors_value ) ) {
                         $directives[] = $directive . ' ' . $frame_ancestors_value;
@@ -396,8 +497,18 @@ class Vigilante_Security_Headers {
             if ( ! empty( $directives ) ) {
                 $header_value = implode( '; ', $directives );
 
+                // The value travels inside a double-quoted argument of the
+                // "Header always set" line below. A double quote in a directive
+                // would close that argument early and leave the rest of the
+                // policy as stray arguments, which Apache rejects with a 500.
+                // CSP source expressions use single quotes ('self',
+                // 'unsafe-inline'), never double ones, so no legitimate policy
+                // can be affected. Done here rather than at save time so the
+                // guard holds however the value reached the option.
+                $header_value = $this->sanitize_header_value( $header_value );
+
                 if ( ! empty( $csp['report_uri'] ) ) {
-                    $header_value .= '; report-uri ' . esc_url( $csp['report_uri'] );
+                    $header_value .= '; report-uri ' . $this->sanitize_header_value( esc_url( $csp['report_uri'] ) );
                 }
 
                 $header_name = ! empty( $csp['report_only'] ) 
@@ -416,25 +527,42 @@ class Vigilante_Security_Headers {
             }
         }
 
-        // Cross-Origin policies
+        /*
+         * Cross-Origin policies.
+         *
+         * Allow-listed rather than escaped, for the same reason sanitize_header_value()
+         * runs at generation time: these three became editable in 2.10.0 and their value
+         * is written verbatim inside a Header directive. Only the tokens the specs define
+         * are ever emitted, so an unexpected value (a crafted request, an imported
+         * settings file, a direct write to the option) drops the header instead of
+         * reaching the .htaccess.
+         *
+         * COEP deliberately omits unsafe-none: it is the browser default, so emitting it
+         * adds nothing. That was the behaviour before this list existed and it is kept.
+         */
         if ( ! empty( $this->options['cross_origin_policies'] ) ) {
             $policies = $this->options['cross_origin_policies'];
 
-            if ( ! empty( $policies['embedder_policy'] ) && 'unsafe-none' !== $policies['embedder_policy'] ) {
-                $rules[] = '    Header always set Cross-Origin-Embedder-Policy "' . esc_attr( $policies['embedder_policy'] ) . '"';
+            $coep = isset( $policies['embedder_policy'] ) ? (string) $policies['embedder_policy'] : '';
+            if ( in_array( $coep, array( 'require-corp', 'credentialless' ), true ) ) {
+                $rules[] = '    Header always set Cross-Origin-Embedder-Policy "' . $coep . '"';
             }
 
-            if ( ! empty( $policies['opener_policy'] ) ) {
-                $rules[] = '    Header always set Cross-Origin-Opener-Policy "' . esc_attr( $policies['opener_policy'] ) . '"';
+            $coop = isset( $policies['opener_policy'] ) ? (string) $policies['opener_policy'] : '';
+            if ( in_array( $coop, array( 'unsafe-none', 'same-origin-allow-popups', 'same-origin' ), true ) ) {
+                $rules[] = '    Header always set Cross-Origin-Opener-Policy "' . $coop . '"';
             }
 
-            if ( ! empty( $policies['resource_policy'] ) ) {
-                $rules[] = '    Header always set Cross-Origin-Resource-Policy "' . esc_attr( $policies['resource_policy'] ) . '"';
+            $corp = isset( $policies['resource_policy'] ) ? (string) $policies['resource_policy'] : '';
+            if ( in_array( $corp, array( 'same-site', 'same-origin', 'cross-origin' ), true ) ) {
+                $rules[] = '    Header always set Cross-Origin-Resource-Policy "' . $corp . '"';
             }
         }
 
         // Remove X-Powered-By
         $rules[] = '    # Hide PHP version';
+        // Both tables of mod_headers, as in the Protection block (B110).
+        $rules[] = '    Header unset X-Powered-By';
         $rules[] = '    Header always unset X-Powered-By';
 
         $rules[] = '</IfModule>';
@@ -443,160 +571,45 @@ class Vigilante_Security_Headers {
     }
 
     /**
-     * Get headers preview
+     * Warnings about the Content-Security-Policy as it is configured
      *
-     * @return array
-     */
-    public function get_headers_preview() {
-        $headers = array();
-
-        if ( ! empty( $this->options['x_frame_options'] ) ) {
-            $headers['X-Frame-Options'] = $this->options['x_frame_options'];
-        }
-
-        if ( ! empty( $this->options['x_content_type_options'] ) ) {
-            $headers['X-Content-Type-Options'] = 'nosniff';
-        }
-
-        if ( ! empty( $this->options['x_xss_protection'] ) ) {
-            $headers['X-XSS-Protection'] = '1; mode=block';
-        }
-
-        if ( ! empty( $this->options['referrer_policy'] ) ) {
-            $headers['Referrer-Policy'] = $this->options['referrer_policy'];
-        }
-
-        if ( ! empty( $this->options['hsts']['enabled'] ) ) {
-            $hsts = $this->options['hsts'];
-            $value = 'max-age=' . absint( $hsts['max_age'] );
-            if ( ! empty( $hsts['include_subdomains'] ) ) {
-                $value .= '; includeSubDomains';
-            }
-            if ( ! empty( $hsts['preload'] ) ) {
-                $value .= '; preload';
-            }
-            $headers['Strict-Transport-Security'] = $value;
-        }
-
-        return $headers;
-    }
-
-    /**
-     * Get security grade based on enabled headers
+     * They are about what is saved in the tab, not about what reaches the
+     * browser: that is measured by the checks of Security Check, which is
+     * also what the Test Headers button shows. Until 3.0.4 that button graded
+     * these settings and listed them as enabled headers without asking the
+     * site for anything.
      *
-     * @return array
+     * @since 3.0.5
+     *
+     * @return string[]
      */
-    public function get_security_grade() {
-        $score = 0;
-        $enabled = array();
-        $missing = array();
+    public function get_csp_warnings() {
         $warnings = array();
 
-        // X-Frame-Options (15 points)
-        if ( ! empty( $this->options['x_frame_options'] ) ) {
-            $score += 15;
-            $enabled[] = 'X-Frame-Options: ' . $this->options['x_frame_options'];
-        } else {
-            $missing[] = 'X-Frame-Options';
+        if ( empty( $this->options['csp']['enabled'] ) ) {
+            return $warnings;
         }
 
-        // X-Content-Type-Options (15 points)
-        if ( ! empty( $this->options['x_content_type_options'] ) ) {
-            $score += 15;
-            $enabled[] = 'X-Content-Type-Options: nosniff';
-        } else {
-            $missing[] = 'X-Content-Type-Options';
+        if ( ! empty( $this->options['csp']['report_only'] ) ) {
+            $warnings[] = __( 'CSP is in report-only mode: the browser reports what the policy would block, and blocks nothing.', 'vigilante' );
+            return $warnings;
         }
 
-        // X-XSS-Protection (10 points)
-        if ( ! empty( $this->options['x_xss_protection'] ) ) {
-            $score += 10;
-            $enabled[] = 'X-XSS-Protection: 1; mode=block';
-        } else {
-            $missing[] = 'X-XSS-Protection';
+        if ( $this->is_csp_restrictive() ) {
+            $warnings[] = __( 'Restrictive CSP detected. Admin area is automatically excluded to prevent breaking the dashboard and block editor.', 'vigilante' );
         }
 
-        // HSTS (20 points)
-        if ( ! empty( $this->options['hsts']['enabled'] ) ) {
-            $hsts = $this->options['hsts'];
-            if ( $hsts['max_age'] >= 31536000 ) {
-                $score += 20;
-            } else {
-                $score += 10;
-                $warnings[] = 'HSTS max-age should be at least 1 year (31536000 seconds)';
+        foreach ( $this->get_csp_compatibility_issues() as $issue ) {
+            if ( 'high' === $issue['severity'] ) {
+                $warnings[] = sprintf(
+                    /* translators: 1: CSP directive name, 2: Issue description */
+                    __( 'CSP %1$s: %2$s', 'vigilante' ),
+                    $issue['directive'],
+                    $issue['issue']
+                );
             }
-            $enabled[] = 'Strict-Transport-Security';
-        } else {
-            $missing[] = 'Strict-Transport-Security (HSTS)';
         }
 
-        // CSP (20 points)
-        if ( ! empty( $this->options['csp']['enabled'] ) ) {
-            if ( empty( $this->options['csp']['report_only'] ) ) {
-                $score += 20;
-                $enabled[] = 'Content-Security-Policy';
-                
-                // Add warning if CSP is restrictive
-                if ( $this->is_csp_restrictive() ) {
-                    $warnings[] = __( 'Restrictive CSP detected. Admin area is automatically excluded to prevent breaking the dashboard and block editor.', 'vigilante' );
-                }
-
-                // Check for specific compatibility issues
-                $csp_issues = $this->get_csp_compatibility_issues();
-                foreach ( $csp_issues as $issue ) {
-                    if ( 'high' === $issue['severity'] ) {
-                        $warnings[] = sprintf(
-                            /* translators: 1: CSP directive name, 2: Issue description */
-                            __( 'CSP %1$s: %2$s', 'vigilante' ),
-                            $issue['directive'],
-                            $issue['issue']
-                        );
-                    }
-                }
-            } else {
-                $score += 10;
-                $enabled[] = 'Content-Security-Policy-Report-Only';
-                $warnings[] = 'CSP is in report-only mode (recommended for testing)';
-            }
-        } else {
-            $missing[] = 'Content-Security-Policy';
-        }
-
-        // Referrer-Policy (10 points)
-        if ( ! empty( $this->options['referrer_policy'] ) ) {
-            $score += 10;
-            $enabled[] = 'Referrer-Policy: ' . $this->options['referrer_policy'];
-        } else {
-            $missing[] = 'Referrer-Policy';
-        }
-
-        // Permissions-Policy (10 points)
-        if ( ! empty( $this->options['permissions_policy']['enabled'] ) ) {
-            $score += 10;
-            $enabled[] = 'Permissions-Policy';
-        } else {
-            $missing[] = 'Permissions-Policy';
-        }
-
-        // Calculate grade
-        if ( $score >= 90 ) {
-            $grade = 'A';
-        } elseif ( $score >= 80 ) {
-            $grade = 'B';
-        } elseif ( $score >= 70 ) {
-            $grade = 'C';
-        } elseif ( $score >= 60 ) {
-            $grade = 'D';
-        } else {
-            $grade = 'F';
-        }
-
-        return array(
-            'grade'    => $grade,
-            'score'    => $score,
-            'headers'  => $enabled,
-            'missing'  => $missing,
-            'warnings' => $warnings,
-        );
+        return $warnings;
     }
 }

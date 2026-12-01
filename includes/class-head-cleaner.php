@@ -62,6 +62,15 @@ class Vigilante_Head_Cleaner {
             add_filter( 'the_generator', '__return_empty_string' );
         }
 
+        // Strip the WordPress version from enqueued script/style URLs
+        // (?ver=X.Y.Z). The "Remove Generator" option above only hides
+        // the <meta name="generator"> tag, leaving the version visible in
+        // every asset URL.
+        if ( ! empty( $this->options['remove_wp_version_assets'] ) ) {
+            add_filter( 'style_loader_src', array( $this, 'strip_wp_version_from_src' ), 9999, 1 );
+            add_filter( 'script_loader_src', array( $this, 'strip_wp_version_from_src' ), 9999, 1 );
+        }
+
         // Remove RSD link (not needed for most sites)
         if ( ! empty( $this->options['remove_rsd_link'] ) ) {
             remove_action( 'wp_head', 'rsd_link' );
@@ -101,19 +110,55 @@ class Vigilante_Head_Cleaner {
     }
 
     /**
+     * Strip the WordPress version from an enqueued asset URL.
+     *
+     * Only removes the "ver" query argument when it matches the current
+     * WordPress version, so versions injected by plugins/themes (used for
+     * legitimate cache busting) are preserved.
+     *
+     * @param string $src Asset URL.
+     * @return string Filtered URL.
+     */
+    public function strip_wp_version_from_src( $src ) {
+        if ( ! is_string( $src ) || '' === $src || false === strpos( $src, 'ver=' ) ) {
+            return $src;
+        }
+
+        $wp_version = get_bloginfo( 'version' );
+        if ( ! $wp_version ) {
+            return $src;
+        }
+
+        // Match both ?ver=X.Y.Z and &ver=X.Y.Z exactly. Use the WP helper so
+        // we cover URL-encoded variants and avoid touching unrelated arguments.
+        $parts = wp_parse_url( $src );
+        if ( empty( $parts['query'] ) ) {
+            return $src;
+        }
+
+        parse_str( $parts['query'], $query );
+        if ( ! isset( $query['ver'] ) || (string) $query['ver'] !== (string) $wp_version ) {
+            return $src;
+        }
+
+        return remove_query_arg( 'ver', $src );
+    }
+
+    /**
      * Get list of removable items for security
      *
      * @return array
      */
     public static function get_removable_items() {
         return array(
-            'remove_wp_generator'   => __( 'WordPress version meta tag', 'vigilante' ),
-            'remove_rsd_link'       => __( 'RSD (Really Simple Discovery) link', 'vigilante' ),
-            'remove_wlw_manifest'   => __( 'Windows Live Writer manifest link', 'vigilante' ),
-            'remove_shortlink'      => __( 'Shortlink', 'vigilante' ),
-            'remove_adjacent_posts' => __( 'Adjacent posts rel links', 'vigilante' ),
-            'remove_rest_api_link'  => __( 'REST API link', 'vigilante' ),
-            'remove_oembed_links'   => __( 'oEmbed discovery links', 'vigilante' ),
+            'remove_wp_generator'      => __( 'WordPress version meta tag', 'vigilante' ),
+            'remove_wp_version_assets' => __( 'WordPress version in asset URLs (?ver=)', 'vigilante' ),
+            'remove_rsd_link'          => __( 'RSD (Really Simple Discovery) link', 'vigilante' ),
+            'remove_wlw_manifest'      => __( 'Windows Live Writer manifest link', 'vigilante' ),
+            'remove_shortlink'         => __( 'Shortlink', 'vigilante' ),
+            'remove_adjacent_posts'    => __( 'Adjacent posts rel links', 'vigilante' ),
+            'remove_rest_api_link'     => __( 'REST API link', 'vigilante' ),
+            'remove_oembed_links'      => __( 'oEmbed discovery links', 'vigilante' ),
         );
     }
 }

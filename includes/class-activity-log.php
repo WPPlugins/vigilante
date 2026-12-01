@@ -134,6 +134,12 @@ class Vigilante_Activity_Log {
             add_action( 'add_attachment', array( $this, 'log_media_upload' ) );
             add_action( 'delete_attachment', array( $this, 'log_media_delete' ) );
         }
+
+        // Secrets API, WordPress 7.2 and later: the action does not exist
+        // before, so this costs nothing there. It passes fingerprints, never
+        // values. Whatever the checkboxes say, like the firewall blocks: the
+        // security type answers to none.
+        add_action( 'wp_secret_changed', array( $this, 'log_secret_changed' ), 10, 7 );
     }
 
     /**
@@ -142,7 +148,7 @@ class Vigilante_Activity_Log {
      * Gate checks (in order):
      * 1. Module master switch (modules.activity_log)
      * 2. Per-type flag via $type_flag_map (types not in the map always pass)
-     * 3. Sub-check: failed logins respect log_failed_logins
+     * 3. Login: each of its two checkboxes governs its own half (see below)
      * 4. User/IP exclusions
      *
      * @param string $type     Event type.
@@ -161,16 +167,47 @@ class Vigilante_Activity_Log {
         // Gate 2: Per-type flag
         $current_options = $this->get_current_options();
 
-        if ( isset( self::$type_flag_map[ $type ] ) ) {
+        // The user type also carries attack traffic, which is not a change to a
+        // user: unchecking "User changes" silenced those blocks and, with them,
+        // the audit alerts, which only fire for stored events (B120, the same
+        // family as the login half fixed in 2.11.10). They answer to no
+        // checkbox, like the firewall blocks.
+        $user_attack = array( 'author_scan_blocked', 'insecure_username_blocked', 'session_limit_blocked' );
+
+        if ( isset( self::$type_flag_map[ $type ] ) && 'login' !== $type && ! ( 'user' === $type && in_array( $action, $user_attack, true ) ) ) {
             $flag = self::$type_flag_map[ $type ];
             if ( empty( $current_options[ $flag ] ) ) {
                 return false;
             }
         }
 
-        // Gate 3: Failed logins sub-check
-        if ( 'login' === $type && in_array( $action, array( 'failed', 'lockout' ), true ) ) {
-            if ( empty( $current_options['log_failed_logins'] ) ) {
+        /*
+         * Gate 3: login is the one type with two checkboxes, offered side by
+         * side as "Successful logins" and "Failed login attempts". Until 2.11.10
+         * the per-type gate above cut first, so unchecking the first one also
+         * silenced the second and with it everything security relevant this type
+         * carries: failed attempts, lockouts, logins blocked by a forced reset
+         * and the probes of the hidden wp-admin and login. The audit alerts of
+         * the login category went quiet at the same time, because they only fire
+         * for events that get stored, so a site under attack looked calm on both
+         * screens. Found by the file-by-file review of 2.11.10.
+         *
+         * Each checkbox governs its own half now: a successful login answers to
+         * log_logins, and everything else about login, which is attack traffic,
+         * answers to log_failed_logins.
+         */
+        if ( 'login' === $type ) {
+            /*
+             * Written as the list of what is attack traffic, not as "everything
+             * that is not a success": login_url_notified is an administrative
+             * notice and answering to the failed-attempts checkbox made it
+             * disappear for anyone who had that one unchecked, which is a record
+             * 2.11.9 did keep. Found by the cross review of 2.11.10.
+             */
+            $attack = array( 'failed', 'lockout', 'lockout_blocked', 'hidden_admin_access', 'hidden_login_access', 'force_reset_login_blocked' );
+            $flag   = in_array( $action, $attack, true ) ? 'log_failed_logins' : 'log_logins';
+
+            if ( empty( $current_options[ $flag ] ) ) {
                 return false;
             }
         }
@@ -221,7 +258,42 @@ class Vigilante_Activity_Log {
             'extra_data'    => $data,
         );
 
-        return $this->database->insert_activity_log( $log_data );
+        $log_id = $this->database->insert_activity_log( $log_data );
+
+        if ( $log_id ) {
+            /**
+             * Fires after a security event passed every gate and was persisted.
+             *
+             * Lets the Audit Alerts engine react to events without coupling to
+             * each module: it only fires for events that were actually logged
+             * (module on, type flag on, not excluded).
+             *
+             * @param string $type     Event type (login, user, plugin, firewall, ...).
+             * @param string $action   Event action (failed, created, deactivated, ...).
+             * @param string $severity Severity level: info, warning, critical.
+             * @param array  $context  Event context: message, user_id, ip,
+             *                          object_type, object_id, object_name,
+             *                          extra_data, log_id.
+             */
+            do_action(
+                'vigilante_event_logged',
+                $type,
+                $action,
+                $severity,
+                array(
+                    'message'     => $message,
+                    'user_id'     => $user_id,
+                    'ip'          => $ip,
+                    'object_type' => $object_type,
+                    'object_id'   => $object_id,
+                    'object_name' => $object_name,
+                    'extra_data'  => $data,
+                    'log_id'      => $log_id,
+                )
+            );
+        }
+
+        return $log_id;
     }
 
     // =========================================================================
@@ -708,6 +780,240 @@ class Vigilante_Activity_Log {
     }
 
     // =========================================================================
+    // SECRETS API (WordPress 7.2)
+    // =========================================================================
+
+    /**
+     * Fingerprints a secret had, per scope, so a return to one can be seen.
+     */
+    const SECRET_PRINTS_OPTION = 'vigilante_secret_prints';
+
+    /**
+     * How long a value a secret stopped having counts as recent, in seconds.
+     */
+    const SECRET_RETURN_WINDOW = 86400;
+
+    /**
+     * Log a change of a secret of the Secrets API
+     *
+     * The action of core passes the name, what happened and two fingerprints,
+     * never a value (wp-includes/secrets/class-wp-secrets-libsodium-provider.php:433-461
+     * in 7.2-beta5). The fingerprints are keyed by the master key of the site
+     * (WP_Secrets_Cipher::fingerprint()), the same ones core keeps next to each
+     * record, so keeping them reveals nothing the database did not already
+     * hold. A new WP_SECRETS_KEY does not change them: rotating it only wraps
+     * the same master key again (WP_Secrets_Key_Manager::rotate_site_key()).
+     *
+     * A secret that goes back, within a day, to a value it had before and
+     * that was replaced by another is logged as critical, so the audit alerts
+     * send it: a rotated key put back to the old one is what somebody who knew
+     * the old one would do. An administrator undoing a change by hand does the
+     * same, and the message says so. A secret deleted and created again with
+     * the same value is not a return: it is what disconnecting and connecting
+     * an integration again does (the first blind review of 3.0.13). A deleted
+     * value that comes back after the secret had another one is (the second).
+     *
+     * @since 3.0.13
+     *
+     * @param string $name            Namespaced name of the secret.
+     * @param string $action          created, updated, deleted, imported or retired.
+     * @param int    $actor_id        User who made the change, or 0.
+     * @param int    $timestamp       When.
+     * @param string $old_fingerprint Previous fingerprint, or ''.
+     * @param string $new_fingerprint New fingerprint, or '' when deleted.
+     * @param bool   $network         Whether the secret belongs to the network.
+     */
+    public function log_secret_changed( $name, $action, $actor_id = 0, $timestamp = 0, $old_fingerprint = '', $new_fingerprint = '', $network = false ) {
+        if ( ! is_string( $name ) || '' === $name || ! is_string( $action ) ) {
+            return;
+        }
+
+        $name    = substr( $name, 0, 191 );
+        $old     = self::clean_fingerprint( $old_fingerprint );
+        $new     = self::clean_fingerprint( $new_fingerprint );
+        $network = $network && is_multisite();
+        $when    = ( is_numeric( $timestamp ) && (int) $timestamp > 0 ) ? (int) $timestamp : time();
+
+        $returned = false;
+        if ( in_array( $action, array( 'created', 'updated', 'imported' ), true ) && '' !== $new && $new !== $old ) {
+            $returned = $this->secret_had_print( $name, $network, $new, $when, $action );
+        }
+
+        // What the secret stops having, kept for a day, and how: a value that
+        // was replaced by another, or one that went with the secret.
+        if ( in_array( $action, array( 'updated', 'imported', 'deleted' ), true ) && '' !== $old && $old !== $new ) {
+            $this->remember_secret_print( $name, $network, $old, $when, 'deleted' === $action ? 'deleted' : 'replaced' );
+        }
+
+        switch ( $action ) {
+            case 'created':
+                /* translators: %s: name of a secret of the WordPress Secrets API */
+                $message = __( 'Secret created: %s', 'vigilante' );
+                break;
+            case 'updated':
+                /* translators: %s: name of a secret of the WordPress Secrets API */
+                $message = __( 'Secret changed: %s', 'vigilante' );
+                break;
+            case 'deleted':
+                /* translators: %s: name of a secret of the WordPress Secrets API */
+                $message = __( 'Secret deleted: %s', 'vigilante' );
+                break;
+            case 'imported':
+                /* translators: %s: name of a secret of the WordPress Secrets API */
+                $message = __( 'Secret imported: %s', 'vigilante' );
+                break;
+            case 'retired':
+                /* translators: %s: name of a secret of the WordPress Secrets API */
+                $message = __( 'Previous value of a secret discarded after a key change: %s', 'vigilante' );
+                break;
+            default:
+                /* translators: %s: name of a secret of the WordPress Secrets API */
+                $message = __( 'Secret modified: %s', 'vigilante' );
+        }
+
+        $message = sprintf( $message, $name );
+
+        if ( $returned ) {
+            $message .= ' ' . __( 'It went back to a value it had less than a day ago. If nobody here undid a change on purpose, find out which user or plugin made it: whoever knew the old value can use it again.', 'vigilante' );
+        }
+
+        $this->log(
+            'security',
+            $returned ? 'secret_returned' : 'secret_' . sanitize_key( $action ),
+            $message,
+            array(
+                'object_type' => 'secret',
+                'object_name' => $name,
+                'scope'       => $network ? 'network' : 'site',
+                'actor_id'    => (int) $actor_id,
+                // The first eight characters are enough to tell two apart.
+                'old_print'   => substr( $old, 0, 8 ),
+                'new_print'   => substr( $new, 0, 8 ),
+            ),
+            $returned ? 'critical' : 'info'
+        );
+    }
+
+    /**
+     * A fingerprint as core writes it (hexadecimal), or ''
+     *
+     * @param mixed $value Value passed by the action.
+     * @return string
+     */
+    private static function clean_fingerprint( $value ) {
+        if ( ! is_string( $value ) || 1 !== preg_match( '/^[a-f0-9]{8,128}$/i', $value ) ) {
+            return '';
+        }
+
+        return strtolower( $value );
+    }
+
+    /**
+     * Fingerprints a secret stopped having within the window, per scope
+     *
+     * A network secret is the same on every site, so its history is a network
+     * option; a site secret's is an option of its site. Autoload off: it is
+     * only read when a secret changes.
+     *
+     * @param bool $network Network scope.
+     * @return array<string,array<int,array{0:string,1:int}>>
+     */
+    private static function secret_prints( $network ) {
+        $stored = $network ? get_site_option( self::SECRET_PRINTS_OPTION, array() ) : get_option( self::SECRET_PRINTS_OPTION, array() );
+
+        return is_array( $stored ) ? $stored : array();
+    }
+
+    /**
+     * Whether a secret had this fingerprint within the window
+     *
+     * @param string $name    Secret.
+     * @param bool   $network Scope.
+     * @param string $print   Fingerprint it has now.
+     * @param int    $when    Time of the change.
+     * @param string $action  What the change is.
+     * @return bool
+     */
+    private function secret_had_print( $name, $network, $print, $when, $action = 'updated' ) {
+        $prints = self::secret_prints( $network );
+
+        $entries = array_values( (array) ( $prints[ $name ] ?? array() ) );
+        $last    = count( $entries ) - 1;
+
+        foreach ( $entries as $at => $entry ) {
+            // A value that went with the secret is skipped only when this
+            // change is the creation right after that deletion: creating it
+            // again with the same value. Once the secret had another value in
+            // between, getting the deleted one back is a return.
+            $recreated = in_array( $action, array( 'created', 'imported' ), true ) && $at === $last;
+            if ( ! is_array( $entry ) || ! isset( $entry[0], $entry[1] ) || ( 'deleted' === ( $entry[2] ?? '' ) && $recreated ) ) {
+                continue;
+            }
+
+            if ( $print === $entry[0] && $when - (int) $entry[1] <= self::SECRET_RETURN_WINDOW ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Keep a fingerprint a secret has just stopped having
+     *
+     * Entries older than the window are dropped on every write, a value seen
+     * again replaces its older entry, and at most 25 values per secret and 200
+     * secrets are kept, so nothing grows for good. 25 and not 10, the first
+     * figure: with ten, ten changes in a row pushed the old value out and the
+     * return went unseen (the second blind review).
+     *
+     * @param string $name    Secret.
+     * @param bool   $network Scope.
+     * @param string $print   Fingerprint it had.
+     * @param int    $when    When it stopped having it.
+     * @param string $how     replaced or deleted.
+     */
+    private function remember_secret_print( $name, $network, $print, $when, $how = 'replaced' ) {
+        $prints = self::secret_prints( $network );
+        $kept   = array();
+
+        foreach ( $prints as $secret => $entries ) {
+            if ( ! is_string( $secret ) || ! is_array( $entries ) ) {
+                continue;
+            }
+
+            foreach ( $entries as $entry ) {
+                if ( is_array( $entry ) && isset( $entry[0], $entry[1] ) && is_string( $entry[0] ) && $when - (int) $entry[1] <= self::SECRET_RETURN_WINDOW ) {
+                    $kept[ $secret ][] = array( $entry[0], (int) $entry[1], 'deleted' === ( $entry[2] ?? '' ) ? 'deleted' : 'replaced' );
+                }
+            }
+        }
+
+        // The secret that changed goes last, so the cap below drops others.
+        $own = array_values(
+            array_filter(
+                $kept[ $name ] ?? array(),
+                static function ( $entry ) use ( $print ) {
+                    return $entry[0] !== $print;
+                }
+            )
+        );
+        unset( $kept[ $name ] );
+        $own[]         = array( $print, $when, 'deleted' === $how ? 'deleted' : 'replaced' );
+        $kept[ $name ] = array_slice( $own, -25 );
+
+        if ( count( $kept ) > 200 ) {
+            $kept = array_slice( $kept, -200, null, true );
+        }
+
+        if ( $network ) {
+            update_site_option( self::SECRET_PRINTS_OPTION, $kept );
+        } else {
+            update_option( self::SECRET_PRINTS_OPTION, $kept, false );
+        }
+    }
+
+    // =========================================================================
     // COMMENT EVENTS
     // =========================================================================
 
@@ -877,6 +1183,32 @@ class Vigilante_Activity_Log {
     }
 
     /**
+     * The message of an entry as it is shown
+     *
+     * Messages are stored already translated, in the language of the request
+     * that wrote them, except the one the fast path of the hidden login writes
+     * on plugins_loaded, before a translation can be asked for: WordPress 6.7
+     * warns about a text domain loaded too early and gives English anyway
+     * (Vigilante_Login_Security::log_early_hidden_admin_attempt()). That one is
+     * translated here, when it is shown, which also covers the entries written
+     * before 3.0.8. The export of the log goes through the same AJAX handler
+     * as the table (vigilante_get_logs), so it is translated too.
+     *
+     * @since 3.0.8
+     *
+     * @param string $action  event_action of the entry.
+     * @param string $message event_message as stored.
+     * @return string
+     */
+    public static function display_message( $action, $message ) {
+        $message = (string) $message;
+        if ( 'hidden_admin_access' === (string) $action && 'Attempt to access hidden wp-admin' === $message ) {
+            return __( 'Attempt to access hidden wp-admin', 'vigilante' );
+        }
+        return $message;
+    }
+
+    /**
      * Get total logs count
      *
      * @param array $args Query arguments.
@@ -887,22 +1219,152 @@ class Vigilante_Activity_Log {
     }
 
     /**
+     * What the log popup says about an entry's address and User-Agent
+     *
+     * Matched as the firewall matches: the IP lists with ranges and
+     * wildcards, the User-Agent lists by part of the string. Until 3.0.11 the
+     * popup compared for equality, so a User-Agent blocked by a line that is
+     * only part of it read "not in the blacklist" (B123).
+     *
+     * @since 3.0.11
+     *
+     * @param string $ip         Entry address.
+     * @param string $user_agent Entry User-Agent.
+     * @param mixed  $extra_data Entry extra data.
+     * @param array  $firewall   Firewall settings section.
+     * @return array
+     */
+    public static function list_flags( $ip, $user_agent, $extra_data, $firewall ) {
+        if ( ! class_exists( 'Vigilante_UA_Utils' ) ) {
+            require_once __DIR__ . '/class-ua-utils.php';
+        }
+        if ( ! class_exists( 'Vigilante_IP_Utils' ) ) {
+            require_once __DIR__ . '/class-ip-utils.php';
+        }
+
+        $ip         = (string) $ip;
+        $user_agent = (string) $user_agent;
+        $firewall   = is_array( $firewall ) ? $firewall : array();
+        $list       = function ( $key ) use ( $firewall ) {
+            return ( isset( $firewall[ $key ] ) && is_array( $firewall[ $key ] ) ) ? $firewall[ $key ] : array();
+        };
+
+        $ua_white = '' !== $user_agent ? Vigilante_UA_Utils::first_match( $user_agent, $list( 'ua_whitelist' ) ) : '';
+        $ua_black = '' !== $user_agent ? Vigilante_UA_Utils::first_match( $user_agent, $list( 'ua_blacklist' ) ) : '';
+
+        return array(
+            'is_ip_whitelisted'  => ( '' !== $ip && Vigilante_IP_Utils::in_list( $ip, $list( 'ip_whitelist' ) ) ),
+            'is_ip_blacklisted'  => ( '' !== $ip && Vigilante_IP_Utils::in_list( $ip, $list( 'ip_blacklist' ) ) ),
+            'is_ua_whitelisted'  => ( '' !== $ua_white ),
+            'is_ua_blacklisted'  => ( '' !== $ua_black ),
+            'ua_whitelist_line'  => $ua_white,
+            'ua_blacklist_line'  => $ua_black,
+            'matched_line'       => self::extract_context_value( $extra_data, 'matched_line' ),
+        );
+    }
+
+    /**
+     * One scalar value stored in an entry's extra data, as a string
+     *
+     * @since 3.0.11
+     *
+     * @param mixed  $extra_data The extra_data column, JSON or already decoded.
+     * @param string $key        Key.
+     * @return string The value, or '' when it is missing or not scalar.
+     */
+    public static function extract_context_value( $extra_data, $key ) {
+        if ( is_string( $extra_data ) ) {
+            $extra_data = json_decode( $extra_data, true );
+        }
+
+        if ( ! is_array( $extra_data ) || ! isset( $extra_data[ $key ] ) || ! is_scalar( $extra_data[ $key ] ) ) {
+            return '';
+        }
+
+        return (string) $extra_data[ $key ];
+    }
+
+    /**
+     * The address a logged event was recorded for, when the event carries one
+     *
+     * Every blocking module stores the request it turned away under
+     * 'request_uri' in the entry's extra data, but nothing ever showed it. The
+     * address is what tells a firewall hit on a legitimate page apart from a
+     * scanner probe, and a remote manager being refused apart from an intruder,
+     * so an owner looking at a surprising entry had no way to tell which one
+     * they were reading.
+     *
+     * That first sentence was not true of the firewall, which is the module
+     * that logs the most: it stored the address under 'uri', so the column
+     * this method feeds was empty for every one of its blocks, and diagnosing
+     * one meant reading the table by hand. Fixed in the firewall in 2.11.1;
+     * 'uri' is read here as well so the entries already on disk show it too.
+     *
+     * @since 2.10.2
+     *
+     * @param string|array|null $extra_data The entry's extra data, as stored.
+     * @return string The recorded address, or '' when the entry carries none.
+     */
+    public static function extract_request_uri( $extra_data ) {
+        if ( is_string( $extra_data ) ) {
+            $extra_data = json_decode( $extra_data, true );
+        }
+
+        if ( ! is_array( $extra_data ) ) {
+            return '';
+        }
+
+        $key = isset( $extra_data['request_uri'] ) ? 'request_uri' : 'uri';
+
+        if ( ! isset( $extra_data[ $key ] ) ) {
+            return '';
+        }
+
+        // Nothing writes anything but a string here, but the value comes back
+        // from a longtext column that any past version could have filled, and
+        // casting an array would emit a notice and print the word "Array".
+        if ( ! is_scalar( $extra_data[ $key ] ) ) {
+            return '';
+        }
+
+        return (string) $extra_data[ $key ];
+    }
+
+    /**
      * Cleanup old logs based on retention settings (uses fresh options)
      */
     public function cleanup_old_logs() {
-        $options        = $this->get_current_options();
+        self::cleanup_logs_of_current_site( $this->get_current_options(), $this->database );
+    }
+
+    /**
+     * Apply the retention to the log of the site in force, without building the class
+     *
+     * The constructor hooks the logging into WordPress, so the daily
+     * maintenance of the main site, which applies the retention of every site
+     * of a network that works as one (Vigilante_Network_Tasks, 3.1.0), cannot
+     * build one per site without logging every event of the request once more
+     * per site.
+     *
+     * @since 3.1.0
+     *
+     * @param array              $options  The activity_log settings.
+     * @param Vigilante_Database $database Database, on the site in force.
+     */
+    public static function cleanup_logs_of_current_site( $options, $database ) {
+        $options        = is_array( $options ) ? $options : array();
         $retention_days = absint( $options['retention_days'] ?? 30 );
         $max_entries    = absint( $options['max_entries'] ?? 10000 );
 
         // Delete by age
-        $this->database->cleanup_old_activity_logs( $retention_days );
+        $database->cleanup_old_activity_logs( $retention_days );
 
         // Delete by count if needed
-        $count = $this->database->get_activity_logs_count();
+        $count = $database->get_activity_logs_count();
         if ( $count > $max_entries ) {
             $to_delete = $count - $max_entries;
             global $wpdb;
-            $table = $this->database->get_activity_log_table();
+            $table = $database->get_activity_log_table();
 
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
             $wpdb->query(

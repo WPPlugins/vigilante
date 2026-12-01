@@ -49,6 +49,29 @@ class Vigilante_Comment_Security {
      * Initialize hooks
      */
     private function init_hooks() {
+        // XML-RPC exposure: one three-way setting. Lives here rather than under
+        // Login because this class already owns the xmlrpc_methods filter, and
+        // because the module gate for this tab is modules.wp_hardening: keeping
+        // the setting and the code it drives under the same gate avoids the trap
+        // of a switch that looks on while the class that reads it never runs.
+        $xmlrpc_mode = self::resolve_xmlrpc_mode( $this->settings );
+
+        if ( 'full' === $xmlrpc_mode ) {
+            // Answer the XML-RPC endpoint here, before core gets as far as
+            // building the server object. Until 2.9.9 this pointed the
+            // wp_xmlrpc_server_class filter at a class that does not exist,
+            // which is not a block but an uncaught Error: xmlrpc.php answered
+            // 500 with an empty body and wrote a PHP fatal to the log on every
+            // hit, and that endpoint is one of the most hammered by bots.
+            $this->block_xmlrpc_request();
+
+            add_filter( 'xmlrpc_enabled', '__return_false' );
+            remove_action( 'wp_head', 'rsd_link' );
+            remove_action( 'wp_head', 'wlwmanifest_link' );
+        } elseif ( 'pingback' === $xmlrpc_mode ) {
+            add_filter( 'xmlrpc_methods', array( $this, 'disable_pingback_methods' ) );
+        }
+
         // Disable pingbacks/trackbacks
         if ( ! empty( $this->options['disable_pingbacks'] ) ) {
             add_filter( 'xmlrpc_methods', array( $this, 'disable_pingback_methods' ) );
@@ -58,6 +81,15 @@ class Vigilante_Comment_Security {
 
         if ( ! empty( $this->options['disable_trackbacks'] ) ) {
             add_filter( 'pings_open', '__return_false', 9999 );
+        }
+
+        // Require Moderation is applied through the option WordPress reads,
+        // comment_moderation, which is each site's own. On a migrated network
+        // the setting is the network's, and saving it wrote that option only on
+        // the site that saved (3.1.0, first blind round of phase 5): while the
+        // network asks for moderation, every site reads it on.
+        if ( ! empty( $this->options['require_comment_moderation'] ) && is_multisite() && Vigilante_Settings::network_config_active() ) {
+            add_filter( 'pre_option_comment_moderation', array( __CLASS__, 'network_requires_moderation' ) );
         }
 
         // Close old comments (high priority to override WP native if needed)
@@ -88,11 +120,94 @@ class Vigilante_Comment_Security {
     }
 
     /**
+     * The value of comment_moderation while a migrated network asks for it
+     *
+     * @since 3.1.0
+     *
+     * @return string
+     */
+    public static function network_requires_moderation() {
+        return '1';
+    }
+
+    /**
      * Disable pingback XML-RPC methods
      *
      * @param array $methods XML-RPC methods.
      * @return array
      */
+    /**
+     * Resolve the XML-RPC mode.
+     *
+     * The setting used to be two independent checkboxes under Login that could
+     * be on at the same time and contradict each other ("disable everything"
+     * plus "disable only pingback"). It is now a single three-way choice stored
+     * in wp_hardening.xmlrpc_mode, next to the pingback settings it relates to.
+     *
+     * Sites upgrading have neither, only the old pair under login_security, so
+     * their choice is read from there and nothing changes for them until they
+     * save the tab. An install with none of the three gets 'full', which is what
+     * the old defaults did (disable_xmlrpc shipped on and took precedence).
+     *
+     * Public and static so this class, the settings screen and the Security
+     * Check all resolve the value the same way and cannot drift apart.
+     *
+     * @param Vigilante_Settings $settings Settings instance.
+     * @return string 'full', 'pingback' or 'none'.
+     */
+    public static function resolve_xmlrpc_mode( $settings ) {
+        $hardening = $settings->get_section( 'wp_hardening' );
+        $mode      = isset( $hardening['xmlrpc_mode'] ) ? (string) $hardening['xmlrpc_mode'] : '';
+
+        if ( in_array( $mode, array( 'full', 'pingback', 'none' ), true ) ) {
+            return $mode;
+        }
+
+        // Legacy pair under Login, only meaningful when one of them was stored.
+        $login = $settings->get_section( 'login_security' );
+        if ( array_key_exists( 'disable_xmlrpc', $login )
+            || array_key_exists( 'disable_xmlrpc_pingback', $login ) ) {
+            if ( ! empty( $login['disable_xmlrpc'] ) ) {
+                return 'full';
+            }
+            if ( ! empty( $login['disable_xmlrpc_pingback'] ) ) {
+                return 'pingback';
+            }
+            return 'none';
+        }
+
+        return 'full';
+    }
+
+    /**
+     * Answer an XML-RPC request with a plain 403 and stop
+     *
+     * Does nothing outside an XML-RPC request, so it is safe to call while the
+     * module is wiring its hooks. XMLRPC_REQUEST is defined at the top of
+     * xmlrpc.php, before wp-load.php, so it is already there by the time
+     * plugins load.
+     *
+     * The modules are built on init priority 1, which is inside init, so the
+     * translation functions are safe to use here.
+     *
+     * @since 2.9.9
+     */
+    private function block_xmlrpc_request() {
+        if ( ! defined( 'XMLRPC_REQUEST' ) || ! XMLRPC_REQUEST ) {
+            return;
+        }
+
+        if ( ! headers_sent() ) {
+            status_header( 403 );
+            nocache_headers();
+            $charset = sanitize_text_field( (string) get_option( 'blog_charset', 'UTF-8' ) );
+            header( 'Content-Type: text/plain; charset=' . ( '' !== $charset ? $charset : 'UTF-8' ) );
+        }
+
+        echo esc_html__( 'XML-RPC services are disabled on this site.', 'vigilante' );
+        exit;
+    }
+
     public function disable_pingback_methods( $methods ) {
         unset( $methods['pingback.ping'] );
         unset( $methods['pingback.extensions.getPingbacks'] );
@@ -249,19 +364,17 @@ class Vigilante_Comment_Security {
             return $commentdata;
         }
 
-        $commenter_ip = isset( $_SERVER['REMOTE_ADDR'] ) 
-            ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) 
-            : '';
-
-        foreach ( $blocked_ips as $blocked_ip ) {
-            $blocked_ip = trim( $blocked_ip );
-            if ( $blocked_ip === $commenter_ip ) {
-                wp_die(
-                    esc_html__( 'Your comment could not be submitted.', 'vigilante' ),
-                    esc_html__( 'Comment Blocked', 'vigilante' ),
-                    array( 'response' => 403, 'back_link' => true )
-                );
-            }
+        // The one resolver of the plugin, so a proxy declared in the Firewall tab
+        // counts here too, and the IP list syntax (CIDR, wildcards, IPv6 in any
+        // spelling) is the same as everywhere else. Until 3.0.9 this compared
+        // REMOTE_ADDR as a string (B114). No screen writes block_ips: only
+        // code that filters vigilante_validate_options reaches this.
+        if ( Vigilante_IP_Utils::in_list( Vigilante_IP_Utils::get_client_ip(), (array) $blocked_ips ) ) {
+            wp_die(
+                esc_html__( 'Your comment could not be submitted.', 'vigilante' ),
+                esc_html__( 'Comment Blocked', 'vigilante' ),
+                array( 'response' => 403, 'back_link' => true )
+            );
         }
 
         return $commentdata;

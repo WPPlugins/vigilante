@@ -64,6 +64,19 @@
                 self.sendNotification($(this));
             });
 
+            // The rest of the list of accounts without the app, past the first ten (3.0.14)
+            $(document).on('click', '.vigilante-totp-pending-all', function(e) {
+                e.preventDefault();
+                $(this).closest('.vigilante-totp-pending-details').find('.vigilante-totp-pending-extra').prop('hidden', false);
+                $(this).closest('p').remove();
+            });
+
+            // Send reminder, one account of the list of accounts without the app (3.0.14)
+            $(document).on('click', '.vigilante-totp-remind', function(e) {
+                e.preventDefault();
+                self.sendReminder($(this));
+            });
+
             // TOTP reset search
             $(document).on('input', '#vigilante_totp_reset_search', function() {
                 self.handleResetSearch($(this));
@@ -160,7 +173,7 @@
             var html = '';
             $.each(users, function(i, u) {
                 html += '<div class="search-result-item" data-user-id="' + u.ID + '" data-user-email="' + self.esc(u.user_email) + '" data-user-display="' + self.esc(u.display_name) + '">';
-                html += '<img class="user-avatar" src="' + u.avatar + '" alt="">';
+                html += '<img class="user-avatar" src="' + self.esc(u.avatar) + '" alt="">';
                 html += '<div class="user-info"><div class="user-name">' + self.esc(u.display_name) + '</div>';
                 html += '<div class="user-email">' + self.esc(u.user_email) + '</div></div></div>';
             });
@@ -257,12 +270,36 @@
             });
         },
 
+        sendReminder: function($btn) {
+            var self = this;
+            var $status = $btn.siblings('.vigilante-totp-remind-status');
+
+            $btn.prop('disabled', true);
+            $status.removeClass('success error').text(self.str('sending'));
+
+            $.post(self.ajaxUrl(), {
+                action: 'vigilante_send_totp_reminder',
+                nonce: self.nonce(),
+                user_id: String($btn.attr('data-user') || '')
+            }).done(function(response) {
+                if (response && response.success) {
+                    $status.addClass('success').text(self.str('reminderSent'));
+                    return;
+                }
+                $btn.prop('disabled', false);
+                $status.addClass('error').text(response && typeof response.data === 'string' && response.data ? response.data : self.str('reminderFailed'));
+            }).fail(function() {
+                $btn.prop('disabled', false);
+                $status.addClass('error').text(self.str('reminderFailed'));
+            });
+        },
+
         // Helpers
         ajaxUrl: function() { return typeof vigilanteAdmin !== 'undefined' ? vigilanteAdmin.ajaxUrl : ajaxurl; },
         nonce: function() { return typeof vigilanteAdmin !== 'undefined' ? vigilanteAdmin.nonce : ''; },
         str: function(key) {
             if (typeof vigilanteAdmin !== 'undefined' && vigilanteAdmin.strings && vigilanteAdmin.strings[key]) return vigilanteAdmin.strings[key];
-            var fallback = { searching: 'Searching...', noUsersFound: 'No users found', sending: 'Sending...', sendNotification: 'Send notification now', notificationsSent: 'sent', skipped: 'skipped', failed: 'failed' };
+            var fallback = { searching: 'Searching...', noUsersFound: 'No users found', sending: 'Sending...', sendNotification: 'Send notification now', notificationsSent: 'sent', skipped: 'skipped', failed: 'failed', reminderSent: 'Sent', reminderFailed: 'It could not be sent.' };
             return fallback[key] || key;
         },
         esc: function(text) {
@@ -358,7 +395,11 @@
         confirmSetup: function() {
             var self = this;
             var c = this.cfg();
-            var code = $('#vigilante_totp_verify_code').val().trim();
+            // Separators are presentation: a password manager shows the code
+            // as "123 456" and pastes it that way. The server drops everything
+            // that is not a digit too; this is only so the length check below
+            // measures the code and not the spaces.
+            var code = $('#vigilante_totp_verify_code').val().replace(/\D/g, '');
             var secret = $('.vigilante-totp-setup-qr').data('secret');
             var $status = $('.vigilante-totp-setup-status');
             var $btn = $('.vigilante-totp-confirm-setup');
@@ -415,7 +456,8 @@
         reconfigure: function($btn) {
             var c = this.cfg();
 
-            if (!confirm(c.strings.confirmReconfig || 'This will reset your current TOTP setup. Continue?')) return;
+            // The button carries its own question when it removes a setup nothing asks for (2.11.11).
+            if (!confirm($btn.data('confirm') || c.strings.confirmReconfig || 'This will reset your current TOTP setup. Continue?')) return;
 
             $btn.prop('disabled', true).text('Resetting...');
 

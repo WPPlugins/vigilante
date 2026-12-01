@@ -28,6 +28,13 @@ class Vigilante_SA_Category_WP_Exposure {
      */
     private $settings;
 
+    /**
+     * Token of the author probe while it runs, '' otherwise (B139).
+     *
+     * @var string
+     */
+    private $author_probe = '';
+
     public function __construct( Vigilante_Settings $settings ) {
         $this->settings = $settings;
     }
@@ -69,27 +76,122 @@ class Vigilante_SA_Category_WP_Exposure {
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'wp-hardening', 'vigilante-section-hardening-headers' ),
         );
 
-        $remove_generator = (int) $this->settings->get_option( 'wp_hardening', 'remove_wp_generator', 0 );
+        // The tag is removed by the head cleaner, which only loads with the
+        // WordPress Hardening module on: with it off, a tag that is still
+        // there is not "a plugin or a theme", it is the setting not running.
+        $remove_generator = (int) ( $this->settings->is_module_enabled( 'wp_hardening' )
+            && $this->settings->get_option( 'wp_hardening', 'remove_wp_generator', 0 ) );
         $probe            = Vigilante_SA_Helpers::probe_home();
 
         if ( null === $probe ) {
-            $args['detail'] = __( 'Could not fetch the homepage to inspect HTML meta tags.', 'vigilante' );
+            $args['detail'] = Vigilante_SA_Helpers::with_challenge( __( 'Could not fetch the homepage to inspect HTML meta tags.', 'vigilante' ), true );
             return Vigilante_SA_Check_Result::skip( $args );
         }
 
-        $found = (bool) preg_match( '#<meta\s+name=["\']generator["\']#i', $probe['body'] );
-        if ( ! $found ) {
+        // Any attribute order: until 3.0.11 this asked for name to come first,
+        // and Divi prints <meta content="Divi v.5.11.1" name="generator"/>,
+        // so its sites read clean (B118).
+        $generators = self::generator_contents( $probe['body'] );
+        if ( null === $generators ) {
+            $args['detail'] = __( 'Could not finish reading the homepage HTML to look for generator meta tags.', 'vigilante' );
+            return Vigilante_SA_Check_Result::skip( $args );
+        }
+
+        if ( empty( $generators ) ) {
             $args['detail'] = __( 'No <meta name="generator"> tag found in the homepage HTML.', 'vigilante' );
             return Vigilante_SA_Check_Result::pass( $args );
         }
 
+        $args['data']['generators'] = $generators;
+        $named                      = implode( ', ', $generators );
+
+        $wordpress = false;
+        foreach ( $generators as $generator ) {
+            if ( 0 === stripos( $generator, 'WordPress' ) ) {
+                $wordpress = true;
+                break;
+            }
+        }
+
         if ( $remove_generator ) {
-            $args['detail'] = __( 'The "remove generator" setting is on, but a generator meta tag is still rendered — likely from a plugin or theme.', 'vigilante' );
+            $args['detail'] = sprintf(
+                /* translators: %s: content of the generator meta tags found, e.g. "Divi v.5.11.1" */
+                __( 'The "remove generator" setting is on, but the homepage still has generator meta tags (%s): they come from a plugin or the theme, which print them on their own.', 'vigilante' ),
+                $named
+            );
             return Vigilante_SA_Check_Result::warn( $args );
         }
 
-        $args['detail'] = __( 'The homepage exposes the WordPress version through a <meta name="generator"> tag.', 'vigilante' );
+        if ( $wordpress ) {
+            $args['detail'] = sprintf(
+                /* translators: %s: content of the generator meta tags found, e.g. "WordPress 7.1" */
+                __( 'The homepage exposes the WordPress version through a <meta name="generator"> tag (%s).', 'vigilante' ),
+                $named
+            );
+        } else {
+            $args['detail'] = sprintf(
+                /* translators: %s: content of the generator meta tags found, e.g. "Divi v.5.11.1" */
+                __( 'The homepage has generator meta tags (%s) that name the software behind the site and its version.', 'vigilante' ),
+                $named
+            );
+        }
         return Vigilante_SA_Check_Result::fail( $args );
+    }
+
+    /**
+     * The content of every <meta name="generator"> tag of a page
+     *
+     * Attributes in any order, quoted or not. Each content is cut to 80
+     * characters.
+     *
+     * @since 3.0.11
+     *
+     * @param string $html Page HTML.
+     * @return string[]|null The contents, or null when PCRE gave up on the page.
+     */
+    public static function generator_contents( $html ) {
+        // A quoted value may hold ">" (content="a>b"): the tag ends at the first
+        // ">" outside quotes.
+        $count = preg_match_all( '#<meta\b((?:[^>"\']|"[^"]*"|\'[^\']*\')*)>#i', (string) $html, $tags );
+        if ( false === $count ) {
+            return null;
+        }
+
+        $found = array();
+        foreach ( $tags[1] as $attributes ) {
+            // The attributes one by one, so that "name=generator" written
+            // inside the value of another attribute does not count (third
+            // blind review of 3.0.11), and neither does data-name. The first
+            // of a repeated attribute wins, as in a browser.
+            $parsed = preg_match_all( '#([^\s=/>"\']+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>"\']+)))?#', $attributes, $pairs, PREG_SET_ORDER );
+            if ( false === $parsed ) {
+                return null;
+            }
+            $attrs = array();
+            foreach ( $pairs as $pair ) {
+                $key = strtolower( $pair[1] );
+                if ( isset( $attrs[ $key ] ) ) {
+                    continue;
+                }
+                if ( isset( $pair[4] ) && '' !== $pair[4] ) {
+                    $attrs[ $key ] = $pair[4];
+                } elseif ( isset( $pair[3] ) && '' !== $pair[3] ) {
+                    $attrs[ $key ] = $pair[3];
+                } else {
+                    $attrs[ $key ] = isset( $pair[2] ) ? $pair[2] : '';
+                }
+            }
+            if ( ! isset( $attrs['name'] ) || 'generator' !== strtolower( trim( $attrs['name'] ) ) ) {
+                continue;
+            }
+            $content = trim( html_entity_decode( isset( $attrs['content'] ) ? $attrs['content'] : '', ENT_QUOTES, 'UTF-8' ) );
+            if ( '' === $content ) {
+                $content = '?';
+            }
+            $found[] = function_exists( 'mb_substr' ) ? mb_substr( $content, 0, 80 ) : substr( $content, 0, 80 );
+        }
+
+        return array_values( array_unique( $found ) );
     }
 
     private function check_rest_users_enum() {
@@ -97,12 +199,16 @@ class Vigilante_SA_Category_WP_Exposure {
             'id'       => 'rest_users_enum',
             'category' => self::SLUG,
             'max'      => 3,
-            'label'    => __( 'REST /wp/v2/users public access', 'vigilante' ),
+            'label'    => __( 'REST: public list of users (/wp/v2/users)', 'vigilante' ),
             'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'rest-api', 'field-block-user-enumeration' ),
         );
 
-        // The sub-toggle is only effective when the REST hardening module itself is enabled.
-        $module_on   = (int) $this->settings->get_option( 'rest_api_security', 'enabled', 0 );
+        // The sub-toggle is only effective when the REST hardening module itself
+        // is enabled, and the switch that loads its class is the one of the
+        // Dashboard (modules.rest_api_security). Until 3.0.4 only the copy
+        // inside the section was read here, which stays on with the module off.
+        $module_on   = (int) ( $this->settings->is_module_enabled( 'rest_api_security' )
+            && $this->settings->get_option( 'rest_api_security', 'enabled', 0 ) );
         $sub_on      = (int) $this->settings->get_option( 'rest_api_security', 'block_user_enumeration', 0 );
         $setting_on  = $module_on && $sub_on;
         $args['data'] = array(
@@ -114,7 +220,7 @@ class Vigilante_SA_Category_WP_Exposure {
         $response = Vigilante_SA_Helpers::get( $url, array( 'redirection' => 0 ) );
 
         if ( is_wp_error( $response ) ) {
-            $args['detail'] = __( 'Could not probe the REST users endpoint.', 'vigilante' );
+            $args['detail'] = Vigilante_SA_Helpers::with_challenge( __( 'Could not probe the REST users endpoint.', 'vigilante' ) );
             return Vigilante_SA_Check_Result::skip( $args );
         }
 
@@ -157,7 +263,12 @@ class Vigilante_SA_Category_WP_Exposure {
                 if ( $setting_on ) {
                     $args['detail'] = sprintf(
                         /* translators: %d: number of users returned by the probe */
-                        __( 'Block is fully enabled, but the probe still sees %d user records. A page cache, CDN, or higher-priority plugin filter is overriding the block — flush caches and re-scan.', 'vigilante' ),
+                        _n(
+                            'Block is fully enabled, but the probe still sees %d user record. A page cache, CDN, or higher-priority plugin filter is overriding the block: flush caches and scan again.',
+                            'Block is fully enabled, but the probe still sees %d user records. A page cache, CDN, or higher-priority plugin filter is overriding the block: flush caches and scan again.',
+                            count( $decoded ),
+                            'vigilante'
+                        ),
                         count( $decoded )
                     );
                     return Vigilante_SA_Check_Result::warn( $args );
@@ -166,7 +277,12 @@ class Vigilante_SA_Category_WP_Exposure {
                 // Nothing on at all → real exposure.
                 $args['detail'] = sprintf(
                     /* translators: %d: number of users leaked */
-                    __( 'The REST users endpoint exposes %d user records publicly.', 'vigilante' ),
+                    _n(
+                        'The REST users endpoint exposes %d user record publicly.',
+                        'The REST users endpoint exposes %d user records publicly.',
+                        count( $decoded ),
+                        'vigilante'
+                    ),
                     count( $decoded )
                 );
                 return Vigilante_SA_Check_Result::fail( $args );
@@ -192,7 +308,58 @@ class Vigilante_SA_Category_WP_Exposure {
         return Vigilante_SA_Check_Result::warn( $args );
     }
 
+    /**
+     * ?author=N, with the token that keeps the probe out of the activity log
+     *
+     * Every pass of Security Check, the button and the weekly scan, left a
+     * warning "Author enumeration attempt blocked" from the address of the
+     * server until 3.0.13 (B139). The block itself is the same for the probe.
+     *
+     * Vigilante_User_Security, which starts and ends the token here and checks
+     * it in the request that the probe makes, loads with the plugin, and this
+     * class loads later: in the cron run in which WordPress updates Vigilant,
+     * the old one is the one in memory. So everything this uses of it is asked
+     * for first, and without it the probe goes without a token, as in 3.0.13.
+     *
+     * @return Vigilante_SA_Check_Result
+     */
     private function check_author_scanning() {
+        $with_token = method_exists( 'Vigilante_User_Security', 'start_author_probe' )
+            && method_exists( 'Vigilante_User_Security', 'end_author_probe' )
+            && defined( 'Vigilante_User_Security::AUTHOR_PROBE_HEADER' );
+
+        $this->author_probe = $with_token ? Vigilante_User_Security::start_author_probe() : '';
+
+        try {
+            return $this->check_author_scanning_probe();
+        } finally {
+            if ( '' !== $this->author_probe ) {
+                Vigilante_User_Security::end_author_probe();
+            }
+            $this->author_probe = '';
+        }
+    }
+
+    /**
+     * The arguments of a request of the author probe.
+     *
+     * @return array
+     */
+    private function author_probe_args() {
+        $extra = array( 'redirection' => 0 );
+        if ( '' !== $this->author_probe ) {
+            $extra['headers'] = array( Vigilante_User_Security::AUTHOR_PROBE_HEADER => $this->author_probe );
+        }
+
+        return $extra;
+    }
+
+    /**
+     * The probe itself: ?author=1 on the home page, and why it leaks if it does
+     *
+     * @return Vigilante_SA_Check_Result
+     */
+    private function check_author_scanning_probe() {
         $args = array(
             'id'       => 'author_scanning',
             'category' => self::SLUG,
@@ -210,10 +377,10 @@ class Vigilante_SA_Category_WP_Exposure {
         $setting_on = $module_on && $sub_on;
 
         $url      = add_query_arg( 'author', 1, home_url( '/' ) );
-        $response = Vigilante_SA_Helpers::get( $url, array( 'redirection' => 0 ) );
+        $response = Vigilante_SA_Helpers::get( $url, $this->author_probe_args() );
 
         if ( is_wp_error( $response ) ) {
-            $args['detail'] = __( 'Could not probe ?author=1.', 'vigilante' );
+            $args['detail'] = Vigilante_SA_Helpers::with_challenge( __( 'Could not probe ?author=1.', 'vigilante' ) );
             return Vigilante_SA_Check_Result::skip( $args );
         }
 
@@ -240,14 +407,34 @@ class Vigilante_SA_Category_WP_Exposure {
                 return Vigilante_SA_Check_Result::fail( $args );
             }
 
-            // Both flags on but the probe still leaks — usually a caching/CDN layer
-            // serving a stale anonymous response, or a server cache bypassing PHP.
+            // Both flags on but the probe still leaks. Until 3.0.11 this always
+            // blamed a cache, without checking, and on the site where it was
+            // seen the redirect was generated by PHP at that moment: a plugin
+            // that called redirect_canonical() before Vigilant (B119, B122).
+            // The request is repeated past any page cache, and the cache is only
+            // named when the answer says it came from one.
             if ( $setting_on ) {
-                $args['detail'] = sprintf(
-                    /* translators: %s: leaked username */
-                    __( 'Author scanning still leaks the username "%s" even though the protection is enabled. A cache or CDN may be serving an old response — purge your page cache and re-scan.', 'vigilante' ),
-                    $m[1]
-                );
+                $args['data']['cause'] = $this->author_leak_cause( $url );
+
+                if ( 'unknown' === $args['data']['cause'] ) {
+                    $args['detail'] = sprintf(
+                        /* translators: %s: leaked username */
+                        __( 'Author scanning still leaks the username "%s" even though the protection is enabled, and the same request past any page cache got no usable answer, so the cause is not known. If you use a page cache or CDN, purge it and re-scan; if it keeps leaking, something on the site sends ?author=N to the author page before Vigilant can block it, usually another plugin or the theme.', 'vigilante' ),
+                        $m[1]
+                    );
+                } elseif ( 'cache' === $args['data']['cause'] ) {
+                    $args['detail'] = sprintf(
+                        /* translators: %s: leaked username */
+                        __( 'Author scanning still leaks the username "%s" even though the protection is enabled. The answer comes from a cache or CDN, and the same request past the cache does not leak: purge your page cache and re-scan.', 'vigilante' ),
+                        $m[1]
+                    );
+                } else {
+                    $args['detail'] = sprintf(
+                        /* translators: %s: leaked username */
+                        __( 'Author scanning still leaks the username "%s" even though the protection is enabled, and not from a cache: the site generates that redirect at the moment. Something on the site sends ?author=N to the author page before Vigilant can block it, usually another plugin or the theme. Deactivate plugins one by one (Health Check troubleshooting mode does it only for you) until ?author=1 goes to the home page.', 'vigilante' ),
+                        $m[1]
+                    );
+                }
                 return Vigilante_SA_Check_Result::warn( $args );
             }
 
@@ -290,18 +477,69 @@ class Vigilante_SA_Category_WP_Exposure {
         return Vigilante_SA_Check_Result::warn( $args );
     }
 
+    /**
+     * Why ?author=1 leaks with the protection on: a cache, or the site itself
+     *
+     * @since 3.0.11
+     *
+     * The same request is repeated past any page cache, with a query string
+     * nothing caches. If that one leaks too, the site generates the redirect
+     * now; if it does not, what leaked was a stored page. Cache headers are
+     * not trusted to tell: there are too many names (the first version of
+     * this listed six and missed DietPress, FastCGI, Kinsta and Nginx, second
+     * blind review of 3.0.11). Only a redirect decides: an error, a normal
+     * page, a verification screen or a rate limit says nothing.
+     *
+     * @param string $url The probed address.
+     * @return string 'cache', 'site' or 'unknown'.
+     */
+    private function author_leak_cause( $url ) {
+        $fresh = Vigilante_SA_Helpers::get( add_query_arg( 'vigilante-nocache', (string) time(), $url ), $this->author_probe_args() );
+        if ( is_wp_error( $fresh ) ) {
+            return 'unknown';
+        }
+
+        $code = (int) wp_remote_retrieve_response_code( $fresh );
+        if ( $code < 300 || $code >= 400 ) {
+            return 'unknown';
+        }
+
+        $location = (string) wp_remote_retrieve_header( $fresh, 'location' );
+        if ( preg_match( '#/author/([^/?]+)#i', $location ) ) {
+            return 'site';
+        }
+
+        // Only the block itself proves that the fresh request reached
+        // WordPress and the protection ran: it sends the visitor to the home
+        // page (block_author_scan()). A redirect anywhere else, a login page or
+        // a CDN rule for unknown query strings, says nothing about a cache
+        // (third blind review of 3.0.11). Cut by hand, not with wp_parse_url().
+        $host_of = function ( $url ) {
+            return preg_match( '#^[a-z][a-z0-9+.-]*://([^/?\#:]*)#i', (string) $url, $m ) ? strtolower( $m[1] ) : '';
+        };
+        $path_of = function ( $url ) {
+            $path = (string) preg_replace( '#^[a-z][a-z0-9+.-]*://[^/?\#]*#i', '', (string) $url );
+            $path = (string) preg_replace( '#[?\#].*$#s', '', $path );
+            return untrailingslashit( '' === $path ? '/' : $path );
+        };
+        $home      = home_url( '/' );
+        $same_host = '' === $host_of( $location ) || $host_of( $location ) === $host_of( $home );
+
+        return ( '' !== $location && $same_host && $path_of( $location ) === $path_of( $home ) ) ? 'cache' : 'unknown';
+    }
+
     private function check_wp_version_public() {
         $args = array(
             'id'       => 'wp_version_public',
             'category' => self::SLUG,
             'max'      => 1,
             'label'    => __( 'WordPress version in assets', 'vigilante' ),
-            'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'wp-hardening', 'vigilante-section-hardening-headers' ),
+            'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'wp-hardening', 'field-remove-wp-version-assets' ),
         );
 
         $probe = Vigilante_SA_Helpers::probe_home();
         if ( null === $probe ) {
-            $args['detail'] = __( 'Could not read homepage HTML.', 'vigilante' );
+            $args['detail'] = Vigilante_SA_Helpers::with_challenge( __( 'Could not read homepage HTML.', 'vigilante' ), true );
             return Vigilante_SA_Check_Result::skip( $args );
         }
 
@@ -333,7 +571,7 @@ class Vigilante_SA_Category_WP_Exposure {
             'category' => self::SLUG,
             'max'      => 1,
             'label'    => __( 'readme.html presence', 'vigilante' ),
-            'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'tools', 'vigilante-section-tools-cleanup' ),
+            'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'firewall', 'vigilante-section-firewall-server' ),
         );
 
         if ( ! Vigilante_SA_Helpers::abspath_file_exists( 'readme.html' ) ) {
@@ -351,7 +589,7 @@ class Vigilante_SA_Category_WP_Exposure {
             'category' => self::SLUG,
             'max'      => 1,
             'label'    => __( 'license.txt presence', 'vigilante' ),
-            'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'tools', 'vigilante-section-tools-cleanup' ),
+            'fix_link' => Vigilante_SA_Helpers::build_fix_url( 'firewall', 'vigilante-section-firewall-server' ),
         );
 
         if ( ! Vigilante_SA_Helpers::abspath_file_exists( 'license.txt' ) ) {
@@ -402,12 +640,19 @@ class Vigilante_SA_Category_WP_Exposure {
         );
     }
 
+    /**
+     * The active theme, as information
+     *
+     * Not scored since 3.0.5. It used to be worth 5 points, the heaviest check
+     * of this category, for a theme with no update pending: nothing an
+     * attacker sees, and the same thing the theme_updates check of the
+     * internal category already scores.
+     */
     private function check_active_theme_info() {
         $theme = wp_get_theme();
         $args  = array(
             'id'       => 'active_theme_info',
             'category' => self::SLUG,
-            'max'      => 5,
             'label'    => __( 'Active theme', 'vigilante' ),
             'fix_link' => '',
         );
@@ -434,7 +679,6 @@ class Vigilante_SA_Category_WP_Exposure {
             wp_strip_all_tags( (string) $author )
         );
 
-        // Give full info points if no theme update is pending; otherwise warn.
         if ( ! function_exists( 'get_theme_updates' ) ) {
             require_once ABSPATH . 'wp-admin/includes/update.php';
         }
@@ -443,10 +687,9 @@ class Vigilante_SA_Category_WP_Exposure {
 
         if ( isset( $updates[ $slug ] ) ) {
             $args['detail'] .= ' ' . __( 'An update is available.', 'vigilante' );
-            return Vigilante_SA_Check_Result::warn( $args );
         }
 
-        return Vigilante_SA_Check_Result::pass( $args );
+        return Vigilante_SA_Check_Result::info( $args );
     }
 
     /**
@@ -462,6 +705,15 @@ class Vigilante_SA_Category_WP_Exposure {
         );
 
         $enabled = (int) $this->settings->get_option( $section, $key, 0 );
+
+        // The section is also the module that applies the setting: with the
+        // module off the class that removes the tag never loads, and until
+        // 3.0.4 this passed on the saved value alone.
+        if ( $enabled && ! $this->settings->is_module_enabled( $section ) ) {
+            $args['detail'] = Vigilante_SA_Helpers::module_off_detail( $this->settings, $section );
+            return Vigilante_SA_Check_Result::fail( $args );
+        }
+
         if ( $enabled ) {
             $args['detail'] = $pass_detail;
             return Vigilante_SA_Check_Result::pass( $args );
